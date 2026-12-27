@@ -25,7 +25,7 @@ func ParseProntoHex(text string) ([]byte, error) {
 	if len(fields) == 0 {
 		return nil, errors.New("this command is empty. Enter its words, such as 0000 006D 0022 0002")
 	}
-	if limit := (maxSize - fixedSizes[kindIRCode]) / 2; len(fields) > limit {
+	if limit := (maxIR - fixedSizes[kindIRCode]) / 2; len(fields) > limit {
 		return nil, fmt.Errorf("this command has %d words, and the limit is %d. Use a shorter command", len(fields), limit)
 	}
 	words := make([]uint16, len(fields))

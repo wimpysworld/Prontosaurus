@@ -16,7 +16,8 @@ const (
 	PanelHeight = 220
 
 	maxCount = 0xff   // Strings, children and actions have a one-byte count.
-	maxSize  = 0xffff // Icons and IR codes have a two-byte size.
+	maxSize  = 0xffff // Icons have a two-byte size.
+	maxIR    = 0x7fff // IR codes too, but Tonto reads it as a signed number.
 )
 
 // Severity tells whether a diagnostic prevents a save.
@@ -276,7 +277,7 @@ func (c *checker) checkActions(owned ownedActions) {
 				continue
 			}
 			c.name(owned.owner, "IR code name", a.IRCode.Name)
-			if fixedSizes[kindIRCode]+len(a.IRCode.Data) > maxSize {
+			if fixedSizes[kindIRCode]+len(a.IRCode.Data) > maxIR {
 				c.report(Fault, owned.owner, "The IR code of action %d is too long. Shorten it.", i+1)
 			}
 		case ActionTimer:
