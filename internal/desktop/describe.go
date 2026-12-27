@@ -1,0 +1,178 @@
+package desktop
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/panel"
+)
+
+var (
+	greyNames  = [4]string{"black", "dark grey", "light grey", "white"}
+	stateNames = [4]string{
+		ccf.InactiveUnselected: "Without actions",
+		ccf.InactiveSelected:   "Without actions, pressed",
+		ccf.ActiveUnselected:   "With actions",
+		ccf.ActiveSelected:     "With actions, pressed",
+	}
+)
+
+// label returns a name for a list, on one line.
+func label(s *ccf.String) string {
+	if s == nil || len(s.Raw) == 0 {
+		return "(no name)"
+	}
+	return strings.ReplaceAll(s.Text(), "\n", " ")
+}
+
+func quoted(s *ccf.String) string {
+	if s == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%q", s.Text())
+}
+
+// describe returns the properties of the selected control.
+func (d *document) describe() string {
+	var b strings.Builder
+	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	c := d.controls[d.control]
+	common := func(kind string, name *ccf.String, font uint8) {
+		line("Kind: %s", kind)
+		line("Name: %s", quoted(name))
+		line("Position: %d, %d", c.Child.X, c.Child.Y)
+		line("On the panel: %d, %d", c.Bounds.Min.X, c.Bounds.Min.Y)
+		line("Size: %d x %d", c.Bounds.Dx(), c.Bounds.Dy())
+		if points := panel.Points(font); points > 0 {
+			line("Font: %d pt", points)
+		} else {
+			line("Font: none, so the name is hidden")
+		}
+	}
+	if f := c.Child.Frame; f != nil {
+		common("frame", f.Name, f.Font)
+		line("Colours: %s", colours(f.Colors))
+		line("Image: %s", d.image(f.Icon))
+		line("Controls inside: %d", len(f.Children))
+		return b.String()
+	}
+	button := c.Child.Button
+	common("button", button.Name, button.Font)
+	line("ID tag: %s", quoted(button.IDTag))
+	if panel.State(button, false) == ccf.InactiveUnselected {
+		line("Actions: none")
+	} else {
+		line("\nActions")
+		for i := range button.Actions.Actions {
+			line("%d. %s", i+1, action(&button.Actions.Actions[i]))
+		}
+	}
+	for i, s := range button.States {
+		line("\n%s", stateNames[i])
+		line("Colours: %s", colours(s.Colors))
+		line("Image: %s", d.image(s.Icon))
+	}
+	return b.String()
+}
+
+func colours(c ccf.Color) string {
+	return greyNames[c.Foreground()] + " text on " + greyNames[c.Background()]
+}
+
+func (d *document) image(icon *ccf.Icon) string {
+	if icon == nil {
+		return "none"
+	}
+	text := fmt.Sprintf("%d x %d", icon.Width, icon.Height)
+	switch others := d.iconUsers[icon] - 1; {
+	case others == 1:
+		text += ", shared with 1 other control"
+	case others > 1:
+		text += fmt.Sprintf(", shared with %d other controls", others)
+	}
+	if _, err := icon.Pixels(); err != nil {
+		text += fmt.Sprintf(", not readable (%v)", err)
+	}
+	return text
+}
+
+// action returns one action in words. Validate reports a missing target.
+func action(a *ccf.Action) string {
+	device := "a missing device"
+	if a.Device != nil {
+		device = quoted(a.Device.Name)
+	}
+	switch a.Type {
+	case ccf.ActionIRCode:
+		if a.IRCode == nil {
+			return "Send a missing IR code"
+		}
+		return "Send the IR code " + quoted(a.IRCode.Name)
+	case ccf.ActionButtonAlias:
+		if a.Button == nil {
+			return "Press a missing button of " + device
+		}
+		return fmt.Sprintf("Press the button %s of %s", quoted(a.Button.Name), device)
+	case ccf.ActionJump, ccf.ActionMarantzJump:
+		if a.IsSpecialJump() {
+			return map[uint32]string{
+				ccf.JumpForward: "Go forward", ccf.JumpBack: "Go back",
+				ccf.JumpScrollDown: "Scroll down", ccf.JumpScrollUp: "Scroll up", ccf.JumpMouseMode: "Start mouse mode",
+			}[a.P2]
+		}
+		if a.Panel == nil {
+			return "Go to a missing panel of " + device
+		}
+		return fmt.Sprintf("Go to the panel %s of %s", quoted(a.Panel.Name), device)
+	case ccf.ActionDelay:
+		return fmt.Sprintf("Wait %d ms", a.P2)
+	case ccf.ActionKeyAlias:
+		if int64(a.P2) >= int64(len(ccf.KeyNames)) {
+			return "Press a missing key of " + device
+		}
+		return fmt.Sprintf("Press the %s key of %s", ccf.KeyNames[a.P2], device)
+	case ccf.ActionDeviceAlias:
+		return "Run the actions of " + device
+	case ccf.ActionTimer:
+		if a.Timer == nil {
+			return "Use a missing timer"
+		}
+		start, end := a.Timer.StartTime, a.Timer.EndTime
+		return fmt.Sprintf("Use the timer from %02d:%02d to %02d:%02d", start/60, start%60, end/60, end%60)
+	case ccf.ActionBeep:
+		return fmt.Sprintf("Beep at %d Hz for %d ms with a duty cycle of %d%%", a.P2>>8&0xffff, a.P2>>24*10, a.P2&0xff)
+	}
+	return fmt.Sprintf("Unknown action type %d", a.Type)
+}
+
+// problems returns a heading and a list of what Validate found.
+func (d *document) problems() (heading, list string) {
+	if len(d.diagnostics) == 0 {
+		return "No problems found", ""
+	}
+	const shown = 100
+	var b strings.Builder
+	faults := 0
+	for i, p := range d.diagnostics {
+		kind := "Warning"
+		if p.Severity == ccf.Fault {
+			kind = "Fault"
+			faults++
+		}
+		if i < shown {
+			fmt.Fprintf(&b, "%s: %s\n\n", kind, p)
+		}
+	}
+	if more := len(d.diagnostics) - shown; more > 0 {
+		fmt.Fprintf(&b, "And %d more.", more)
+	}
+	return count(faults, "fault") + ", " + count(len(d.diagnostics)-faults, "warning"), b.String()
+}
+
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}

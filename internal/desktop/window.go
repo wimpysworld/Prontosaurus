@@ -4,6 +4,8 @@ package desktop
 import (
 	"image"
 	"image/color"
+	"path/filepath"
+	"strings"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -14,9 +16,14 @@ import (
 
 const appName = "Prontosaurus"
 
-// Run opens the window and returns when it closes.
-func Run() error {
-	return guigui.Run(&window{}, &guigui.RunOptions{
+// Run opens the window and returns when it closes. It opens the configuration
+// at path, unless path is empty.
+func Run(path string) error {
+	w := &window{}
+	if path != "" {
+		w.openFile(func() (string, error) { return path, nil })
+	}
+	return guigui.Run(w, &guigui.RunOptions{
 		Title:          appName,
 		RunGameOptions: &ebiten.RunGameOptions{X11ClassName: "prontosaurus", X11InstanceName: "prontosaurus"},
 		WindowSize:     image.Pt(1150, 760), WindowMinSize: image.Pt(940, 560), AppScale: 1.125,
@@ -25,11 +32,14 @@ func Run() error {
 
 type window struct {
 	guigui.DefaultWidget
-	name         bw.Text
-	mocha, latte control
-	navigation   navigation
-	canvas       canvas
-	properties   properties
+	doc                document
+	opening            <-chan opened // Nil when no file is on its way.
+	failure            string
+	name, file         bw.Text
+	open, mocha, latte control
+	navigation         navigation
+	canvas             canvas
+	properties         properties
 	// The focus ring appears with the first Tab, so a person who uses the
 	// pointer never sees it.
 	ring bool
@@ -37,6 +47,9 @@ type window struct {
 
 func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.ring)
+	k.WriteUint64(w.doc.revision)
+	k.WriteBool(w.doc.changed)
+	k.WriteString(w.failure)
 }
 
 func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
@@ -47,6 +60,15 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	setText(&w.name, appName, theme.ink, 1.25, true)
 	w.name.SetVerticalAlign(bw.VerticalAlignMiddle)
 
+	a.AddWidget(&w.file)
+	if w.doc.file != nil {
+		setText(&w.file, filepath.Base(w.doc.path), theme.subtle, 1, false)
+		w.file.SetEllipsisString("…")
+		w.file.SetVerticalAlign(bw.VerticalAlignMiddle)
+	}
+
+	w.open.text = "Open"
+	w.open.act = func() { w.openFile(choose) }
 	// Until the person chooses, Guigui follows the colour mode of the system.
 	w.mocha.text, w.latte.text = "Mocha", "Latte"
 	w.mocha.selected, w.latte.selected = theme == &mocha, theme == &latte
@@ -54,23 +76,40 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.latte.act = func() { c.SetPreferredColorMode(ebiten.ColorModeLight) }
 	for _, v := range w.controls() {
 		a.AddWidget(v)
-		v.ring = w.ring
 	}
 
 	a.AddWidget(&w.navigation)
 	a.AddWidget(&w.canvas)
 	a.AddWidget(&w.properties)
+	w.navigation.doc, w.canvas.doc, w.properties.doc = &w.doc, &w.doc, &w.doc
+	w.canvas.failure = w.failure
+	w.navigation.ring = w.ring
+	for _, v := range append(w.controls(), w.canvas.controls()...) {
+		v.ring = w.ring
+	}
 	return nil
 }
 
-// controls returns the controls in the order that Tab visits them.
-func (w *window) controls() []*control { return []*control{&w.mocha, &w.latte} }
+// controls returns the controls of the top bar.
+func (w *window) controls() []*control { return []*control{&w.open, &w.mocha, &w.latte} }
+
+// stops returns the widgets in the order that Tab visits them.
+func (w *window) stops() []guigui.Widget {
+	stops := []guigui.Widget{&w.open, &w.mocha, &w.latte}
+	if w.doc.panel != nil {
+		stops = append(stops, &w.navigation)
+		for _, v := range w.canvas.controls() {
+			stops = append(stops, v)
+		}
+	}
+	return stops
+}
 
 func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
 	if !inpututil.IsKeyJustPressed(ebiten.KeyTab) {
 		return guigui.HandleInputResult{}
 	}
-	stops := w.controls()
+	stops := w.stops()
 	next, step := 0, 1
 	if ebiten.IsKeyPressed(ebiten.KeyShift) {
 		next, step = len(stops)-1, -1
@@ -88,6 +127,17 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 func (w *window) Tick(*guigui.Context, *guigui.WidgetBounds) error {
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		w.ring = false
+	}
+	select {
+	case o := <-w.opening:
+		w.opening = nil
+		if o.err != nil {
+			w.failure = capital(o.err.Error())
+		} else if o.file != nil {
+			w.failure = ""
+			w.doc.open(o.configuration)
+		}
+	default:
 	}
 	return nil
 }
@@ -122,7 +172,9 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		at.Y = bar.Min.Y + (bar.Dy()-size.Y)/2
 		l.LayoutWidget(stops[i], image.Rectangle{Min: at, Max: at.Add(size)})
 	}
-	l.LayoutWidget(&w.name, image.Rect(bar.Min.X+u, bar.Min.Y, at.X, bar.Max.Y))
+	name := image.Rect(bar.Min.X+u, bar.Min.Y, bar.Min.X+u+w.name.Measure(c, guigui.Constraints{}).X, bar.Max.Y)
+	l.LayoutWidget(&w.name, name)
+	l.LayoutWidget(&w.file, image.Rect(name.Max.X+u, bar.Min.Y, at.X-u/2, bar.Max.Y))
 }
 
 func (w *window) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
@@ -137,3 +189,5 @@ func (w *window) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	fill(image.Rect(left.Max.X-line, left.Min.Y, left.Max.X, left.Max.Y), theme.line)
 	fill(image.Rect(right.Min.X, right.Min.Y, right.Min.X+line, right.Max.Y), theme.line)
 }
+
+func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
