@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"image"
+	"slices"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -19,6 +20,7 @@ type menubar struct {
 	file    string        // The name of the open file, or empty.
 	state   string        // "Changed", "Read-only" or "Saved".
 	changed bool          // Show the mark of a changed file.
+	recent  []menuItem    // The last files, for the File menu.
 
 	titles     [len(menuTitles)]bw.Text
 	places     [len(menuTitles)]image.Rectangle
@@ -69,7 +71,12 @@ func (v *menubar) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	if v.isOpen() {
 		// A command can change while its menu is open: an entry that loses the
 		// focus to the menu makes an edit to undo.
-		v.menu.set(v.actions.items(c, barMenus[v.at]))
+		items := v.actions.items(c, barMenus[v.at])
+		if v.at == 0 && len(v.recent) > 0 { // After New… and Open….
+			heading := menuItem{text: "Recent files", heading: true}
+			items = slices.Concat(items[:2], []menuItem{heading}, v.recent, items[2:])
+		}
+		v.menu.set(items)
 	}
 	return nil
 }

@@ -3,7 +3,6 @@ package desktop
 import (
 	"image"
 	"slices"
-	"strings"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -73,11 +72,15 @@ func (v *toolbar) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		if i == toolAdd {
 			w.text, w.opens = "Add", true
 			w.off = !slices.ContainsFunc(addMenu, func(e menuEntry) bool { return !off(e.id) })
-			w.act = func() { v.add(v.boxes[i]) }
+			w.act, w.hint = func() { v.add(v.boxes[i]) }, ""
+			if w.off {
+				w.hint, _ = v.actions.state(c, t.id).hint(c, t.id)
+			}
 			continue
 		}
-		w.off = off(t.id)
-		w.hint, w.keys = strings.TrimSuffix(commands[t.id].text, "…"), keyText(c, t.id)
+		s := v.actions.state(c, t.id)
+		w.off = s.off
+		w.hint, w.keys = s.hint(c, t.id)
 		w.act = func() { v.actions.run(c, t.id) }
 		if i == toolNew {
 			w.act = func() { v.create(v.boxes[i]) }

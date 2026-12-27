@@ -22,6 +22,11 @@ var icons = map[string]func(line, solid *vector.Path){
 	"undo": func(l, _ *vector.Path) { sketch(l, "M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H7") },
 	"redo": func(l, _ *vector.Path) { sketch(l, "M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H9") },
 	"plus": func(l, _ *vector.Path) { sketch(l, "M8 3v10M3 8h10") },
+	"x":    func(l, _ *vector.Path) { sketch(l, "M4 4l8 8M12 4l-8 8") },
+	// Each dash of the tray is a line of its own, as in "frame".
+	"drop": func(l, _ *vector.Path) {
+		sketch(l, "M8 2v7M5 6.5 8 9.5l3-3M2.5 9.5v2M2.5 13.5h2M6.5 13.5h2M10.5 13.5h2M13.5 12.5v-2")
+	},
 
 	"minus": func(l, _ *vector.Path) { sketch(l, "M3 8h10") },
 	"fit":   func(l, _ *vector.Path) { sketch(l, "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10") },

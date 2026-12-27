@@ -1,7 +1,6 @@
 package document
 
 import (
-	"errors"
 	"slices"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -159,24 +158,25 @@ func (d *Document) Editable() bool {
 
 // AddPart puts a new part in the selection, and selects it.
 func (d *Document) AddPart(kind PartKind) error {
-	return d.alter(func() (Part, changes, error) { return d.format.addPart(kind, d.Part()) })
+	return d.sayDone("Added", d.alter(func() (Part, changes, error) { return d.format.addPart(kind, d.Part()) }))
 }
 
 // CopyPart copies a part inside the file, and selects the copy. A zero slot is
 // directly after the original.
 func (d *Document) CopyPart(p Part, to Slot) error {
-	return d.alter(func() (Part, changes, error) { return d.format.copyPart(p, to) })
+	return d.sayDone("Duplicated", d.alter(func() (Part, changes, error) { return d.format.copyPart(p, to) }))
 }
 
 // MovePart gives a part another place, and keeps it selected.
 func (d *Document) MovePart(p Part, to Slot) error {
-	return d.alter(func() (Part, changes, error) { return d.format.movePart(p, to) })
+	return d.sayDone("Moved", d.alter(func() (Part, changes, error) { return d.format.movePart(p, to) }))
 }
 
 // DeletePart deletes a part and each action in Uses, and selects what contained
 // the part.
 func (d *Document) DeletePart(p Part) error {
-	return d.alter(func() (Part, changes, error) {
+	text := d.said("Deleted", p)
+	err := d.alter(func() (Part, changes, error) {
 		undo, _ := d.format.deletePart(p)
 		switch {
 		case !p.Control.IsZero():
@@ -186,6 +186,8 @@ func (d *Document) DeletePart(p Part) error {
 		}
 		return firstPanel(d.format.rows()), undo, nil
 	})
+	d.Message = text
+	return err
 }
 
 // Uses names each action outside a part that DeletePart removes with it.
@@ -199,6 +201,10 @@ func (d *Document) Uses(p Part) []string {
 func (d *Document) SetHidden(p Part, hidden bool) {
 	if undo := d.format.setHidden(p, hidden); len(undo) > 0 {
 		d.edited(d.Selection, d.Selection, undo)
+		d.Message = d.said("Hid", p)
+		if !hidden {
+			d.Message = d.said("Showed", p)
+		}
 	}
 }
 
@@ -229,7 +235,7 @@ func (d *Document) alterControls(change func() (Part, []ID, changes, error)) err
 		d.format.validate() // The format reads its old state again.
 		d.format.rows()
 		added := slices.IndexFunc(after, func(f ccf.Diagnostic) bool { return !slices.Contains(before, f) })
-		return errors.New(after[max(added, 0)].String())
+		return &ccf.ValidationError{Faults: after[max(added, 0):][:1]}
 	}
 	d.Selection = d.find(to)
 	d.choose(d.format.place(to.Panel), controls)

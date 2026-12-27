@@ -26,6 +26,8 @@ type control struct {
 	selected bool
 	off      bool // There is nothing to do now.
 	flat     bool // No fill and no border until the pointer is over it.
+	primary  bool // The main action of its place.
+	wash     bool // It is on a message bar, where edge is too weak.
 	opens    bool // An arrow after the text: the control opens a menu.
 	ring     bool // Show the focus.
 	over     bool
@@ -37,6 +39,8 @@ func (v *control) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(v.selected)
 	k.WriteBool(v.off)
 	k.WriteBool(v.flat)
+	k.WriteBool(v.primary)
+	k.WriteBool(v.wash)
 	k.WriteBool(v.opens)
 	k.WriteBool(v.ring)
 }
@@ -47,15 +51,18 @@ func (v *control) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&v.tip)
 	}
 	c.SetPassthrough(&v.label, true)
-	setText(&v.label, v.text, v.ink(), 1, v.selected)
+	setText(&v.label, v.text, v.ink(), 1, v.selected || v.primary)
 	v.label.SetHorizontalAlign(bw.HorizontalAlignCenter)
 	v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
 	return nil
 }
 
 func (v *control) ink() color.RGBA {
-	if v.off {
+	switch {
+	case v.off:
 		return theme.faint
+	case v.primary:
+		return theme.onTone
 	}
 	return theme.ink
 }
@@ -112,7 +119,7 @@ func (v *control) Measure(c *guigui.Context, _ guigui.Constraints) image.Point {
 	u, room := bw.UnitSize(c), 2*ringRoom(c)
 	_, _, _, width := v.place(c, image.Rectangle{})
 	width += room
-	if v.icon == "" && !v.flat {
+	if v.icon == "" && !v.flat && !v.wash {
 		width = max(width, 4*u) // Controls in a row have the same width.
 	}
 	return image.Pt(width, u+room)
@@ -178,8 +185,13 @@ func (v *control) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Im
 		surface, edge = none, theme.line
 	case v.selected:
 		surface, edge = theme.selection.wash, theme.selection.fill
+	case v.primary:
+		surface, edge = theme.accent.text, theme.accent.text
 	case v.over:
 		surface = theme.hover
+	}
+	if v.wash && !v.flat && !v.off {
+		edge = theme.ink
 	}
 	if surface != none {
 		basicwidgetdraw.DrawRoundedRect(c, dst, r, surface, radius)

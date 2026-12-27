@@ -3,6 +3,7 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestLoadDamagedFile(t *testing.T) {
 			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if got, want := Load(path), (Settings{Theme: System}); got != want {
+			if got, want := Load(path), (Settings{Theme: System}); !reflect.DeepEqual(got, want) {
 				t.Errorf("Load() = %v, want %v", got, want)
 			}
 		})

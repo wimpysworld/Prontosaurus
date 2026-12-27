@@ -45,7 +45,17 @@ func isTextKey(id commandID) bool {
 func (w *window) arrangeState(id commandID) commandState {
 	d, m := &w.doc, &w.canvas.screen.marks
 	rights, roots := d.Rights(), len(d.Roots())
-	need := func(least int, may bool) commandState { return commandState{off: roots < least || !may} }
+	need := func(least int, may bool) commandState {
+		why := "A selected control does not allow this."
+		if roots < least {
+			why = "Select a control."
+			if least > 1 {
+				why = fmt.Sprintf("Select at least %d controls.", least)
+			}
+		}
+		return commandState{off: roots < least || !may, why: w.whyNot(why)}
+	}
+	mark := func(on bool) commandState { return commandState{off: !showsRemote(d), checked: on} }
 	switch id {
 	case cmdCut:
 		return need(1, rights.Copy && rights.Delete && !w.inActions())
@@ -57,17 +67,17 @@ func (w *window) arrangeState(id commandID) commandState {
 		return commandState{off: d.Shown.IsZero()}
 
 	case cmdBorders:
-		return commandState{checked: m.borders}
+		return mark(m.borders)
 	case cmdGrid:
-		return commandState{checked: m.grid}
+		return mark(m.grid)
 	case cmdSnapGrid:
-		return commandState{checked: m.snapsGrid}
+		return mark(m.snapsGrid)
 	case cmdSnapGuides:
-		return commandState{checked: m.snapsGuides}
+		return mark(m.snapsGuides)
 	case cmdSnap:
-		return commandState{checked: m.snapsGrid || m.snapsGuides}
+		return mark(m.snapsGrid || m.snapsGuides)
 	case cmdGridSize:
-		return commandState{}
+		return mark(false)
 
 	case cmdAlignLeft, cmdAlignCentre, cmdAlignRight, cmdAlignTop, cmdAlignMiddle, cmdAlignBottom:
 		return need(2, rights.Place)
@@ -94,7 +104,13 @@ func (w *window) arrange(id commandID) {
 			w.removeControls(d.Cut)
 		}
 	case cmdCopy:
-		w.change(d.Copy)
+		w.change(func() error {
+			err := d.Copy()
+			if err == nil { // A copy is not an edit, so hear does not take it.
+				w.message = d.Message
+			}
+			return err
+		})
 	case cmdPaste:
 		w.change(w.paste)
 	case cmdSelectAll:
@@ -156,6 +172,9 @@ func (w *window) arrange(id commandID) {
 // the ones that the panel cannot have.
 func (w *window) paste() error {
 	left, err := w.doc.Paste()
+	if left > 0 {
+		w.heard = w.doc.Edits // This text goes before the one of the document.
+	}
 	switch {
 	case left == 1:
 		w.message = "1 action was left out, because its target is not available here."

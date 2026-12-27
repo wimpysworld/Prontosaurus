@@ -230,7 +230,7 @@ func limitShift(f format, controls []ID, by image.Point) image.Point {
 
 // placeAll changes controls as one step of the history. It joins the last step
 // when that one belongs to a gesture with the same controls.
-func (d *Document) placeAll(places []placing) error {
+func (d *Document) placeAll(verb string, places []placing) error {
 	records, start := make([]ID, len(places)), make([]placing, len(places))
 	for n, p := range places {
 		at, size := d.Bounds(p.control)
@@ -247,6 +247,9 @@ func (d *Document) placeAll(places []placing) error {
 		undo = append(undo, d.format.put(p.control, p.at, p.size)...)
 	}
 	if slices.Equal(d.moving.records, records) { // The last step has the first places.
+		if d.moving.start == nil {
+			verb = "Duplicated"
+		}
 		if slices.Equal(places, d.moving.start) {
 			d.takeBack(d.Selection)
 			return nil
@@ -254,11 +257,12 @@ func (d *Document) placeAll(places []placing) error {
 		d.last++
 		d.history[d.done-1].number = d.last
 		d.refresh()
+		d.Message = d.saidSelected(verb)
 		return nil
 	}
 	old := d.history
 	d.edited(d.Selection, d.Selection, undo)
-	d.moving = drag{records: records, start: start, history: old}
+	d.Message, d.moving = d.saidSelected(verb), drag{records: records, start: start, history: old}
 	return nil
 }
 
@@ -267,10 +271,10 @@ func limit(p image.Point, least, most int) image.Point {
 }
 
 // placeOnce changes controls as a step of its own.
-func (d *Document) placeOnce(places []placing) error {
+func (d *Document) placeOnce(verb string, places []placing) error {
 	d.EndDrag()
 	defer d.EndDrag()
-	return d.placeAll(places)
+	return d.placeAll(verb, places)
 }
 
 // MoveTo places a control in its container, as one step of the history.
@@ -310,7 +314,7 @@ func (d *Document) Drag(control ID, to image.Point) {
 		at = at.Add(before)
 	}
 	by := limitShift(d.format, records, to.Sub(at))
-	if by == (image.Point{}) || d.placeAll(d.shifted(records, by)) != nil {
+	if by == (image.Point{}) || d.placeAll("Moved", d.shifted(records, by)) != nil {
 		return
 	}
 	d.moving.by = before.Add(by)
@@ -322,7 +326,7 @@ func (d *Document) Resize(control ID, size image.Point) {
 		return
 	}
 	at, _ := d.Bounds(control)
-	_ = d.placeOnce([]placing{{control, at, limit(size, 0, d.Traits().MaxSize)}})
+	_ = d.placeOnce("Resized", []placing{{control, at, limit(size, 0, d.Traits().MaxSize)}})
 }
 
 // Resizable reports whether the selection is one control whose size on the
@@ -341,7 +345,7 @@ func (d *Document) ResizeTo(r image.Rectangle) error {
 	control := []ID{d.Selected()}
 	places := d.shifted(control, limitShift(d.format, control, r.Min.Sub(d.placed().Bounds.Min)))
 	places[0].size = limit(r.Size(), 1, d.Traits().MaxSize)
-	return d.placeAll(places)
+	return d.placeAll("Resized", places)
 }
 
 // boundsOf returns the space on the screen that controls cover. Rectangle.Union
@@ -390,7 +394,7 @@ func (d *Document) Align(e Edge) error {
 		}
 		places = append(places, d.shifted(d.records([]int{i}), by)...)
 	}
-	return d.placeOnce(places)
+	return d.placeOnce("Aligned", places)
 }
 
 // CentreOnPanel moves the selection as one block to the centre of the screen.
@@ -406,7 +410,7 @@ func (d *Document) CentreOnPanel(vertical bool) error {
 	} else {
 		by.Y = 0
 	}
-	return d.placeOnce(d.shifted(d.records(roots), by))
+	return d.placeOnce("Centred", d.shifted(d.records(roots), by))
 }
 
 // Space makes the gaps between the controls equal. The first and the last one
@@ -454,7 +458,7 @@ func (d *Document) Space(vertical bool) error {
 			at++
 		}
 	}
-	return d.placeOnce(places)
+	return d.placeOnce("Spaced", places)
 }
 
 // Order moves the selection in front of the controls beside it, or behind them.
@@ -464,7 +468,7 @@ func (d *Document) Order(o Order) error {
 	if err != nil {
 		return err
 	}
-	return d.alterControls(func() (Part, []ID, changes, error) {
+	return d.sayDone("Reordered", d.alterControls(func() (Part, []ID, changes, error) {
 		old, selected := d.records(roots), d.records(d.SelectedControls())
 		controls, undo, err := d.format.order(d.panel(), old, o)
 		for n, control := range selected {
@@ -473,7 +477,7 @@ func (d *Document) Order(o Order) error {
 			}
 		}
 		return d.panel(), selected, undo, err
-	})
+	}))
 }
 
 // panel returns the shown panel as a part.

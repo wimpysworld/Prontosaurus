@@ -141,14 +141,7 @@ func (v *screen) follow(c *guigui.Context, b *guigui.WidgetBounds) {
 		if p.kind == pressControl && !p.moves && len(v.chosen()) > 1 {
 			v.pick(p.index)
 		}
-		if p.moves && p.kind == pressControl {
-			if at, _ := v.doc.Bounds(p.lead); at == p.stored {
-				v.cancel() // Copies on their originals are of no use.
-				return
-			}
-		}
-		v.press = press{}
-		v.doc.EndDrag()
+		v.end()
 		return
 	}
 	at := image.Pt(ebiten.CursorPosition()).Sub(b.Bounds().Min)
@@ -165,6 +158,22 @@ func (v *screen) follow(c *guigui.Context, b *guigui.WidgetBounds) {
 	}
 	pixel := v.pixel(c)
 	v.drag(c, nativePixel(at, v.corner, pixel).Sub(nativePixel(p.from, v.corner, pixel)))
+}
+
+// end ends a press and keeps what it did.
+func (v *screen) end() {
+	p := v.press
+	v.press = press{}
+	if p.kind == pressNone || p.file != v.doc.File() || p.edits != v.doc.Edits {
+		return
+	}
+	if p.moves && p.kind == pressControl {
+		if at, _ := v.doc.Bounds(p.lead); at == p.stored && p.edits != p.before {
+			v.takeBack() // Copies on their originals are of no use.
+			return
+		}
+	}
+	v.doc.EndDrag()
 }
 
 // start finds out what a drag moves, and reports whether it can.

@@ -19,12 +19,12 @@ import (
 
 // Save writes the configuration to path. It replaces an existing file only
 // after it has read back and checked a complete copy in the same directory.
-func (f *File) Save(path string) error {
+func (f *File) Save(path string, known []byte) error {
 	data, err := f.Encode()
 	if err != nil {
 		return err
 	}
-	return ccf.WriteChecked(path, data, func(data []byte) error {
+	return ccf.WriteChecked(path, data, known, func(data []byte) error {
 		saved, err := Decode(data)
 		if err != nil {
 			return err
@@ -166,8 +166,16 @@ type writer struct {
 	err     error // The first error in a new record.
 }
 
+// ErrEncode tells that the file cannot hold the edits in a form that Encode
+// can write.
+var ErrEncode = errors.New("the edits cannot be written")
+
 func (f *File) encodeXML() ([]byte, error) {
-	return (&writer{file: f, ids: map[any]int{}, eol: f.eol()}).encode()
+	text, err := (&writer{file: f, ids: map[any]int{}, eol: f.eol()}).encode()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrEncode, err)
+	}
+	return text, nil
 }
 
 // Full says why the file has no place for a new part or a longer name, or

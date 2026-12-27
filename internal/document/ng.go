@@ -520,7 +520,7 @@ func pageImage(r pcf.Ref[pcf.Bitmap]) string {
 	}
 	img, err := r.Target.Image()
 	if err != nil {
-		return fmt.Sprintf("not readable (%v)", err)
+		return "not readable"
 	}
 	size := img.Bounds().Size()
 	return fmt.Sprintf("%d x %d, %s", size.X, size.Y, cmp.Or(r.Target.Transparency, "no transparency mode"))

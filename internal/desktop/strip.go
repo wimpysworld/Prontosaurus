@@ -49,7 +49,7 @@ func (v *strip) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(w)
 		w.icon, w.text, w.flat, w.ring = t.icon, t.text, true, v.ring
 		w.off, w.selected = s.off, s.checked
-		w.hint, w.keys = commands[t.id].text, keyText(c, t.id)
+		w.hint, w.keys = s.hint(c, t.id)
 		w.act = func() { v.actions.run(c, t.id) }
 	}
 	a.AddWidget(&v.level)

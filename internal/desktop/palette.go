@@ -29,6 +29,8 @@ type palette struct {
 	failure   tone
 	guide     tone // Guide lines and the mark of a changed file.
 	mode      tone // The borders of the controls.
+
+	scrim color.NRGBA // Over the window behind a dialog.
 }
 
 // The official Catppuccin colours, named beside each role.
@@ -50,6 +52,8 @@ var (
 		failure:   tone{fill: rgb(0xf38ba8)}, // Red
 		guide:     tone{fill: rgb(0xfab387)}, // Peach
 		mode:      tone{fill: rgb(0xcba6f7)}, // Mauve
+
+		scrim: color.NRGBA{0x11, 0x11, 0x1b, 153}, // Crust at 60%
 	})
 	latte = catppuccin(palette{
 		bar:       rgb(0xdce0e8),             // Crust
@@ -68,6 +72,8 @@ var (
 		failure:   tone{fill: rgb(0xd20f39)}, // Red
 		guide:     tone{fill: rgb(0xfe640b)}, // Peach
 		mode:      tone{fill: rgb(0x8839ef)}, // Mauve
+
+		scrim: color.NRGBA{0x4c, 0x4f, 0x69, 77}, // Text at 30%
 	})
 	theme = &mocha
 )

@@ -212,7 +212,7 @@ func TestCopyIntoFullFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(data, filepath.Join(t.TempDir(), "full.pcf")); err != nil {
+	if err := Save(data, filepath.Join(t.TempDir(), "full.pcf"), nil); err != nil {
 		t.Error(err)
 	}
 }

@@ -170,7 +170,7 @@ func TestUndoPastSave(t *testing.T) {
 	}
 	rename("A")
 	rename("B")
-	d.Saved(d.Path, d.Edits)
+	d.Saved(d.Path, d.Edits, nil)
 	changed("after the save", false)
 	d.Undo()
 	changed("after an undo past the save", true)

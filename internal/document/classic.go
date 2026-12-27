@@ -668,7 +668,7 @@ func (f *classic) icon(icon *ccf.Icon) string {
 		text += fmt.Sprintf(", shared with %d other controls", others)
 	}
 	if _, err := panel.Pixels(icon, f.file.HasColor()); err != nil {
-		text += fmt.Sprintf(", not readable (%v)", err)
+		text += ", not readable"
 	}
 	return text
 }

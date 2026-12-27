@@ -5,6 +5,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
@@ -40,7 +41,7 @@ func (d *Document) Copy() error {
 	}
 	d.clip = d.clipOf(roots)
 	d.Revision++
-	return nil
+	return d.sayDone("Copied", nil)
 }
 
 func (d *Document) clipOf(roots []int) *clipboard {
@@ -57,7 +58,7 @@ func (d *Document) Cut() error {
 	if err := d.DeleteControls(); err != nil {
 		return err
 	}
-	d.clip = clip
+	d.clip, d.Message = clip, "Cut"+strings.TrimPrefix(d.Message, "Deleted")
 	return nil
 }
 
@@ -68,10 +69,13 @@ func (d *Document) DeleteControls() error {
 	if err != nil {
 		return err
 	}
-	return d.alterControls(func() (Part, []ID, changes, error) {
+	text := d.saidSelected("Deleted")
+	err = d.alterControls(func() (Part, []ID, changes, error) {
 		undo, _ := d.format.remove(d.panel(), d.records(roots))
 		return d.panel(), nil, undo, nil
 	})
+	d.Message = text
+	return err
 }
 
 // ControlUses names each action outside the selected controls that
@@ -131,6 +135,7 @@ func (d *Document) Paste() (left int, err error) {
 		return 0, err
 	}
 	d.clip.pasted = framesAt(d.Controls, d.SelectedControls())
+	d.Message = d.saidSelected("Pasted")
 	return left, nil
 }
 
@@ -156,11 +161,11 @@ func (d *Document) duplicate(by func(roots []ID) image.Point) error {
 	if err != nil {
 		return err
 	}
-	return d.alterControls(func() (Part, []ID, changes, error) {
+	return d.sayDone("Duplicated", d.alterControls(func() (Part, []ID, changes, error) {
 		old := d.records(roots)
 		controls, undo, err := d.format.copyControls(d.panel(), old, by(old))
 		return d.panel(), controls, undo, err
-	})
+	}))
 }
 
 // beside returns how far copies of controls go from the originals. Each control

@@ -21,42 +21,28 @@ const maxZoom = 4
 // canvas is the area in the middle.
 type canvas struct {
 	guigui.DefaultWidget
-	doc     *document.Document
-	file    document.ID // The file that the zoom and the scroll position belong to.
-	failure string      // Why the last file did not open.
-	note    bw.Text
-	message bw.Text
-	strip   strip
-	scroll  bw.Panel
-	screen  screen
+	doc    *document.Document
+	file   document.ID // The file that the zoom and the scroll position belong to.
+	note   bw.Text
+	strip  strip
+	scroll bw.Panel
+	screen screen
+	top    int // The room for the message about a read-only file.
 }
 
 func (v *canvas) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteUint64(v.doc.Revision)
-	k.WriteString(v.failure)
 	k.WriteInt(v.screen.zoom) // Layout can choose it.
 }
 
 func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
-	text, clr := v.failure, theme.failure.text
-	if locked := v.doc.ReadOnly(); text == "" && locked != "" {
-		text, clr = "You cannot edit this file, because "+locked+".", theme.warning.text
-	}
-	setNote(&v.message, text)
-	if text != "" {
-		a.AddWidget(&v.message)
-		setText(&v.message, text, clr, 1, true)
-	}
 	if v.file != v.doc.File() {
 		v.file, v.screen.fit = v.doc.File(), true
 		v.scroll.ForceSetScrollOffset(0, 0)
 	}
 	if !showsRemote(v.doc) {
 		a.AddWidget(&v.note)
-		setNote(&v.note, "Open a configuration to see its panels.")
-		if !v.doc.File().IsZero() {
-			setNote(&v.note, "This configuration has no "+v.doc.Traits().PanelWord+"s.")
-		}
+		setNote(&v.note, "This configuration has no "+v.doc.Traits().PanelWord+"s.")
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
 		return nil
@@ -70,24 +56,24 @@ func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	return nil
 }
 
-func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	u, area := bw.UnitSize(c), b.Bounds()
-	if showsRemote(v.doc) {
-		tools := area
-		tools.Max.Y = area.Min.Y + 11*u/9
-		l.LayoutWidget(&v.strip, tools)
-		area.Min.Y = tools.Max.Y
-	}
-	if v.message.Value() != "" {
-		m := area.Inset(u / 2)
-		m.Max.Y = m.Min.Y + v.message.Measure(c, guigui.FixedWidthConstraints(m.Dx())).Y
-		l.LayoutWidget(&v.message, m)
-		area.Min.Y = m.Max.Y
-	}
+// head returns the height of the strip.
+func (v *canvas) head(c *guigui.Context) int {
 	if !showsRemote(v.doc) {
-		l.LayoutWidget(&v.note, area.Inset(u/2))
+		return 0
+	}
+	return 11 * bw.UnitSize(c) / 9
+}
+
+func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	area := b.Bounds()
+	tools := area
+	tools.Max.Y = area.Min.Y + v.head(c)
+	area.Min.Y = tools.Max.Y + v.top
+	if !showsRemote(v.doc) {
+		l.LayoutWidget(&v.note, area.Inset(bw.UnitSize(c)/2))
 		return
 	}
+	l.LayoutWidget(&v.strip, tools)
 	v.screen.arrange(c, area.Size())
 	l.LayoutWidget(&v.scroll, area)
 }
@@ -117,6 +103,8 @@ type screen struct {
 	size   image.Point
 	remote image.Rectangle // The outline, or the screen alone.
 	corner image.Point     // The corner of the panel.
+
+	cover image.Rectangle // Where a message bar lies over the canvas.
 
 	marks     marks
 	press     press
@@ -199,10 +187,11 @@ func (v *screen) pickKey(k *remoteKey) {
 // keyAtCursor returns the index of the key of the outline or of the card at the
 // pointer, or -1.
 func (v *screen) keyAtCursor(b *guigui.WidgetBounds) int {
-	if !b.IsHitAtCursor() {
+	cursor := image.Pt(ebiten.CursorPosition())
+	if !b.IsHitAtCursor() || cursor.In(v.cover) {
 		return -1
 	}
-	at := image.Pt(ebiten.CursorPosition()).Sub(b.Bounds().Min)
+	at := cursor.Sub(b.Bounds().Min)
 	return slices.IndexFunc(v.keys, func(k remoteKey) bool { return at.In(k.bounds) })
 }
 

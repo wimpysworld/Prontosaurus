@@ -18,8 +18,7 @@ func TestNewSaveReopen(t *testing.T) {
 				}
 				d.Open(c)
 				if d.HasProblems() || d.ReadOnly() != "" || d.Panel.IsZero() || d.Name(d.Panel) != "Home" {
-					_, problems := d.Problems()
-					t.Fatalf("read-only %q, panel %q, problems %s", d.ReadOnly(), d.Name(d.Panel), problems)
+					t.Fatalf("read-only %q, panel %q, problems %v", d.ReadOnly(), d.Name(d.Panel), d.Problems())
 				}
 			}
 			check(New(i))
@@ -31,7 +30,7 @@ func TestNewSaveReopen(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := filepath.Join(t.TempDir(), d.FileName())
-			if err := Save(data, path); err != nil {
+			if err := Save(data, path, nil); err != nil {
 				t.Fatal(err)
 			}
 			check(Load(path))

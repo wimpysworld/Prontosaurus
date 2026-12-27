@@ -6,6 +6,7 @@ import (
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
@@ -20,9 +21,11 @@ type statusbar struct {
 	selection string // For example "Play · 54, 138 · 40 × 24".
 	zoom      string // For example "200%".
 	model     string // For example "240 × 220".
+	list      func() // Shows the list of problems, or hides it.
 
 	labels   [5]bw.Text
 	dividers []int // The x of each one, from the last Layout.
+	count    int   // The width of the number of problems with its icon.
 }
 
 // texts returns the texts in the order of the labels, from the left.
@@ -72,6 +75,7 @@ func (v *statusbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.
 	}
 	put(0, left, left+width(0))
 	left += width(0) + gap
+	v.count = left - r.Min.X
 	if texts[1] != "" {
 		v.dividers = append(v.dividers, left)
 	}
@@ -90,6 +94,25 @@ func (v *statusbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.
 	if texts[1] != "" {
 		put(1, left, right) // It shortens first.
 	}
+}
+
+// overProblems reports whether the pointer is over the number of problems.
+func (v *statusbar) overProblems(b *guigui.WidgetBounds) bool {
+	r := b.Bounds()
+	r.Max.X = r.Min.X + v.count
+	return v.open && b.IsHitAtCursor() && image.Pt(ebiten.CursorPosition()).In(r)
+}
+
+func (v *statusbar) HandlePointingInput(_ *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
+	if !v.overProblems(b) || !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		return guigui.HandleInputResult{}
+	}
+	v.list()
+	return guigui.HandleInputByWidget(v)
+}
+
+func (v *statusbar) CursorShape(_ *guigui.Context, b *guigui.WidgetBounds) (ebiten.CursorShapeType, bool) {
+	return ebiten.CursorShapePointer, v.overProblems(b)
 }
 
 func (v *statusbar) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {

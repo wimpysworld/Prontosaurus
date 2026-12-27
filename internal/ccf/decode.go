@@ -3,9 +3,17 @@ package ccf
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+)
+
+// Kinds of error that a reader of any format wraps, so that a caller can tell
+// them from damage.
+var (
+	ErrOtherFile   = errors.New("not a Pronto configuration")
+	ErrUnsupported = errors.New("not a supported remote or version")
 )
 
 // FormatError describes a value that Decode or Icon.Pixels cannot accept.
@@ -168,26 +176,28 @@ func checkFormat(data []byte) error {
 	fail := func(offset int, field string, value int64, format string, args ...any) error {
 		return &FormatError{offset, "header", field, value, fmt.Sprintf(format, args...)}
 	}
+	other := func(err error) error { return fmt.Errorf("%w: %w", ErrOtherFile, err) }
+	unsupported := func(err error) error { return fmt.Errorf("%w: %w", ErrUnsupported, err) }
 	u32 := func(offset int) uint32 { return binary.BigEndian.Uint32(data[offset:]) }
 
 	if len(data) >= 12 && string(data[8:12]) == "MLZO" {
-		return fail(8, "magic", int64(u32(8)), "compressed CCF is not supported")
+		return unsupported(fail(8, "magic", int64(u32(8)), "compressed CCF is not supported"))
 	}
 	if len(data) < fixedSizes[kindHeader]+crcSize {
-		return fail(0, "file size", int64(len(data)), "the file is too short for a header and a CRC")
+		return other(fail(0, "file size", int64(len(data)), "the file is too short for a header and a CRC"))
 	}
 	if string(data[8:16]) != firstMagic {
-		return fail(8, "magic", int64(u32(8)), "this is not a CCF file")
+		return other(fail(8, "magic", int64(u32(8)), "this is not a CCF file"))
 	}
 	if string(data[32:36]) != secondMagic {
-		return fail(32, "second magic", int64(u32(32)), "this is not a CCF file")
+		return other(fail(32, "second magic", int64(u32(32)), "this is not a CCF file"))
 	}
 	color := u32(36) == colorCapability
 	if v := u32(36); v&unsupportedCapabilities != 0 && !color {
-		return fail(36, "capability", int64(v), "unsupported colour, Marantz or UDB model (0x%08x)", v)
+		return unsupported(fail(36, "capability", int64(v), "unsupported colour, Marantz or UDB model (0x%08x)", v))
 	}
 	if v := u32(44); v != timerHeaderAttrPos && (!color || v != plainHeaderAttrPos) {
-		return fail(44, "attribute position", int64(v), "unsupported header without timers")
+		return unsupported(fail(44, "attribute position", int64(v), "unsupported header without timers"))
 	}
 	if color && len(data) < colorSizes(u32(44))[kindHeader]+crcSize {
 		return fail(0, "file size", int64(len(data)), "the file is too short for a header and a CRC")

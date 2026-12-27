@@ -95,11 +95,6 @@ func (v *tree) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.update()
 	if len(v.nodes) == 0 {
 		a.AddWidget(&v.note)
-		if v.doc.File().IsZero() {
-			setNote(&v.note, "Open a configuration to see its devices.")
-			v.note.SetHorizontalAlign(bw.HorizontalAlignStart)
-			return nil
-		}
 		setNote(&v.note, "No name contains “"+v.filter+"”")
 		setText(&v.note, v.note.Value(), theme.ink, 1, true)
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)

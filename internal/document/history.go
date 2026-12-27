@@ -56,7 +56,7 @@ func (d *Document) takeBack(to Selection) {
 	d.done--
 	d.history[d.done].undo.back()
 	d.history = d.moving.history
-	d.Selection, d.moving = to, drag{}
+	d.Selection, d.moving, d.Message = to, drag{}, ""
 	d.refresh()
 }
 
@@ -76,6 +76,7 @@ func (d *Document) Undo() {
 	e.undo.back()
 	d.Selection, d.moving = e.from, drag{}
 	d.refresh()
+	d.Message = "Undid the last change"
 }
 
 // Redo makes the edit of the last undo again.
@@ -90,4 +91,5 @@ func (d *Document) Redo() {
 	}
 	d.Selection, d.moving = e.to, drag{}
 	d.refresh()
+	d.Message = "Made the change again"
 }

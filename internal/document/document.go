@@ -3,7 +3,6 @@
 package document
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"path/filepath"
@@ -190,6 +189,7 @@ type Document struct {
 	Changed  bool
 	Edits    uint64 // The number of the present state. Undo and redo bring an old one back.
 	Revision uint64 // Grows with each change that a widget can show.
+	Message  string // What the last edit did, for example "Moved Play".
 
 	Selection
 	Pressed bool
@@ -210,6 +210,7 @@ type Document struct {
 	done    int        // How many steps of the history are not undone.
 	last    uint64     // The highest number that a state got.
 	saved   uint64     // The number of the state on the disk.
+	disk    []byte     // The content of the file at Path, when Prontosaurus last read or wrote it.
 	moving  drag       // What the last step moves, while the gesture lasts.
 	chosen  ID         // The part of the last choice in the tree, until another choice.
 	clip    *clipboard // Nil before the first copy.
@@ -217,7 +218,7 @@ type Document struct {
 
 // Open replaces the document and shows its first panel.
 func (d *Document) Open(c Configuration) {
-	*d = Document{format: c.format, Path: c.path, diagnostics: c.diagnostics, Rows: c.format.rows(), Revision: d.Revision}
+	*d = Document{format: c.format, Path: c.path, disk: c.disk, diagnostics: c.diagnostics, Rows: c.format.rows(), Revision: d.Revision}
 	first := firstPanel(d.Rows)
 	d.Show(first.Device, first.Panel)
 }
@@ -260,10 +261,16 @@ func (d *Document) Encode() ([]byte, error) {
 	return d.format.encode()
 }
 
-// Saved takes the path of the file on the disk and the value of Edits that it
-// holds. The document stays changed when its state is another one.
-func (d *Document) Saved(path string, edits uint64) {
-	d.Path, d.saved, d.Changed = path, edits, d.Edits != edits
+// Disk returns the content of the file at Path, when Prontosaurus last read or
+// wrote it. It is nil for a new file.
+func (d *Document) Disk() []byte { return d.disk }
+
+// Saved takes the path and the content of the file on the disk, and the value
+// of Edits that it holds. The document stays changed when its state is another
+// one.
+func (d *Document) Saved(path string, edits uint64, data []byte) {
+	d.Path, d.disk = path, data
+	d.saved, d.Changed = edits, d.Edits != edits
 	d.Revision++
 }
 
@@ -417,6 +424,7 @@ func (d *Document) Rename(record ID, name string) error {
 		return err
 	}
 	d.edited(d.Selection, d.Selection, undo)
+	d.Message = d.saidSelected("Renamed")
 	return nil
 }
 
@@ -455,11 +463,13 @@ func (d *Document) ImportImage(button ID, pressed bool) func(path string) (func(
 // RemoveImage removes the image that a button shows now.
 func (d *Document) RemoveImage(button ID, pressed bool) {
 	d.setImage(d.Selection, button, pressed, ID{})
+	d.Message = d.said("Removed the image of", Part{Control: button})
 }
 
 func (d *Document) setImage(at Selection, button ID, pressed bool, image ID) {
 	if d.format.image(button, pressed) != image {
 		d.edited(at, at, d.format.setImage(button, pressed, image))
+		d.Message = d.said("Changed the image of", Part{Control: button})
 	}
 }
 
@@ -499,6 +509,7 @@ func (d *Document) StepNote(list ID) string { return d.format.stepNote(list) }
 // Classic file, the action goes before a jump.
 func (d *Document) InsertStep(list ID, i int, s Step) {
 	d.stepped(d.format.insertStep(list, i, s))
+	d.Message = "Added an action"
 }
 
 // stepped selects the action that an edit changed.
@@ -515,15 +526,22 @@ func (d *Document) RemoveStep(list ID, i int) {
 	from, undo := d.Selection, d.format.removeStep(list, i)
 	d.Step = max(0, min(i, len(d.Steps(list))-1))
 	d.edited(from, d.Selection, undo)
+	d.Message = "Removed an action"
 }
 
 // MoveStep gives an action another index, and selects it. In a Classic file, it
 // stops at a jump.
-func (d *Document) MoveStep(list ID, from, to int) { d.stepped(d.format.moveStep(list, from, to)) }
+func (d *Document) MoveStep(list ID, from, to int) {
+	d.stepped(d.format.moveStep(list, from, to))
+	d.Message = "Moved an action"
+}
 
 // SetStep replaces an action, and selects it. In a Classic file, an action that
 // becomes a jump goes to the end.
-func (d *Document) SetStep(list ID, i int, s Step) { d.stepped(d.format.setStep(list, i, s)) }
+func (d *Document) SetStep(list ID, i int, s Step) {
+	d.stepped(d.format.setStep(list, i, s))
+	d.Message = "Changed an action"
+}
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
 // IR code in s.
@@ -531,6 +549,7 @@ func (d *Document) SetCommand(list ID, i int, s Step, hex string) error {
 	undo, err := d.format.setCommand(list, i, s, hex)
 	if len(undo) > 0 {
 		d.edited(d.Selection, d.Selection, undo)
+		d.Message = "Changed an action"
 	}
 	return err
 }
@@ -649,6 +668,7 @@ func (d *Document) Extender(device ID) uint8 { return d.format.extender(device) 
 func (d *Document) SetExtender(device ID, value uint8) {
 	if d.Extender(device) != value {
 		d.edited(d.Selection, d.Selection, d.format.setExtender(device, value))
+		d.Message = d.said("Changed the RF extender of", Part{Device: device})
 	}
 }
 
@@ -664,98 +684,4 @@ func (d *Document) Describe() string {
 		return count(n, "control") + " are selected."
 	}
 	return d.format.describe(d.placed(), d.Device)
-}
-
-// HasProblems reports whether Validate found something.
-func (d *Document) HasProblems() bool { return len(d.diagnostics) > 0 }
-
-// CountProblems returns how much Validate found.
-func (d *Document) CountProblems() (faults, warnings int) {
-	faults = len(faultsIn(d.diagnostics))
-	return faults, len(d.diagnostics) - faults
-}
-
-// Problems returns a heading and a list of what Validate found.
-func (d *Document) Problems() (heading, list string) {
-	if len(d.diagnostics) == 0 {
-		return "No problems found", ""
-	}
-	const shown = 100
-	var b strings.Builder
-	for i, p := range d.diagnostics {
-		kind := "Warning"
-		if p.Severity == ccf.Fault {
-			kind = "Fault"
-		}
-		if i < shown {
-			fmt.Fprintf(&b, "%s: %s\n\n", kind, p)
-		}
-	}
-	if more := len(d.diagnostics) - shown; more > 0 {
-		fmt.Fprintf(&b, "And %d more.", more)
-	}
-	faults, warnings := d.CountProblems()
-	return count(faults, "fault") + ", " + count(warnings, "warning"), b.String()
-}
-
-// ProblemsOf returns what Validate found in one control, panel or device, and
-// whether a fault is there.
-func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
-	if c, ok := object.record.(*ccf.Child); ok {
-		if object = idOf(c.Button); c.Frame != nil {
-			object = idOf(c.Frame)
-		}
-	}
-	var lines []string
-	for _, p := range d.diagnostics {
-		if p.Object == object.record {
-			lines = append(lines, p.Message)
-			fault = fault || p.Severity == ccf.Fault
-		}
-	}
-	return strings.Join(lines, "\n"), fault
-}
-
-// ShowFault selects the control with the first fault that Encode found, and
-// returns the message.
-func (d *Document) ShowFault(err error) string {
-	var invalid *ccf.ValidationError
-	if !errors.As(err, &invalid) {
-		return Capital(err.Error())
-	}
-	fault := invalid.Faults[0]
-	if fault.Object == nil {
-		return Capital(fault.Message)
-	}
-	d.reveal(fault.Object)
-	return "Correct this first: " + fault.String()
-}
-
-// reveal selects the device, key, panel or control that a diagnostic names.
-func (d *Document) reveal(object any) {
-	for _, r := range d.Rows {
-		if r.Panel.IsZero() {
-			if object == r.Device.record {
-				d.Show(r.Device, ID{})
-				return
-			}
-			if list := d.format.keyList(r.Device, object); list > 0 {
-				d.Show(r.Device, ID{})
-				d.List = list
-				return
-			}
-			continue
-		}
-		if object == r.Panel.record {
-			d.Show(r.Device, r.Panel)
-			return
-		}
-		for j, c := range d.format.place(r.Panel) {
-			if c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == c.Item {
-				d.Show(r.Device, r.Panel)
-				d.selectControl(j)
-				return
-			}
-		}
-	}
 }

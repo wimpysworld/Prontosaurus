@@ -35,6 +35,7 @@ const (
 
 	cmdStructurePane
 	cmdPropertiesPane
+	cmdProblems
 	cmdZoomIn
 	cmdZoomOut
 	cmdZoomFit
@@ -74,6 +75,7 @@ const (
 	cmdBack
 
 	cmdShortcuts
+	cmdOpenExample
 	cmdAbout
 
 	commandCount
@@ -120,6 +122,7 @@ var commands = [commandCount]command{
 
 	cmdStructurePane:  {text: "Structure Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit1}}},
 	cmdPropertiesPane: {text: "Properties Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit3}}},
+	cmdProblems:       {text: "Problems", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit4}}},
 	cmdZoomIn:         {text: "Zoom In", keys: []chord{{primary: true, key: ebiten.KeyEqual}}},
 	cmdZoomOut:        {text: "Zoom Out", keys: []chord{{primary: true, key: ebiten.KeyMinus}}},
 	cmdZoomFit:        {text: "Zoom to Fit", keys: []chord{{primary: true, key: ebiten.KeyDigit0}}},
@@ -158,8 +161,9 @@ var commands = [commandCount]command{
 	cmdBackward:     {text: "Send Backward", keys: []chord{{primary: true, key: ebiten.KeyBracketLeft}}},
 	cmdBack:         {text: "Send to Back", keys: []chord{{primary: true, shift: true, key: ebiten.KeyBracketLeft}}},
 
-	cmdShortcuts: {text: "Keyboard Shortcuts", keys: []chord{{primary: true, key: ebiten.KeySlash}}},
-	cmdAbout:     {text: "About Prontosaurus"},
+	cmdShortcuts:   {text: "Keyboard Shortcuts", keys: []chord{{primary: true, key: ebiten.KeySlash}}},
+	cmdOpenExample: {text: "Open the Example"},
+	cmdAbout:       {text: "About Prontosaurus"},
 }
 
 // menuEntry is a line of a menu.
@@ -199,6 +203,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 	{
 		{id: cmdStructurePane},
 		{id: cmdPropertiesPane},
+		{id: cmdProblems},
 		{id: cmdZoomIn, rule: true},
 		{id: cmdZoomOut},
 		{id: cmdZoomFit},
@@ -241,6 +246,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 	},
 	{
 		{id: cmdShortcuts},
+		{id: cmdOpenExample},
 		{id: cmdAbout, rule: true},
 	},
 }
@@ -277,6 +283,15 @@ var (
 type commandState struct {
 	off, checked bool
 	text         string // In place of the text of the command, or empty.
+	why          string // Why the command is off, for the tooltip of its tool, or empty.
+}
+
+// hint returns the tooltip of a tool and its key, or why the tool is off.
+func (s commandState) hint(c *guigui.Context, id commandID) (text, keys string) {
+	if s.off && s.why != "" {
+		return s.why, ""
+	}
+	return strings.TrimSuffix(commands[id].text, "…"), keyText(c, id)
 }
 
 // actions connects the commands to the window.

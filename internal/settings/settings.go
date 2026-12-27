@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"time"
 )
 
 // Theme is a choice of colours.
@@ -17,9 +19,31 @@ const (
 	Latte  Theme = "latte"
 )
 
+// File is a configuration that the person opened.
+type File struct {
+	Path   string    `json:"path"` // Absolute.
+	Model  string    `json:"model"`
+	Opened time.Time `json:"opened"`
+}
+
+const maxRecent = 5
+
 // Settings holds every choice in the file.
 type Settings struct {
-	Theme Theme `json:"theme"`
+	Theme  Theme  `json:"theme"`
+	Recent []File `json:"recent,omitempty"` // The last one first.
+}
+
+// Remember puts a file first, without a second entry for its path.
+func (s *Settings) Remember(f File) {
+	s.Forget(f.Path)
+	s.Recent = slices.Insert(s.Recent, 0, f)
+	s.Recent = s.Recent[:min(len(s.Recent), maxRecent)]
+}
+
+// Forget removes the entry of a path.
+func (s *Settings) Forget(path string) {
+	s.Recent = slices.DeleteFunc(s.Recent, func(f File) bool { return f.Path == path })
 }
 
 // Path returns the settings file in the configuration folder of the user.
@@ -31,8 +55,8 @@ func Path() (string, error) {
 	return filepath.Join(dir, "prontosaurus", "settings.json"), nil
 }
 
-// Load never fails. A missing file, a damaged file, an empty path or an
-// unknown theme gives the defaults.
+// Load never fails. A missing file, a damaged file or an empty path gives the
+// defaults. An unknown theme gives the default theme.
 func Load(path string) Settings {
 	defaults := Settings{Theme: System}
 	data, err := os.ReadFile(path)
@@ -45,9 +69,12 @@ func Load(path string) Settings {
 	}
 	switch s.Theme {
 	case System, Mocha, Latte:
-		return s
+	default:
+		s.Theme = System
 	}
-	return defaults
+	s.Recent = slices.DeleteFunc(s.Recent, func(f File) bool { return !filepath.IsAbs(f.Path) })
+	s.Recent = s.Recent[:min(len(s.Recent), maxRecent)]
+	return s
 }
 
 // Save writes the file and makes its folder.
