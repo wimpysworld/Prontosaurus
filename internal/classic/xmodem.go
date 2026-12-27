@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -30,6 +31,9 @@ const (
 	// maxRepeats and stopTime are our own limits. No source gives one.
 	maxRepeats = 10
 	stopTime   = 5 * time.Second
+	// requestTime is how long Tonto waits before it sends the first block.
+	requestTime = 12 * time.Second
+	sendTries   = 6 // For one block, as in Tonto.
 )
 
 // receive reads a configuration of this size. It returns an error at the first
@@ -113,6 +117,56 @@ func (r *Remote) readBlock(ctx context.Context, size int) (byte, []byte, error) 
 		return 0, nil, fmt.Errorf("block %d is damaged", number)
 	}
 	return number, block, nil
+}
+
+// sendBlocks waits for the request of the remote and sends a configuration.
+func (r *Remote) sendBlocks(ctx context.Context, data []byte) error {
+	// Tonto ignores other bytes here. An error is safer, because a remote that
+	// does not expect blocks could read them as commands.
+	first, err := r.readByte(ctx, requestTime)
+	if err != nil {
+		return fmt.Errorf("no request for the first block: %w", err)
+	}
+	if first != start {
+		return fmt.Errorf("byte 0x%02x came instead of a request for the first block", first)
+	}
+	for number := byte(1); len(data) > 0; number++ {
+		kind, size := byte(stx), 1024
+		if len(data) < size {
+			kind, size = soh, 128
+		}
+		block := make([]byte, size) // Tonto also pads the last block with zeros.
+		data = data[copy(block, data):]
+		packet := slices.Concat([]byte{kind, number, ^number}, block)
+		packet = binary.BigEndian.AppendUint16(packet, ccf.CRC16(block))
+		if err := r.deliver(ctx, packet...); err != nil {
+			return fmt.Errorf("block %d: %w", number, err)
+		}
+	}
+	return nil
+}
+
+// deliver sends a block or an EOT until the remote confirms it. It sends again
+// only after a NAK, because no source says how the remote treats a block that it
+// has already accepted.
+func (r *Remote) deliver(ctx context.Context, packet ...byte) error {
+	for range sendTries {
+		if err := r.send(packet...); err != nil {
+			return err
+		}
+		reply, err := r.readByte(ctx, blockTime)
+		switch {
+		case err != nil:
+			return err
+		case reply == ack:
+			return nil
+		case reply == can:
+			return errors.New("the remote cancelled the transfer")
+		case reply != nak:
+			return fmt.Errorf("the reply 0x%02x is not valid", reply)
+		}
+	}
+	return fmt.Errorf("the remote refused it %d times", sendTries)
 }
 
 // abort cancels a transfer and discards input until the remote is silent, as

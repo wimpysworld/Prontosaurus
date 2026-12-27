@@ -1,5 +1,5 @@
-// Package classic identifies a Classic Philips Pronto remote on a serial port
-// and backs up its configuration.
+// Package classic identifies a Classic Philips Pronto remote on a serial port,
+// backs up its configuration, and replaces it after a set of checks.
 //
 // Nothing here has run against a remote. The protocol comes from M. Majoor's
 // specification (https://majority.nl/files/pronto.pdf) and from the source of
@@ -37,7 +37,7 @@ const (
 	maxReply    = 128
 
 	// maxSize is the memory of the TSU6000, the largest model that ccf reads.
-	maxSize = 5952 * 1024
+	maxSize = ccf.TSU6000Memory
 )
 
 var (
@@ -219,6 +219,14 @@ func (r *Remote) query(ctx context.Context, command string, form *regexp.Regexp)
 
 // command wakes the remote and sends a command.
 func (r *Remote) command(ctx context.Context, command string) error {
+	if err := r.wake(ctx); err != nil {
+		return err
+	}
+	return r.send([]byte(command + "\r")...)
+}
+
+// wake makes the remote ready for a command.
+func (r *Remote) wake(ctx context.Context) error {
 	if err := r.port.ResetInputBuffer(); err != nil {
 		return err
 	}
@@ -241,10 +249,7 @@ func (r *Remote) command(ctx context.Context, command string) error {
 	case <-time.After(settleTime):
 	}
 	// A remote sends another "!" when its cable is plugged in.
-	if err := r.port.ResetInputBuffer(); err != nil {
-		return err
-	}
-	return r.send([]byte(command + "\r")...)
+	return r.port.ResetInputBuffer()
 }
 
 // readLine reads a reply without its CR and LF. A reply without an LF is an
