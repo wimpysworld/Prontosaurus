@@ -10,11 +10,11 @@ import (
 // file does not identify the model.
 const (
 	ru940Capability = 0x00020001
-	ru940Memory     = 1404 * 1024
+	RU940Memory     = 1404 * 1024
 
 	colorCapability = 0x00060301
-	ru970Memory     = 5667 * 1024
-	tsu6000Memory   = 5952 * 1024
+	RU970Memory     = 5667 * 1024
+	TSU6000Memory   = 5952 * 1024
 
 	// PanelWidth and PanelHeight are the size of every screen in pixels.
 	PanelWidth  = 240
@@ -155,12 +155,12 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	switch size, color := len(data), f.HasColor(); {
 	case err != nil:
 		c.report(Fault, file, "%v. Open the file again, and change only positions and sizes.", err)
-	case !color && size > ru940Memory:
-		c.report(Fault, file, "The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", size, ru940Memory)
-	case color && size > tsu6000Memory:
-		c.report(Fault, file, "The configuration needs %d bytes, and a TSU6000 holds %d. Remove images or controls.", size, tsu6000Memory)
-	case color && size > ru970Memory:
-		c.report(Warning, file, "The configuration needs %d bytes, and an RU970 holds %d. It fits only a TSU6000. For an RU970, remove images or controls.", size, ru970Memory)
+	case !color && size > RU940Memory:
+		c.report(Fault, file, "The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", size, RU940Memory)
+	case color && size > TSU6000Memory:
+		c.report(Fault, file, "The configuration needs %d bytes, and a TSU6000 holds %d. Remove images or controls.", size, TSU6000Memory)
+	case color && size > RU970Memory:
+		c.report(Warning, file, "The configuration needs %d bytes, and an RU970 holds %d. It fits only a TSU6000. For an RU970, remove images or controls.", size, RU970Memory)
 	}
 	return c.diagnostics, data
 }

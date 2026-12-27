@@ -49,10 +49,10 @@ func (v *navigation) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		switch {
 		case r.panel == nil && r.device == nil:
 			setText(t, r.text, theme.selection.text, 1, true)
+		case r.hidden:
+			setText(t, "(hidden) "+r.text, theme.subtle, 1, r.panel == nil)
 		case r.panel == nil:
 			setText(t, r.text, theme.ink, 1, true)
-		case r.hidden:
-			setText(t, "(hidden) "+r.text, theme.subtle, 1, false)
 		default:
 			setText(t, r.text, theme.ink, 1, false)
 		}
