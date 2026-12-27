@@ -190,3 +190,32 @@ func TestAddNestedFrames(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestCopyIntoFullFile catches a copy that makes a file too large to save.
+func TestCopyIntoFullFile(t *testing.T) {
+	c, err := Load("../pcf/testdata/ng-example.pcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Document
+	d.Open(c)
+	d.Show(d.Device, ID{})
+	if err := d.Rename(d.Device, strings.Repeat("x", 5<<20)); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err = d.CopyPart(d.Part(), Slot{}); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		t.Error("the file has no limit")
+	}
+	data, err := d.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(data, filepath.Join(t.TempDir(), "full.pcf")); err != nil {
+		t.Error(err)
+	}
+}

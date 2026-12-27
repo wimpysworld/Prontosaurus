@@ -60,13 +60,8 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 }
 
 func (f *ng) name(record ID) string {
-	switch r := record.record.(type) {
-	case *pcf.Item:
-		return labelOf(r.Label)
-	case *pcf.Device:
-		return labelOf(r.Name)
-	case *pcf.Page:
-		return labelOf(r.Name)
+	if r := nameRef(record); r != nil {
+		return labelOf(*r)
 	}
 	return ""
 }
@@ -83,18 +78,6 @@ func (f *ng) bounds(control ID) (at, size image.Point) {
 		return image.Point(i.Position.Value), image.Pt(i.Size.Value.Width, i.Size.Value.Height)
 	}
 	return at, size
-}
-
-func (f *ng) rename(button ID, name string) (changes, error) {
-	// The file has both characters for the end of a line.
-	raw, err := latin1(strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n").Replace(name))
-	if err != nil {
-		return nil, err
-	}
-	i := button.record.(*pcf.Item)
-	undo := changes{keep(&i.Label), keep(i.Label.Target)} // SetLabel can change either.
-	f.file.SetLabel(i, raw)
-	return undo, nil
 }
 
 func (f *ng) move(control ID, to image.Point) changes {
@@ -126,33 +109,6 @@ func (f *ng) setImage(ID, bool, ID) changes { return nil }
 func (f *ng) setCommand(ID, int, Step, string) (changes, error) {
 	return nil, errors.ErrUnsupported
 }
-
-// A button can change in its place. The other operations on parts are not here.
-
-func (f *ng) rights(p Part) Rights {
-	button := !f.button(p.Control).IsZero()
-	return Rights{Rename: button, Place: button}
-}
-
-func (f *ng) adds(Part) (kinds []PartKind, names []string) { return nil, nil }
-
-func (f *ng) slots(Part) (slots []Slot, names []string) { return nil, nil }
-
-func (f *ng) addPart(PartKind, Part) (Part, changes, error) {
-	return Part{}, nil, errors.ErrUnsupported
-}
-
-func (f *ng) copyPart(Part, Slot) (Part, changes, error) {
-	return Part{}, nil, errors.ErrUnsupported
-}
-
-func (f *ng) movePart(Part, Slot) (Part, changes, error) {
-	return Part{}, nil, errors.ErrUnsupported
-}
-
-func (f *ng) setHidden(Part, bool) changes { return nil }
-
-func (f *ng) deletePart(Part) (undo changes, uses []string) { return nil, nil }
 
 func (f *ng) extender(ID) uint8 { return 0 }
 
@@ -270,14 +226,17 @@ func pageRows(f *pcf.File) []Row {
 	var out []Row
 	seen := map[*pcf.Device]bool{nil: true}
 	add := func(d *pcf.Device) {
-		seen[d] = true
 		out = append(out, Row{Text: label(labelOf(d.Name)), Device: idOf(d), Hidden: d.Hidden.Value})
 		for p := d.FirstPage.Target; p != nil && len(out) < maxRows; p = p.Next.Target {
 			out = append(out, Row{Text: label(labelOf(p.Name)), Device: idOf(d), Panel: idOf(p), Hidden: p.Hidden.Value})
 		}
 	}
 	section := func(title string, devices ...*pcf.Device) {
-		devices = slices.DeleteFunc(devices, func(d *pcf.Device) bool { return seen[d] })
+		devices = slices.DeleteFunc(devices, func(d *pcf.Device) bool {
+			shown := seen[d]
+			seen[d] = true
+			return shown
+		})
 		if len(devices) > 0 {
 			out = append(out, Row{Text: title})
 		}
@@ -289,12 +248,8 @@ func pageRows(f *pcf.File) []Row {
 	}
 	section("System", f.SystemDevice.Target)
 	section("Home", f.Home.Target)
-	var chain []*pcf.Device
-	for d := f.FirstDevice.Target; d != nil; d = d.Next.Target {
-		chain = append(chain, d)
-	}
-	section("Devices", chain...)
-	section("Other devices", slices.Clone(f.Devices)...)
+	section("Devices", f.DeviceChain(f.FirstDevice.Target)...)
+	section("Other devices", append(f.DeviceChain(f.TemplateDevice.Target), f.Devices...)...)
 	if len(out) >= maxRows {
 		out = append(out, Row{Text: "The list is too long to show in full."})
 	}
@@ -441,11 +396,16 @@ func (f *ng) pageActionText(a *pcf.Action) string {
 // route shows the stored text, because no source gives the form of the
 // numbers.
 func (f *ng) route(device ID) string {
-	s := device.record.(*pcf.Device).Settings.Target
-	if s == nil {
-		return "The file has no radio or database settings for this device."
+	d := device.record.(*pcf.Device)
+	fixed := ""
+	if why := f.file.CannotDelete(d); why != "" && f.locked == "" {
+		fixed = "You cannot delete this device, because " + why + ".\n\n"
 	}
-	return fmt.Sprintf("Stored values, which you cannot change here:\nRF channel: %s\nRF extender: %s\nDatabase device type: %s\nDatabase code set: %s\nDatabase brand: %s",
+	s := d.Settings.Target
+	if s == nil {
+		return fixed + "The file has no radio or database settings for this device."
+	}
+	return fixed + fmt.Sprintf("Stored values, which you cannot change here:\nRF channel: %s\nRF extender: %s\nDatabase device type: %s\nDatabase code set: %s\nDatabase brand: %s",
 		cmp.Or(s.Channel.Value, "none"), cmp.Or(s.Extender.Value, "none"),
 		cmp.Or(s.DeviceType.Value, "none"), cmp.Or(s.CodeSet.Value, "none"), cmp.Or(s.Brand.Value, "none"))
 }
@@ -490,10 +450,13 @@ func (f *ng) describe(c *panel.Control, shown ID) string {
 	i := c.Item
 	kind := map[string]string{pcf.ItemButton: "button", pcf.ItemPanel: "panel", pcf.ItemStatus: "status field"}[i.Kind]
 	line("Kind: %s", kind)
-	if f.locked != "" || i.Kind != pcf.ItemButton {
+	if f.locked != "" || i.Kind == pcf.ItemStatus {
 		line("Name: %q", labelOf(i.Label))
 		at, size := f.bounds(idOf(i))
 		line("Position: %d, %d\nSize: %d x %d", at.X, at.Y, size.X, size.Y)
+	}
+	if why := f.file.CannotDelete(i); why != "" && f.locked == "" {
+		line("You cannot copy or delete it, because %s.", why)
 	}
 	if i.Status != "" {
 		line("Shows: %s", i.Status)

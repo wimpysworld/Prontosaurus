@@ -46,11 +46,7 @@ func (f *File) Encode() ([]byte, error) {
 	if len(faults) > 0 {
 		return nil, &ccf.ValidationError{Faults: faults}
 	}
-	w := &writer{file: f, ids: map[any]int{}, tables: map[string]*table{}, eol: "\n"}
-	if 2*bytes.Count(f.XML, []byte("\r\n")) > bytes.Count(f.XML, []byte("\n")) {
-		w.eol = "\r\n"
-	}
-	text, err := w.encode()
+	text, err := f.encodeXML()
 	if err != nil {
 		return nil, err
 	}
@@ -63,17 +59,39 @@ func (f *File) Encode() ([]byte, error) {
 	return f.archive(text)
 }
 
+// eol returns the line end that the XML has most.
+func (f *File) eol() string {
+	if 2*bytes.Count(f.XML, []byte("\r\n")) > bytes.Count(f.XML, []byte("\n")) {
+		return "\r\n"
+	}
+	return "\n"
+}
+
 // archive returns the archive with another ConfigEdit.xml, or with the original
-// one when text is nil.
+// one when text is nil. Another one leaves out the images of deleted records.
 func (f *File) archive(text []byte) ([]byte, error) {
 	r, err := zip.NewReader(bytes.NewReader(f.Archive), int64(len(f.Archive)))
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, err
 	}
+	deleted := map[string]bool{}
+	if text != nil {
+		for _, images := range [][]*Bitmap{f.images, f.Bitmaps} {
+			for _, b := range images {
+				if b.Member != nil {
+					deleted[memberKey(b.Member.Name)] = !slices.Contains(f.Bitmaps, b)
+				}
+			}
+		}
+	}
 	var out bytes.Buffer
 	w := zip.NewWriter(&out)
 	for _, m := range r.File {
-		if text == nil || memberKey(strings.TrimPrefix(m.Name, "/")) != xmlName {
+		key := memberKey(strings.TrimPrefix(m.Name, "/"))
+		if deleted[key] {
+			continue
+		}
+		if text == nil || key != xmlName {
 			if err := w.Copy(m); err != nil {
 				return nil, err
 			}
@@ -112,16 +130,26 @@ func (f *File) archive(text []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// patch replaces a range of the original XML.
+// patch replaces a range of File.source.
 type patch struct {
 	Span
 	text string
 }
 
-// table holds the new records of one table.
+// table holds the changes of one table.
 type table struct {
-	last int // The highest id in use.
-	text strings.Builder
+	record string // The element name of a record.
+	kept   map[*Element]bool
+	last   int      // The highest id in use.
+	texts  []string // The new records in the order of their ids.
+}
+
+func newTable[T any, P recorder[T]](record string, records []*T) *table {
+	t := &table{record: record, kept: map[*Element]bool{}}
+	for _, r := range records {
+		t.kept[P(r).base().Element] = true
+	}
+	return t
 }
 
 type writer struct {
@@ -130,86 +158,183 @@ type writer struct {
 	ids     map[any]int // The ids of the new records.
 	tables  map[string]*table
 	eol     string
+	err     error // The first error in a new record.
+}
+
+func (f *File) encodeXML() ([]byte, error) {
+	return (&writer{file: f, ids: map[any]int{}, eol: f.eol()}).encode()
+}
+
+// Full says why the file has no place for a new part or a longer name, or
+// returns nil. It keeps 1 MiB free, because nothing checks the small edits.
+func (f *File) Full() error {
+	const limit = maxXMLSize - 1<<20
+	text, err := f.encodeXML()
+	if err == nil && len(text) > limit {
+		err = fmt.Errorf("the file has no space for it, because its text can have only %d MiB", limit>>20)
+	}
+	return err
 }
 
 func (w *writer) encode() ([]byte, error) {
 	f := w.file
-	for name, last := range map[string]int{
-		"Strings": highest(f.Strings), "ActionLists": highest(f.ActionLists), "Actions": highest(f.Actions),
-	} {
-		w.tables[name] = &table{last: max(last, slices.Max(append([]int{0}, f.foreign...)))}
+	w.tables = map[string]*table{
+		"Bitmaps":        newTable("BITMAP", f.Bitmaps),
+		"ModuleExtDatas": newTable("MODULEEXTDATA", f.Settings),
+		"Actions":        newTable("ACTION", f.Actions),
+		"ActionLists":    newTable("ACTIONLIST", f.ActionLists),
+		"Strings":        newTable("STRING", f.Strings),
+		"Items":          newTable("ITEM", f.Items),
+		"Keys":           newTable("KEY", f.Keys),
+		"Pages":          newTable("PAGE", f.Pages),
+		"Modules":        newTable("MODULE", f.Devices),
 	}
-	for _, i := range f.Items {
-		if i.Kind == "" {
+	for _, t := range w.tables {
+		t.last = slices.Max(append([]int{0}, f.foreign...))
+	}
+	for _, e := range f.Root.Children {
+		t := w.tables[e.Name]
+		if t == nil {
 			continue
 		}
-		e := i.Element.child(i.Kind)
-		if old, _ := parsePoint(f.oldText(e, "Position")); old != i.Position.Value {
-			w.value(e, "Position", fmt.Sprintf("%d %d", i.Position.Value.X, i.Position.Value.Y))
-		}
-		if old, _ := parseSize(f.oldText(e, "Dimension")); old != i.Size.Value {
-			w.value(e, "Dimension", fmt.Sprintf("%d %d", i.Size.Value.Width, i.Size.Value.Height))
-		}
-		w.ref(e, "Label", i.Label.Element, refID(w, i.Label, "Strings"))
-		w.ref(e, "ActionList", i.ActionList.Element, refID(w, i.ActionList, "ActionLists"))
-	}
-	for _, k := range f.Keys {
-		w.ref(k.Element.child(k.Kind), "KeyActionList", k.ActionList.Element, refID(w, k.ActionList, "ActionLists"))
-	}
-	for _, d := range f.Devices {
-		w.ref(d.Element, "ActionList", d.ActionList.Element, refID(w, d.ActionList, "ActionLists"))
-	}
-	for _, s := range f.Strings {
-		if old, _ := unescape(s.Element); !bytes.Equal(old, s.Raw.Value) {
-			w.value(s.Element, "Value", escape(s.Raw.Value))
+		for _, r := range e.Children {
+			if r.Name != t.record {
+				continue
+			}
+			// A deleted record counts too, so its id gets no second meaning.
+			id, _ := strconv.Atoi(r.id())
+			t.last = max(t.last, id)
+			if !t.kept[r] {
+				w.cut(r, e.Content.Offset)
+			}
 		}
 	}
-	for _, l := range f.ActionLists {
-		w.list(l)
-	}
-	for _, a := range f.Actions {
-		if text := actionContent(a); a.edited && squeeze(text) != squeeze(f.text(a.Element.Content)) {
-			w.patch(a.Element.Content, w.eol+strings.ReplaceAll(text, "\n", w.eol)+w.eol)
-		}
+	writeTable(w, f.Items, "Items")
+	writeTable(w, f.Keys, "Keys")
+	writeTable(w, f.Pages, "Pages")
+	writeTable(w, f.Devices, "Modules")
+	writeTable(w, f.Settings, "ModuleExtDatas")
+	writeTable(w, f.Strings, "Strings")
+	writeTable(w, f.ActionLists, "ActionLists")
+	writeTable(w, f.Actions, "Actions")
+	roots := f.Root.child("Roots").child("ROOT").child("UserCF")
+	setRef(w, roots, "Device", f.FirstDevice, "Modules")
+	setRef(w, roots, "TemplateModule", f.TemplateDevice, "Modules")
+	if w.err != nil {
+		return nil, w.err
 	}
 	for name, t := range w.tables {
 		if t.last > math.MaxInt32 {
 			return nil, fmt.Errorf("the %s table has no free id", name)
 		}
-		if e := f.Root.child(name); t.text.Len() > 0 {
+		if e := f.Root.child(name); len(t.texts) > 0 {
 			if e == nil {
 				return nil, fmt.Errorf("the file has no %s table", name)
 			}
-			w.insert(e, e.Content.Offset+e.Content.Length, t.text.String())
+			w.insert(e, e.Content.Offset+e.Content.Length, strings.Join(t.texts, ""))
 		}
 	}
-	return w.apply()
+	return w.apply(Span{Length: len(f.XML)})
 }
 
-func highest[T any, P interface {
-	*T
-	base() *Record
-}](records []*T) int {
-	last := 0
+func writeTable[T any, P recorder[T]](w *writer, records []*T, name string) {
 	for _, r := range records {
-		last = max(last, P(r).base().ID)
+		if e := P(r).base().Element; e != nil {
+			w.record(r, e)
+		} else {
+			refID[T, P](w, Ref[T]{Target: r}, name)
+		}
 	}
-	return last
 }
 
-// apply returns the XML with the patches.
-func (w *writer) apply() ([]byte, error) {
+// record patches the text e of a record. Insertions at one offset keep the
+// order of the calls, so the calls have the order of real files.
+func (w *writer) record(r any, e *Element) {
+	f := w.file
+	switch r := r.(type) {
+	case *Item:
+		if r.Kind == "" {
+			return
+		}
+		e = e.child(r.Kind)
+		if old, _ := parsePoint(f.oldText(e, "Position")); old != r.Position.Value {
+			w.value(e, "Position", fmt.Sprintf("%d %d", r.Position.Value.X, r.Position.Value.Y))
+		}
+		if old, _ := parseSize(f.oldText(e, "Dimension")); old != r.Size.Value {
+			w.value(e, "Dimension", fmt.Sprintf("%d %d", r.Size.Value.Width, r.Size.Value.Height))
+		}
+		setRef(w, e, "Label", r.Label, "Strings")
+		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
+		setRefs(w, e, "Item", r.Items, "Items")
+	case *Key:
+		if r.Kind == "" {
+			return
+		}
+		e = e.child(r.Kind)
+		setRef(w, e, "Label", r.Label, "Strings")
+		setRef(w, e, "KeyActionList", r.ActionList, "ActionLists")
+	case *Page:
+		setRef(w, e, "Name", r.Name, "Strings")
+		w.hidden(e, r.Hidden.Value)
+		setRefs(w, e, "Item", r.Items, "Items")
+		setRef(w, e, "Next", r.Next, "Pages")
+	case *Device:
+		w.hidden(e, r.Hidden.Value)
+		setRef(w, e, "Name", r.Name, "Strings")
+		setRef(w, e, "FirstPage", r.FirstPage, "Pages")
+		setRef(w, e, "Next", r.Next, "Modules")
+		setRef(w, e, "ModuleExtData", r.Settings, "ModuleExtDatas")
+		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
+		setRefs(w, e, "Key", r.Keys, "Keys")
+	case *String:
+		if old, _ := unescape(e); !bytes.Equal(old, r.Raw.Value) {
+			w.value(e, "Value", escape(r.Raw.Value))
+		}
+	case *ActionList:
+		setRefs(w, e, "Action", r.Actions, "Actions")
+	case *Action:
+		w.action(r, e)
+	}
+}
+
+func (w *writer) action(a *Action, e *Element) {
+	if a.edited {
+		if text := w.actionContent(a); squeeze(text) != squeeze(w.file.text(e.Content)) {
+			w.patch(e.Content, w.eol+strings.ReplaceAll(text, "\n", w.eol)+w.eol)
+		}
+		return
+	}
+	switch a.Kind {
+	case ActionIRCode:
+		e = e.child("IRCODE").child(a.Kind)
+		name := "Name"
+		if e.child(name) == nil {
+			name = "Label" // Version 001.000.
+		}
+		setRef(w, e, name, a.Name, "Strings")
+	case ActionDatabaseCode:
+		setRef(w, e.child("IRCODE").child(a.Kind), "ModuleExtData", a.Settings, "ModuleExtDatas")
+	case ActionButtonAlias, ActionJump, ActionKeyAlias:
+		e = e.child(a.Kind)
+		setRef(w, e, "ModuleRef", a.Device, "Modules")
+		setRef(w, e, "PageRef", a.Page, "Pages")
+		setRef(w, e, "ButtonRef", a.Button, "Items")
+	}
+}
+
+// apply returns a range of the source with the patches.
+func (w *writer) apply(s Span) ([]byte, error) {
 	slices.SortStableFunc(w.patches, func(a, b patch) int { return cmp.Compare(a.Offset, b.Offset) })
 	var out []byte
-	at := 0
+	at := s.Offset
 	for _, p := range w.patches {
 		if p.Offset < at {
 			return nil, &FormatError{p.Offset, "document", "two edits change the same text"}
 		}
-		out = append(append(out, w.file.XML[at:p.Offset]...), p.text...)
+		out = append(append(out, w.file.source[at:p.Offset]...), p.text...)
 		at = p.Offset + p.Length
 	}
-	return append(out, w.file.XML[at:]...), nil
+	return append(out, w.file.source[at:s.Offset+s.Length]...), nil
 }
 
 func (w *writer) patch(s Span, text string) { w.patches = append(w.patches, patch{s, text}) }
@@ -225,20 +350,40 @@ func (w *writer) insert(e *Element, at int, text string) {
 
 // order holds the elements of a control in the order of real files.
 var order = []string{
-	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Next", "ModuleExtData",
+	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
 	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "BitmapNormal", "BitmapPressed",
 	"Label", "UDP_FunctionID", "ActionList", "KeyActionList", "Key",
 }
 
-// add puts a new element in its place in a control.
-func (w *writer) add(parent *Element, name, text string) {
+// place returns the offset of a new element in a control.
+func place(parent *Element, name string) int {
 	at := parent.Content.Offset
 	for _, c := range parent.Children {
 		if i := slices.Index(order, c.Name); i >= 0 && i < slices.Index(order, name) {
 			at = c.Offset + c.Length
 		}
 	}
-	w.insert(parent, at, w.eol+text)
+	return at
+}
+
+// add puts a new element in its place in a control.
+func (w *writer) add(parent *Element, name, text string) {
+	w.insert(parent, place(parent, name), w.eol+text)
+}
+
+// cut removes an element and the white space before it, down to an offset.
+func (w *writer) cut(e *Element, lowest int) {
+	start := e.Offset
+	for start > lowest && strings.IndexByte(" \t\r\n", w.file.source[start-1]) >= 0 {
+		start--
+	}
+	w.patch(Span{start, e.Offset + e.Length - start}, "")
+}
+
+func (w *writer) hidden(e *Element, hidden bool) {
+	if old, _ := strconv.ParseBool(strings.TrimSpace(w.file.oldText(e, "Hidden"))); old != hidden {
+		w.value(e, "Hidden", strconv.FormatBool(hidden))
+	}
 }
 
 // value replaces the text of a value.
@@ -253,17 +398,26 @@ func (w *writer) value(parent *Element, name, text string) {
 	}
 }
 
-// ref makes the reference e in a control select another id. An id of 0 is for a
-// control without the reference.
-func (w *writer) ref(parent *Element, name string, e *Element, id int) {
+// setRef makes the reference in a control select the target of r. It removes
+// the reference when r is zero.
+func setRef[T any, P recorder[T]](w *writer, parent *Element, name string, r Ref[T], table string) {
+	e := parent.child(name)
 	switch {
-	case e == nil && id != 0:
-		w.add(parent, name, fmt.Sprintf(`<%s id="%d"/>`, name, id))
-	case e != nil && e.id() != strconv.Itoa(id):
-		s := w.idSpan(e)
-		if old, _ := strconv.Atoi(e.id()); old != id {
-			w.patch(s, strconv.Itoa(id))
+	case r.Element != nil || r.Target != nil:
+		id := refID[T, P](w, r, table)
+		if e == nil {
+			w.add(parent, name, fmt.Sprintf(`<%s id="%d"/>`, name, id))
+		} else {
+			w.setID(e, id)
 		}
+	case e != nil:
+		w.cut(e, parent.Content.Offset)
+	}
+}
+
+func (w *writer) setID(e *Element, id int) {
+	if old, _ := strconv.Atoi(e.id()); old != id {
+		w.patch(w.idSpan(e), strconv.Itoa(id))
 	}
 }
 
@@ -272,91 +426,104 @@ func (w *writer) ref(parent *Element, name string, e *Element, id int) {
 var idAttr = regexp.MustCompile(`^<[^\s/>]+(?:\s+[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*'))*?\s+id\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 
 func (w *writer) idSpan(e *Element) Span {
-	m := idAttr.FindSubmatchIndex(w.file.XML[e.Offset : e.Offset+e.Length])
+	m := idAttr.FindSubmatchIndex(w.file.source[e.Offset : e.Offset+e.Length])
 	from, to := max(m[2], m[4]), max(m[3], m[5])
 	return Span{e.Offset + from, to - from}
 }
 
 // refID returns the id of the target. It makes a new record on the first use.
-func refID[T any, P interface {
-	*T
-	base() *Record
-}](w *writer, r Ref[T], name string) int {
+func refID[T any, P recorder[T]](w *writer, r Ref[T], name string) int {
 	if r.Target == nil {
 		return r.ID
 	}
-	if b := P(r.Target).base(); b.Element != nil {
+	b := P(r.Target).base()
+	if b.Element != nil {
 		return b.ID
 	}
 	if id, ok := w.ids[r.Target]; ok {
 		return id
 	}
+	// The record can refer to itself or to later ones, so its id and its place
+	// come before its text.
 	t := w.tables[name]
 	t.last++
-	id := t.last
+	id, n := t.last, len(t.texts)
 	w.ids[r.Target] = id
-	record, text := "", ""
+	t.texts = append(t.texts, "")
+	text := ""
 	switch target := any(r.Target).(type) {
 	case *String:
-		record, text = "STRING", "<Value>"+escape(target.Raw.Value)+"</Value>"
+		text = "<Value>" + escape(target.Raw.Value) + "</Value>"
 	case *ActionList:
-		record, text = "ACTIONLIST", w.eol
+		text = w.eol
 		for _, a := range target.Actions {
-			text += w.actionRef(a) + w.eol
+			text += refText(w, "Action", a, "Actions") + w.eol
 		}
 	case *Action:
-		record, text = "ACTION", w.eol+strings.ReplaceAll(actionContent(target), "\n", w.eol)+w.eol
+		text = w.eol + strings.ReplaceAll(w.actionContent(target), "\n", w.eol) + w.eol
 	}
-	fmt.Fprintf(&t.text, `<%s id="%d">%s</%s>%s`, record, id, text, record, w.eol)
+	text = fmt.Sprintf(`<%s id="%d">%s</%s>`, t.record, id, text, t.record)
+	if a, ok := any(r.Target).(*Action); b.from != nil && (!ok || !a.edited) {
+		text = w.fromText(r.Target, b.from, id)
+	}
+	t.texts[n] = text + w.eol
 	return id
 }
 
-// actionRef returns a reference with the text that it had before a move.
-func (w *writer) actionRef(r Ref[Action]) string {
-	id := strconv.Itoa(refID(w, r, "Actions"))
-	if r.Element == nil {
-		return `<Action id="` + id + `"/>`
-	}
-	s, end := w.idSpan(r.Element), r.Element.Offset+r.Element.Length
-	return string(w.file.XML[r.Element.Offset:s.Offset]) + id + string(w.file.XML[s.Offset+s.Length:end])
+// fromText returns the text of a new record that starts from another text.
+func (w *writer) fromText(r any, from *Element, id int) string {
+	patches := w.patches
+	w.patches = nil
+	w.setID(from, id)
+	w.record(r, from)
+	text, err := w.apply(from.Span)
+	w.err = cmp.Or(w.err, err)
+	w.patches = patches
+	return string(text)
 }
 
-// list writes the references of a list in the places of the old ones, so
+// refText returns a reference with the text that it had before a move.
+func refText[T any, P recorder[T]](w *writer, name string, r Ref[T], table string) string {
+	id := strconv.Itoa(refID[T, P](w, r, table))
+	if r.Element == nil {
+		return "<" + name + ` id="` + id + `"/>`
+	}
+	s, end := w.idSpan(r.Element), r.Element.Offset+r.Element.Length
+	return string(w.file.source[r.Element.Offset:s.Offset]) + id + string(w.file.source[s.Offset+s.Length:end])
+}
+
+// setRefs writes the references of a list in the places of the old ones, so
 // anything else between them stays.
-func (w *writer) list(l *ActionList) {
+func setRefs[T any, P recorder[T]](w *writer, parent *Element, name string, refs []Ref[T], table string) {
 	var places []*Element
-	for _, c := range l.Element.Children {
-		if c.Name == "Action" {
+	for _, c := range parent.Children {
+		if c.Name == name {
 			places = append(places, c)
 		}
 	}
-	end := l.Element.Content.Offset
+	end := place(parent, name)
 	more := ""
-	for i, r := range l.Actions {
+	for i, r := range refs {
 		if i >= len(places) {
-			more += w.eol + w.actionRef(r)
+			more += w.eol + refText[T, P](w, name, r, table)
 			continue
 		}
 		end = places[i].Offset + places[i].Length
 		if r.Element == places[i] {
-			w.ref(l.Element, "Action", r.Element, refID(w, r, "Actions"))
+			w.setID(r.Element, refID[T, P](w, r, table))
 		} else {
-			w.patch(places[i].Span, w.actionRef(r))
+			w.patch(places[i].Span, refText[T, P](w, name, r, table))
 		}
 	}
 	if more != "" {
-		w.insert(l.Element, end, more)
+		w.insert(parent, end, more)
 	}
-	for _, p := range places[min(len(l.Actions), len(places)):] {
-		start := p.Offset
-		for start > l.Element.Content.Offset && strings.IndexByte(" \t\r\n", w.file.XML[start-1]) >= 0 {
-			start--
-		}
-		w.patch(Span{start, p.Offset + p.Length - start}, "")
+	for _, p := range places[min(len(refs), len(places)):] {
+		w.cut(p, parent.Content.Offset)
 	}
 }
 
-func (f *File) text(s Span) string { return string(f.XML[s.Offset : s.Offset+s.Length]) }
+func (f *File) text(s Span) string { return string(f.source[s.Offset : s.Offset+s.Length]) }
 
 // oldText returns the text of a value before any edit.
 func (f *File) oldText(parent *Element, name string) string {
@@ -383,26 +550,39 @@ func escape(raw []byte) string {
 	return out.String()
 }
 
+// actionContent returns the content of an action with the ids of its targets.
+func (w *writer) actionContent(a *Action) string {
+	device, target := 0, 0
+	switch a.Kind { // A delay can still have the device of the action before it.
+	case ActionButtonAlias:
+		device, target = refID(w, a.Device, "Modules"), refID(w, a.Button, "Items")
+	case ActionJump:
+		device, target = refID(w, a.Device, "Modules"), refID(w, a.Page, "Pages")
+	case ActionKeyAlias:
+		device = refID(w, a.Device, "Modules")
+	}
+	return actionContent(a, device, target)
+}
+
 // actionContent returns the content of an ACTION that SetAction can write, and
-// an empty string for any other kind.
-func actionContent(a *Action) string {
-	id := func(name string, r *Record) string { return fmt.Sprintf("<%s id=\"%d\"/>\n", name, r.ID) }
-	var target string
+// an empty string for any other kind. The target is the id of a button or page.
+func actionContent(a *Action, device, target int) string {
+	var line string
 	switch {
 	case a.Kind == ActionDelay:
 		return fmt.Sprintf("<Delay>%d</Delay>", a.Delay.Value)
 	case a.Device.Target == nil:
 		return ""
 	case a.Kind == ActionButtonAlias && a.Button.Target != nil:
-		target = id("ButtonRef", &a.Button.Target.Record)
+		line = fmt.Sprintf(`<ButtonRef id="%d"/>`, target)
 	case a.Kind == ActionJump && a.Page.Target != nil:
-		target = id("PageRef", &a.Page.Target.Record)
+		line = fmt.Sprintf(`<PageRef id="%d"/>`, target)
 	case a.Kind == ActionKeyAlias && a.KeyRef.Element == nil:
-		target = fmt.Sprintf("<KeyId>%d</KeyId>\n", a.KeyID.Value)
+		line = fmt.Sprintf("<KeyId>%d</KeyId>", a.KeyID.Value)
 	default:
 		return ""
 	}
-	return fmt.Sprintf("<%s>\n%s%s</%s>", a.Kind, id("ModuleRef", &a.Device.Target.Record), target, a.Kind)
+	return fmt.Sprintf("<%s>\n<ModuleRef id=\"%d\"/>\n%s\n</%s>", a.Kind, device, line, a.Kind)
 }
 
 // squeeze removes the white space, which differs between editors.

@@ -10,13 +10,15 @@
 // to the text. Byte slices in the model must not be modified.
 //
 // To edit a configuration, change the value of Item.Position or Item.Size, or
-// call SetLabel, SetActions or SetAction. Encode writes no other change. A new
-// record has no Element and no ID until then.
+// Hidden, or call SetText, SetActions, SetAction or an operation that
+// adds, copies, moves or deletes a part. Encode writes no other change. A new
+// record never has an Element or an ID.
 package pcf
 
 import "encoding/xml"
 
-// Span is a range of bytes in File.XML.
+// Span is a range of bytes in File.XML. In a new record, it is where the text
+// that the record starts from has the value.
 type Span struct {
 	Offset int
 	Length int
@@ -47,9 +49,17 @@ type Value[T any] struct {
 type Record struct {
 	ID      int
 	Element *Element
+
+	from *Element // The text that a new record starts from, or nil.
 }
 
 func (r *Record) base() *Record { return r }
+
+// recorder is a pointer to a type of record.
+type recorder[T any] interface {
+	*T
+	base() *Record
+}
 
 // Ref is a reference to a record. Element is nil when the file has no such
 // reference. Target is nil when no record has the ID. After an edit, only
@@ -93,6 +103,9 @@ type File struct {
 	Devices     []*Device
 	Timers      []*Timer
 
+	source  []byte    // XML, and after it the text of parts.
+	parts   *Element  // The records that an added part starts from.
+	images  []*Bitmap // The original Bitmaps.
 	damaged []*Member
 	foreign []int // The ids in elements that the model does not know.
 }
