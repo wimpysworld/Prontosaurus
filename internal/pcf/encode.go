@@ -401,9 +401,16 @@ func (w *writer) hidden(e *Element, hidden bool) {
 	}
 }
 
-// value replaces the text of a value.
+// value replaces the text of a value, inside the extra element of version
+// 001.000 where there is one.
 func (w *writer) value(parent *Element, name, text string) {
-	switch e := parent.child(name); {
+	e, wrapper := parent.child(name), wrappers[name]
+	if e == nil && wrapper != "" && w.file.Variant.older() {
+		text = "<" + wrapper + ">" + text + "</" + wrapper + ">"
+	} else if e != nil && e.child(wrapper) != nil {
+		e = e.child(wrapper)
+	}
+	switch {
 	case e == nil:
 		w.add(parent, name, "<"+name+">"+text+"</"+name+">")
 	case e.Content.Length == 0:
@@ -576,12 +583,12 @@ func (w *writer) actionContent(a *Action) string {
 	case ActionKeyAlias:
 		device = refID(w, a.Device, "Modules")
 	}
-	return actionContent(a, device, target)
+	return w.file.actionContent(a, device, target)
 }
 
 // actionContent returns the content of an ACTION that SetAction can write, and
 // an empty string for any other kind. The target is the id of a button or page.
-func actionContent(a *Action, device, target int) string {
+func (f *File) actionContent(a *Action, device, target int) string {
 	var line string
 	switch {
 	case a.Kind == ActionDelay:
@@ -592,7 +599,9 @@ func actionContent(a *Action, device, target int) string {
 		line = fmt.Sprintf(`<ButtonRef id="%d"/>`, target)
 	case a.Kind == ActionJump && a.Page.Target != nil:
 		line = fmt.Sprintf(`<PageRef id="%d"/>`, target)
-	case a.Kind == ActionKeyAlias && a.KeyRef.Element == nil:
+	case a.Kind == ActionKeyAlias && f.Variant.older():
+		line = fmt.Sprintf(`<KeyRef id="%d"/>`, a.KeyID.Value)
+	case a.Kind == ActionKeyAlias:
 		line = fmt.Sprintf("<KeyId>%d</KeyId>", a.KeyID.Value)
 	default:
 		return ""

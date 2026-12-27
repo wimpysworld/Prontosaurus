@@ -9,9 +9,6 @@ import (
 // ReadOnly says why Encode cannot write an edit of this file. It returns an
 // empty string for a file that can change.
 func (f *File) ReadOnly() string {
-	if f.Variant.Version == "001.000" {
-		return "it has version 001.000, and Prontosaurus can write only versions 003.000 and 003.001"
-	}
 	for _, table := range []string{"ModuleExtDatas", "Actions", "ActionLists", "Strings", "Items", "Keys", "Pages", "Modules"} {
 		if f.Root.child(table) == nil {
 			return "it has no " + table + " table"
@@ -165,6 +162,6 @@ func (f *File) canRewrite(a *Action) bool {
 	if a.Element == nil || a.edited {
 		return true
 	}
-	content := squeeze(actionContent(a, a.Device.ID, cmp.Or(a.Button.ID, a.Page.ID)))
+	content := squeeze(f.actionContent(a, a.Device.ID, cmp.Or(a.Button.ID, a.Page.ID)))
 	return content != "" && content == squeeze(f.text(a.Element.Content))
 }

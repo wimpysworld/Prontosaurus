@@ -51,21 +51,27 @@ func (f *File) addParts() error {
 		text    = "<Font>STANDARD 10</Font>\n<Label id=\"0\"/>\n"
 		align   = "<TextAlignment>CENTER CENTER</TextAlignment>\n"
 	)
+	// Every device of version 3 has these keys, and the first four are firm keys.
+	keys, list, codes := []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 22, 23, 24, 25}, "", "3"
+	if f.Variant.older() {
+		keys = []int{5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 17, 22, 25, 23}
+		codes = "e" // As the learned devices of a real file have.
+		list = "<KeyActionList id=\"0\"/>\n"
+	}
 	var b strings.Builder
 	b.WriteString(`<Parts><MODULEEXTDATA id="0">
 <UDP_RCSDeviceID>2</UDP_RCSDeviceID>
-<UDP_RCSCodeSetID>3</UDP_RCSCodeSetID>
+<UDP_RCSCodeSetID>` + codes + `</UDP_RCSCodeSetID>
 <UDP_RCSBrandID>3</UDP_RCSBrandID>
 </MODULEEXTDATA>`)
 	b.WriteString("<ITEM id=\"0\">\n<BUTTON>" + place + pressed + text + "<ActionList id=\"0\"/>\n</BUTTON>\n" + align + system + "</ITEM>")
 	b.WriteString("<ITEM id=\"0\">\n<PANEL>" + place + text + "</PANEL>\n" + align + system + "</ITEM>")
-	// Every device of version 3 has these keys, and the first four are firm keys.
-	for _, id := range []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 22, 23, 24, 25} {
+	for _, id := range keys {
 		kind, label := KeyHard, ""
 		if id <= 7 {
 			kind, label = KeyFirm, "<Label id=\"0\"/>\n"
 		}
-		fmt.Fprintf(&b, "<KEY id=\"0\">\n<%s>\n%s</%s><KeyID>%d</KeyID></KEY>", kind, label, kind, id)
+		fmt.Fprintf(&b, "<KEY id=\"0\">\n<%s>\n%s%s</%s><KeyID>%d</KeyID></KEY>", kind, label, list, kind, id)
 	}
 	b.WriteString(`<PAGE id="0">
 <Name id="0"/>
@@ -79,7 +85,17 @@ func (f *File) addParts() error {
 <Name id="0"/>
 <ModuleExtData id="0"/>
 </MODULE></Parts>`)
-	parts := []byte(strings.ReplaceAll(b.String(), "\n", f.eol()))
+	source := b.String()
+	if f.Variant.older() {
+		var wrap []string
+		for name, inner := range wrappers {
+			start, end := "<"+name+">", "</"+name+">"
+			// The replacer takes the first match, so the longer one comes first.
+			wrap = append(wrap, start+"\n", start+"\n<"+inner+">", start, start+"<"+inner+">", end, "</"+inner+">"+end)
+		}
+		source = strings.NewReplacer(wrap...).Replace(source)
+	}
+	parts := []byte(strings.ReplaceAll(source, "\n", f.eol()))
 	root, err := parseXML(parts)
 	if err != nil {
 		return err
@@ -136,6 +152,9 @@ func (f *File) AddDevice(name []byte) (*Device, []func()) {
 		k := fresh(e, read.key)
 		if k.Kind == KeyFirm {
 			k.Label.Target = newText(nil)
+		}
+		if k.ActionList.Element != nil {
+			k.ActionList.Target = &ActionList{}
 		}
 		added.Keys = append(added.Keys, k)
 		d.Keys = append(d.Keys, Ref[Key]{Target: k})

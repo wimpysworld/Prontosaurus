@@ -395,10 +395,7 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 		}
 		return textOn("jump", "Go to page", device, label(labelOf(a.Page.Target.Name)))
 	case pcf.ActionKeyAlias:
-		switch {
-		case a.KeyRef.Element != nil:
-			return textFor("link", "Press a key that Prontosaurus cannot name, of", device)
-		case a.Key() == nil:
+		if a.Key() == nil {
 			return textFor("link", "Press a missing key of", device)
 		}
 		return textOn("link", "Press the key", device, hardKey(a.Key()).Name)

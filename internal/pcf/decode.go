@@ -394,8 +394,10 @@ func (d *decoder) action(a *Action) {
 			a.KeyID = value(d, e, "KeyId", strconv.Atoi)
 			if a.KeyID.Span == (Span{}) {
 				a.KeyID.Value = -1 // No key has it.
+				if r := e.child("KeyRef"); r != nil {
+					a.KeyID.Value = d.id(r) // Version 001.000.
+				}
 			}
-			a.KeyRef = ref[Key](d, e, "KeyRef", nil)
 		case ActionDelay:
 			a.Delay = value(d, parent, ActionDelay, strconv.Atoi)
 		case ActionBeep:

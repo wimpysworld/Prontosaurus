@@ -325,7 +325,7 @@ func (c *checker) action(o owner, n int, a *Action) {
 			missing("button")
 		case a.Kind == ActionJump && a.Page.Target == nil:
 			missing("page")
-		case a.Kind == ActionKeyAlias && a.Key() == nil && a.KeyRef.Element == nil:
+		case a.Kind == ActionKeyAlias && a.Key() == nil:
 			missing("key")
 		}
 	case "":

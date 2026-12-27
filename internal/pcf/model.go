@@ -76,6 +76,9 @@ type Variant struct {
 	Version string // Such as "003.001".
 }
 
+// older reports whether the file has the element forms of version 001.000.
+func (v Variant) older() bool { return v.Version == "001.000" }
+
 // File is a decoded configuration.
 type File struct {
 	Variant Variant
@@ -273,19 +276,18 @@ type Action struct {
 	Device     Ref[Device]   // The device of a jump or an alias.
 	Page       Ref[Page]
 	Button     Ref[Item]
-	KeyID      Value[int] // The KeyID of a key alias in Device.
-	// KeyRef is the key alias of version 001.000. It is not known whether its ID
-	// is a KeyID or the id of a KEY record, so Target is always nil.
-	KeyRef Ref[Key]
-	Delay  Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
-	Beep   Value[string]
+	// KeyID is the KeyID of a key alias in Device. It has no Span in version
+	// 001.000, which has it as the id of a KeyRef.
+	KeyID Value[int]
+	Delay Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
+	Beep  Value[string]
 
 	edited bool // SetAction changed the record in its place.
 }
 
 // Key returns the key that a key alias selects with KeyID, or nil.
 func (a *Action) Key() *Key {
-	if a.Device.Target == nil || a.Kind != ActionKeyAlias || a.KeyRef.Element != nil {
+	if a.Device.Target == nil || a.Kind != ActionKeyAlias {
 		return nil
 	}
 	return a.Device.Target.key(a.KeyID.Value)
