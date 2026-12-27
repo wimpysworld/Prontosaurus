@@ -6,7 +6,7 @@ Prontosaurus is in early development. It opens a configuration (`.ccf`) for an R
 
 ## Development
 
-Enter the development shell with `nix develop`, or run `direnv allow` once. Then build the application and run the offline checks:
+Enter the development shell with `nix develop`, or run `direnv allow` once. The shell supports Linux, and macOS on Apple silicon. Then build the application and run the offline checks:
 
 ```sh
 just build

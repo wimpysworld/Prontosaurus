@@ -41,7 +41,7 @@ func (v *navigation) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		return nil
 	}
 	if v.file != v.doc.file {
-		v.file, v.top = v.doc.file, 0
+		v.file, v.top, v.scrolled = v.doc.file, 0, 0
 	}
 	v.lines.SetLen(max(0, min(v.visible, len(v.doc.rows)-v.top)))
 	for i, t := range v.lines.All() {
