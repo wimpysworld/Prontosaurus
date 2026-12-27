@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"path/filepath"
@@ -24,6 +25,7 @@ func Run(path string) error {
 	if path != "" {
 		w.openFile(func() (string, error) { return path, nil })
 	}
+	ebiten.SetWindowClosingHandled(true)
 	return guigui.Run(w, &guigui.RunOptions{
 		Title:          appName,
 		RunGameOptions: &ebiten.RunGameOptions{X11ClassName: "prontosaurus", X11InstanceName: "prontosaurus"},
@@ -33,14 +35,19 @@ func Run(path string) error {
 
 type window struct {
 	guigui.DefaultWidget
-	doc                document
-	loading            <-chan loaded // Nil when no file is on its way.
-	failure            string
-	name, file         bw.Text
-	open, mocha, latte control
-	navigation         navigation
-	canvas             canvas
-	properties         properties
+	doc              document
+	loading          <-chan loaded // Nil when no file is on its way.
+	failure          string
+	name, file       bw.Text
+	open, save, copy control
+	mocha, latte     control
+	navigation       navigation
+	canvas           canvas
+	properties       properties
+	question         question
+	quit             bool
+	back             guigui.Widget // The last stop with the focus. The question gives it back.
+	focus            guigui.Widget // Gets the focus at the next tick, unless it is nil.
 	// The focus ring appears with the first Tab, so a person who uses the
 	// pointer never sees it.
 	ring bool
@@ -74,7 +81,10 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	}
 
 	w.open.text = "Open"
-	w.open.act = func() { w.openFile(choose("Open a configuration", "Pronto configurations (*.ccf)", "ccf", "CCF")) }
+	w.open.act = func() { w.openFile(choose(configurations("Open a configuration").Load)) }
+	w.save.text, w.copy.text = "Save", "Save As"
+	w.save.act = func() { w.saveFile(false, func() {}) }
+	w.copy.act = func() { w.saveFile(true, func() {}) }
 	// Until the person chooses, Guigui follows the colour mode of the system.
 	w.mocha.text, w.latte.text = "Mocha", "Latte"
 	w.mocha.selected, w.latte.selected = theme == &mocha, theme == &latte
@@ -94,15 +104,24 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	for _, v := range slices.Concat(w.controls(), w.canvas.controls()) {
 		v.ring = w.ring
 	}
+	w.buildQuestion(a)
 	return nil
 }
 
 // controls returns the controls of the top bar.
-func (w *window) controls() []*control { return []*control{&w.open, &w.mocha, &w.latte} }
+func (w *window) controls() []*control {
+	if w.doc.file == nil {
+		return []*control{&w.open, &w.mocha, &w.latte}
+	}
+	return []*control{&w.open, &w.save, &w.copy, &w.mocha, &w.latte}
+}
 
 // stops returns the widgets in the order that Tab visits them.
 func (w *window) stops() []guigui.Widget {
-	stops := []guigui.Widget{&w.open, &w.mocha, &w.latte}
+	var stops []guigui.Widget
+	for _, v := range w.controls() {
+		stops = append(stops, v)
+	}
 	if w.doc.device != nil || w.doc.panel != nil {
 		stops = append(stops, &w.navigation)
 	}
@@ -118,23 +137,30 @@ func (w *window) stops() []guigui.Widget {
 	return stops
 }
 
-// commitEntries puts an unfinished entry in the document, which a save must do
-// first. It reports whether every entry is valid.
-//
-//nolint:unused // No command saves a file yet.
-func (w *window) commitEntries() bool {
-	valid := true
-	if w.properties.editable() {
-		for _, f := range w.properties.form.fields() {
-			f.input.CommitWithCurrentInputValue()
-			valid = valid && f.failure == ""
-		}
-		valid = valid && w.properties.form.steps.missing() == ""
+// commitEntries puts an unfinished entry in the document. When one is not
+// valid, it returns the first widget to correct and what to do there.
+func (w *window) commitEntries() (guigui.Widget, string) {
+	if w.doc.actions() == nil {
+		return nil, ""
 	}
-	return valid
+	form := &w.properties.form
+	for _, f := range form.fields() {
+		f.input.CommitWithCurrentInputValue()
+	}
+	for _, f := range form.fields() {
+		if f.failure != "" {
+			return &f.input, fmt.Sprintf("Correct the entry %q first. %s", f.label.Value(), f.failure)
+		}
+	}
+	at, missing := form.steps.unfinished()
+	return at, missing + " to finish the action first."
 }
 
 func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
+	if shortcutSave() {
+		w.saveFile(ebiten.IsKeyPressed(ebiten.KeyShift), func() {})
+		return guigui.HandleInputByWidget(w)
+	}
 	if !inpututil.IsKeyJustPressed(ebiten.KeyTab) {
 		return guigui.HandleInputResult{}
 	}
@@ -156,22 +182,45 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 	return guigui.HandleInputByWidget(w)
 }
 
-func (w *window) Tick(*guigui.Context, *guigui.WidgetBounds) error {
+func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		w.ring = false
 	}
+	if w.question.again == nil {
+		for _, v := range w.stops() {
+			if c.IsFocusedOrHasFocusedDescendant(v) {
+				w.back = v
+			}
+		}
+	}
 	select {
 	case o := <-w.loading:
-		w.loading = nil
-		if o.err != nil {
-			w.failure = capital(o.err.Error())
-		} else if o.use != nil {
-			w.failure = ""
-			o.use()
-		}
+		w.finish(o)
 	default:
 	}
+	if ebiten.IsWindowBeingClosed() && !w.busy() {
+		w.close()
+	}
+	if w.quit {
+		return ebiten.Termination
+	}
+	if w.focus != nil {
+		c.SetFocused(w.focus, true)
+		w.focus = nil
+	}
+	w.question.popup.SetOpen(w.question.again != nil)
 	return nil
+}
+
+// finish takes the result of load.
+func (w *window) finish(o loaded) {
+	w.loading = nil
+	if o.err != nil {
+		w.failure = capital(strings.TrimSuffix(o.err.Error(), ".")) + "."
+	} else if o.use != nil {
+		w.failure = ""
+		o.use()
+	}
 }
 
 // areas divides the window. The side areas grow with the window, and the
@@ -194,6 +243,8 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	l.LayoutWidget(&w.navigation, left)
 	l.LayoutWidget(&w.canvas, middle)
 	l.LayoutWidget(&w.properties, right)
+
+	w.layoutQuestion(c, l)
 
 	u := bw.UnitSize(c)
 	at := image.Pt(bar.Max.X-u+ringRoom(c), 0)

@@ -18,6 +18,7 @@ import (
 // edited brings up to date what follows from the configuration.
 func (d *document) edited() {
 	d.changed = true
+	d.edits++
 	d.diagnostics = d.file.Validate()
 	d.uses, _ = survey(d.file) // It fails only for a file that load refuses.
 	if d.panel != nil {

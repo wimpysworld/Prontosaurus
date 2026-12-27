@@ -43,6 +43,9 @@ func (f *field) build(a *guigui.ChildAdder, label string, owner any, value strin
 			return
 		}
 		f.failure = ""
+		if text == f.value {
+			return // The file can hold a value that set refuses.
+		}
 		if err := set(text); err != nil {
 			f.failure = capital(err.Error()) + "."
 		} else {

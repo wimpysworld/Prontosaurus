@@ -18,17 +18,20 @@ import (
 // an image for its screen.
 const maxFile = 4 << 20
 
-// loaded is the result of an attempt to load a file. Both fields are empty
+// loaded is the result of an attempt to load or save a file. Both fields are empty
 // when the person cancels the file chooser.
 type loaded struct {
-	use func() // Puts what the file holds in the document.
+	use func() // Brings the document up to date.
 	err error
 }
 
 func (w *window) openFile(find func() (string, error)) {
-	w.load(find, func(path string) (func(), error) {
+	w.load("open", find, func(path string) (func(), error) {
 		c, err := load(path)
-		return func() { w.doc.open(c) }, err
+		return func() {
+			// After a save, read the file again, because it can be the same one.
+			w.leave(func() { w.doc.open(c) }, func() { w.openFile(func() (string, error) { return path, nil }) })
+		}, err
 	})
 }
 
@@ -36,7 +39,8 @@ func (w *window) openFile(find func() (string, error)) {
 // chooses.
 func (w *window) importImage(b *ccf.Button, pressed bool) {
 	file, background := w.doc.file, b.States[panel.State(b, pressed)].Colors.Background()
-	w.load(choose("Import an image", "PNG images (*.png)", "png", "PNG"), func(path string) (func(), error) {
+	images := dialog.File().Title("Import an image").Filter("PNG images (*.png)", "png", "PNG").Filter("All files", "*")
+	w.load("open", choose(images.Load), func(path string) (func(), error) {
 		icon, err := readImage(path, background)
 		return func() {
 			if w.doc.file == file { // Another file can open first.
@@ -46,10 +50,14 @@ func (w *window) importImage(b *ccf.Button, pressed bool) {
 	})
 }
 
-// load runs find and reads the file that it returns, away from the goroutine
-// of the window. Tick collects the result.
-func (w *window) load(find func() (string, error), read func(path string) (func(), error)) {
-	if w.loading != nil {
+// busy reports whether a file is on its way or a question waits for an answer.
+// No other request can start until then.
+func (w *window) busy() bool { return w.loading != nil || w.question.again != nil }
+
+// load runs find and then use with the path that it returns, away from the
+// goroutine of the window. Tick collects the result. The verb is for messages.
+func (w *window) load(verb string, find func() (string, error), use func(path string) (func(), error)) {
+	if w.busy() {
 		return
 	}
 	done := make(chan loaded, 1)
@@ -62,17 +70,21 @@ func (w *window) load(find func() (string, error), read func(path string) (func(
 		case err != nil:
 			done <- loaded{err: fmt.Errorf("cannot open the file chooser: %w", err)}
 		default:
-			use, err := read(path)
+			then, err := use(path)
 			if err != nil {
-				err = fmt.Errorf("cannot open %s: %w", filepath.Base(path), err)
+				err = fmt.Errorf("cannot %s %s: %w", verb, filepath.Base(path), err)
 			}
-			done <- loaded{use, err}
+			done <- loaded{then, err}
 		}
 	}()
 }
 
-// choose returns a function that shows the file chooser.
-func choose(title, kind string, extensions ...string) func() (string, error) {
+func configurations(title string) *dialog.FileBuilder {
+	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf)", "ccf", "CCF").Filter("All files", "*")
+}
+
+// choose returns a function that runs show, which shows the file chooser.
+func choose(show func() (string, error)) func() (string, error) {
 	return func() (path string, err error) {
 		// The library panics when GTK 3 is missing or has no display.
 		defer func() {
@@ -80,7 +92,7 @@ func choose(title, kind string, extensions ...string) func() (string, error) {
 				err = fmt.Errorf("%v", r)
 			}
 		}()
-		return dialog.File().Title(title).Filter(kind, extensions...).Filter("All files", "*").Load()
+		return show()
 	}
 }
 
@@ -121,6 +133,10 @@ func reason(err error) error {
 	var p *fs.PathError
 	if errors.As(err, &p) {
 		return p.Err
+	}
+	var l *os.LinkError
+	if errors.As(err, &l) {
+		return l.Err
 	}
 	return err
 }

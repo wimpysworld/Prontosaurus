@@ -23,6 +23,7 @@ type document struct {
 	file        *ccf.File // Nil before the first open.
 	path        string
 	changed     bool
+	edits       uint64 // Grows with each change to the configuration.
 	diagnostics []ccf.Diagnostic
 	revision    uint64 // Grows with each change that a widget can show.
 
@@ -115,6 +116,39 @@ func (d *document) selectControl(i int) {
 		d.control, d.step = i, 0
 	}
 	d.revision++
+}
+
+// saved takes the path of the file on the disk. The document stays changed when
+// it has edits that the save did not hold.
+func (d *document) saved(path string, edits uint64) {
+	d.path, d.changed = path, d.edits != edits
+	d.revision++
+}
+
+// reveal selects the device, panel, frame or button that a diagnostic names.
+// It returns the row of the navigation that shows it, or -1.
+func (d *document) reveal(object any) int {
+	for i, r := range d.rows {
+		if r.panel == nil {
+			if r.device != nil && object == r.device {
+				d.show(r.device, nil)
+				return i
+			}
+			continue
+		}
+		if object == r.panel {
+			d.show(r.device, r.panel)
+			return i
+		}
+		for j, c := range panel.Place(r.panel) {
+			if c.Child.Frame != nil && object == c.Child.Frame || c.Child.Button != nil && object == c.Child.Button {
+				d.show(r.device, r.panel)
+				d.selectControl(j)
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func rows(f *ccf.File) []row {

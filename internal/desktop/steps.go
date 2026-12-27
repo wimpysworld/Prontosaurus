@@ -62,9 +62,10 @@ type steps struct {
 
 	// The draft is the selected step as the pickers show it. It goes in the
 	// document when it has every target, so an unfinished choice changes nothing.
-	draft ccf.Action
-	at    stepPosition // The step that the draft belongs to.
-	entry int          // Changes when the fields must drop what they hold.
+	draft  ccf.Action
+	loaded ccf.Action   // The draft before the person changed it.
+	at     stepPosition // The step that the draft belongs to.
+	entry  int          // Changes when the fields must drop what they hold.
 	// within is the panel of the target button.
 	within *ccf.Panel
 }
@@ -86,6 +87,7 @@ func (s *steps) load() {
 		s.within = s.doc.uses.buttons[s.draft.Button].panel
 	}
 	s.prepare()
+	s.loaded = s.draft
 }
 
 // prepare gives a draft without a command an empty one, which can hold a name.
@@ -120,6 +122,21 @@ func (s *steps) missing() string {
 		}
 	}
 	return ""
+}
+
+// unfinished returns the widget where the draft waits for a target, and what it
+// needs, or nil.
+func (s *steps) unfinished() (guigui.Widget, string) {
+	missing := s.missing()
+	if missing == "" || s.draft == s.loaded {
+		return nil, ""
+	}
+	for _, p := range s.pickers() {
+		if p.current < 0 {
+			return p, missing
+		}
+	}
+	return &s.code.input, missing
 }
 
 // use replaces the draft.

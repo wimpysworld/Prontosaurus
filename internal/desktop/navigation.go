@@ -173,6 +173,10 @@ func (v *navigation) move(by int) {
 		return
 	}
 	v.doc.show(rows[to].device, rows[to].panel)
+	v.bringIntoView(to)
+}
+
+func (v *navigation) bringIntoView(to int) {
 	// Two rows above keep the headings of a first panel in view.
 	v.top = max(min(v.top, to-2), to-v.visible+1, 0)
 }
