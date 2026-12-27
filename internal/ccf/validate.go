@@ -82,6 +82,7 @@ func onlyFaults(diagnostics []Diagnostic) []Diagnostic {
 type owner struct {
 	object any
 	path   string
+	device *Device // The device that contains the control, if any.
 }
 
 func (o owner) child(object any, kind string, name *String) owner {
@@ -92,7 +93,7 @@ func (o owner) child(object any, kind string, name *String) owner {
 	if o.path != "" {
 		label = o.path + " > " + label
 	}
-	return owner{object, label}
+	return owner{object, label, o.device}
 }
 
 type ownedActions struct {
@@ -104,7 +105,10 @@ type checker struct {
 	diagnostics []Diagnostic
 	// placed holds each device, panel, frame, button and timer that a remote
 	// can reach without an action.
-	placed  map[any]bool
+	placed map[any]bool
+	// home holds the device of each panel and button. A control in several
+	// devices has the first one.
+	home    map[any]*Device
 	actions []ownedActions
 }
 
@@ -114,7 +118,7 @@ func (c *checker) report(s Severity, o owner, format string, args ...any) {
 
 // check returns the diagnostics, and the encoded file when it has no fault.
 func (f *File) check() ([]Diagnostic, []byte) {
-	c := &checker{placed: map[any]bool{}}
+	c := &checker{placed: map[any]bool{}, home: map[any]*Device{}}
 	file := owner{path: "file"}
 	if f.StoredCRC != f.ComputeCRC() {
 		c.report(Fault, file, "The checksum does not match, so the file is damaged. Open a good copy.")
@@ -129,7 +133,7 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	c.panels(owner{path: "macro editor"}, f.Header.MacroPanel)
 	for t := f.Header.FirstTimer; t != nil && !c.placed[t]; t = t.Next {
 		c.placed[t] = true
-		c.actions = append(c.actions, ownedActions{owner{t, "timer"}, []Action{t.StartAction, t.EndAction}})
+		c.actions = append(c.actions, ownedActions{owner{object: t, path: "timer"}, []Action{t.StartAction, t.EndAction}})
 	}
 	// An action can point to a control that the walk finds later.
 	for _, owned := range c.actions {
@@ -151,7 +155,7 @@ func (f *File) check() ([]Diagnostic, []byte) {
 func (c *checker) devices(kind string, d *Device) {
 	for ; d != nil && !c.placed[d]; d = d.Next {
 		c.placed[d] = true
-		o := owner{}.child(d, kind, d.Name)
+		o := owner{device: d}.child(d, kind, d.Name)
 		c.name(o, "name", d.Name)
 		c.name(o, "left key name", d.LeftKeyName)
 		c.name(o, "right key name", d.RightKeyName)
@@ -159,7 +163,7 @@ func (c *checker) devices(kind string, d *Device) {
 		c.icon(o, d.IconSelected)
 		c.list(o, d.Actions)
 		for i, list := range d.Keys {
-			c.list(owner{d, o.path + " > " + KeyNames[i] + " key"}, list)
+			c.list(owner{d, o.path + " > " + KeyNames[i] + " key", d}, list)
 		}
 		c.panels(o, d.FirstPanel)
 	}
@@ -168,6 +172,7 @@ func (c *checker) devices(kind string, d *Device) {
 func (c *checker) panels(parent owner, p *Panel) {
 	for ; p != nil && !c.placed[p]; p = p.Next {
 		c.placed[p] = true
+		c.home[p] = parent.device
 		o := parent.child(p, "panel", p.Name)
 		c.name(o, "name", p.Name)
 		c.children(o, p.Children, PanelWidth, PanelHeight)
@@ -182,6 +187,9 @@ func (c *checker) children(parent owner, children []Child, width, height int) {
 		child := &children[i]
 		var o owner
 		var w, h uint16
+		if (child.Frame != nil && child.Type != ChildFrame) || (child.Button != nil && child.Type != ChildButton) {
+			c.report(Fault, parent, "Control %d has the wrong type, so a save loses it. Undo the edit.", i+1)
+		}
 		switch {
 		case child.Frame != nil:
 			o = parent.child(child.Frame, "frame", child.Frame.Name)
@@ -218,6 +226,7 @@ func (c *checker) button(o owner, b *Button) {
 		return
 	}
 	c.placed[b] = true
+	c.home[b] = o.device
 	c.name(o, "name", b.Name)
 	c.name(o, "ID tag", b.IDTag)
 	for _, s := range b.States {
@@ -254,6 +263,12 @@ func (c *checker) checkActions(owned ownedActions) {
 		missing := func(target string) {
 			c.report(Fault, owned.owner, "Action %d points to a %s that does not exist. Choose another %s or remove the action.", i+1, target, target)
 		}
+		// Tonto replaces the device of such an action when it saves.
+		checkDevice := func(target string, home *Device) {
+			if home != a.Device {
+				c.report(Warning, owned.owner, "Action %d names a device that does not contain its %s. Choose the %s again.", i+1, target, target)
+			}
+		}
 		switch a.Type {
 		case ActionIRCode:
 			if a.IRCode == nil {
@@ -271,11 +286,18 @@ func (c *checker) checkActions(owned ownedActions) {
 		case ActionButtonAlias:
 			if !c.placed[a.Device] || !c.placed[a.Button] {
 				missing("button")
+				continue
 			}
+			checkDevice("button", c.home[a.Button])
 		case ActionJump, ActionMarantzJump:
-			if !a.IsSpecialJump() && (!c.placed[a.Device] || !c.placed[a.Panel]) {
-				missing("panel")
+			if a.IsSpecialJump() {
+				continue
 			}
+			if !c.placed[a.Device] || !c.placed[a.Panel] {
+				missing("panel")
+				continue
+			}
+			checkDevice("panel", c.home[a.Panel])
 		case ActionKeyAlias:
 			if !c.placed[a.Device] || a.P2 >= keyCount {
 				missing("key")
