@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -42,15 +43,21 @@ func Load(path string) (Configuration, error) {
 // The kinds of Classic file. Any other kind in models is the type of a Pronto NG
 // variant.
 const (
-	greyCCF  = "grey"
-	colorCCF = "colour"
+	greyCCF    = "grey"
+	tsu2000CCF = "tsu2000"
+	colorCCF   = "colour"
 )
+
+var capabilities = map[string]uint32{
+	greyCCF: ccf.CapabilityGrey, tsu2000CCF: ccf.CapabilityTSU2000, colorCCF: ccf.CapabilityColor,
+}
 
 // models holds the remotes that New makes a file for. Remotes that share a kind
 // of Classic file have the same starting configuration.
 var models = []struct{ name, kind string }{
 	{"TS1000", greyCCF},
 	{"RU890", greyCCF},
+	{"TSU2000", tsu2000CCF},
 	{"RU940", greyCCF},
 	{"TSU6000", colorCCF},
 	{"RU970", colorCCF},
@@ -78,10 +85,10 @@ func Models() []string {
 func New(model int) (Configuration, error) {
 	var data []byte
 	var err error
-	switch kind := models[model].kind; kind {
-	case greyCCF, colorCCF:
-		data, err = ccf.New(kind == colorCCF)
-	default:
+	kind := models[model].kind
+	if capability, ok := capabilities[kind]; ok {
+		data, err = ccf.New(capability)
+	} else {
 		data, err = pcf.New(kind)
 	}
 	if err != nil {
@@ -110,19 +117,25 @@ func (d *Document) Model() string {
 }
 
 func (d *Document) remotes() string {
-	kind := ""
+	var kinds []string
 	switch f := d.format.(type) {
 	case *classic:
-		kind = greyCCF
-		if f.file.HasColor() {
-			kind = colorCCF
+		switch {
+		case f.file.HasColor():
+			kinds = []string{colorCCF}
+		case f.file.IsEarly(): // ProntoEdit has the same early files for each grey remote.
+			kinds = []string{greyCCF, tsu2000CCF}
+		case f.file.Header.Capability == ccf.CapabilityTSU2000:
+			kinds = []string{tsu2000CCF}
+		default:
+			kinds = []string{greyCCF}
 		}
 	case *ng:
-		kind = f.file.Variant.Type
+		kinds = []string{f.file.Variant.Type}
 	}
 	text := ""
 	for _, m := range models {
-		if m.kind == kind {
+		if slices.Contains(kinds, m.kind) {
 			text += ", " + m.name
 		}
 	}

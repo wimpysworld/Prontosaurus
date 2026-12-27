@@ -25,7 +25,7 @@ func ParseProntoHex(text string) ([]byte, error) {
 	if len(fields) == 0 {
 		return nil, errors.New("this command is empty. Enter its words, such as 0000 006D 0022 0002")
 	}
-	// A colour file stores a prefix before the data, so its limit is the lower one.
+	// Some files store a prefix before the data, so the limit is the lower one.
 	if limit := (maxIR - fixedSizes[kindIRCode] - prefixSize) / 2; len(fields) > limit {
 		return nil, fmt.Errorf("this command has %d words, and the limit is %d. Use a shorter command", len(fields), limit)
 	}

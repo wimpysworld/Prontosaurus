@@ -127,7 +127,7 @@ func (i *IRCode) decode(c *cursor) {
 	c.pos += 2
 	i.Name = c.ref("name").string()
 	i.Data = c.rest()
-	if c.d.color {
+	if c.d.prefix {
 		n := min(prefixSize, len(i.Data))
 		i.Prefix, i.Data = i.Data[:n:n], i.Data[n:]
 	}

@@ -1,5 +1,6 @@
 // Package ccf reads, checks and writes Classic (CCF) Philips Pronto
-// configurations for the RU940, and for the RU970 and the TSU6000 in colour.
+// configurations for the TS1000, the RU890, the TSU2000 and the RU940, and for
+// the RU970 and the TSU6000 in colour.
 //
 // Decode returns one Go object for each record in the file, so records that
 // share a target share its pointer. Byte slices in the model refer to the
@@ -32,7 +33,17 @@ type File struct {
 
 // HasColor reports whether the file is for an RU970 or a TSU6000. Such a file
 // has 256 colours, two more hard keys, and a radio setting for each device.
-func (f *File) HasColor() bool { return f.Header.Capability == colorCapability }
+func (f *File) HasColor() bool { return f.Header.Capability == CapabilityColor }
+
+// IsEarly reports whether the file has the form of the first remotes.
+func (f *File) IsEarly() bool { return f.Header.Capability == earlyCapability && !f.HasTimers() }
+
+// HasTimers reports whether the header has a place for timers.
+func (f *File) HasTimers() bool { return f.Header.attrPos == timerHeaderAttrPos }
+
+// hasPrefix reports whether each infrared code has a prefix, as in a TSU2000
+// file and in a colour file.
+func (f *File) hasPrefix() bool { return f.Header.Capability&udbCapability != 0 }
 
 // KeyNames returns the names of the hard keys of the remote.
 func (f *File) KeyNames() []string {
@@ -302,16 +313,16 @@ type Timer struct {
 type IRCode struct {
 	Span
 	Name *String
-	// Prefix holds the 6 bytes before Data in a colour file. Their meaning is
-	// not known. A save writes zeros for nil, as Tonto does for a new code.
+	// Prefix holds the 6 bytes before Data in a TSU2000 or a colour file. Their
+	// meaning is not known. A save writes zeros for nil, as Tonto does for a new code.
 	Prefix []byte
 	Data   []byte
 }
 
 // stored returns the bytes after the name.
-func (i *IRCode) stored(color bool) []byte {
+func (i *IRCode) stored(prefixed bool) []byte {
 	prefix := i.Prefix
-	if color && prefix == nil {
+	if prefixed && prefix == nil {
 		prefix = make([]byte, prefixSize)
 	}
 	return slices.Concat(prefix, i.Data)

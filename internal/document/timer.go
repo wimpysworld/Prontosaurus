@@ -270,6 +270,8 @@ func (f *classic) cannotAddTimer(in Part) string {
 	const most = 255 // The number of controls has one byte.
 	p, ok := in.Panel.record.(*ccf.Panel)
 	switch {
+	case !f.file.HasTimers():
+		return "This early kind of file has no place for a timer."
 	case !ok:
 		return "Show a panel first, because the timer needs a button."
 	case in.Device.IsZero():

@@ -8,7 +8,7 @@ import (
 // TestRFChannelOfShortHeader catches a channel in the wrong byte of a file with
 // the 76-byte header.
 func TestRFChannelOfShortHeader(t *testing.T) {
-	data, err := New(true)
+	data, err := New(CapabilityColor)
 	if err != nil {
 		t.Fatal(err)
 	}

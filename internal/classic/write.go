@@ -105,25 +105,28 @@ func checkFile(data []byte, model Model) (uint32, error) {
 	if _, err := f.Encode(); err != nil {
 		return 0, err
 	}
-	var color bool
+	var code uint32
 	var memory int
 	switch model {
 	case RU940:
-		color, memory = false, ccf.RU940Memory
+		code, memory = ccf.CapabilityGrey, ccf.RU940Memory
 	case RU970:
-		color, memory = true, ccf.RU970Memory
+		code, memory = ccf.CapabilityColor, ccf.RU970Memory
 	case TSU6000:
-		color, memory = true, ccf.TSU6000Memory
+		code, memory = ccf.CapabilityColor, ccf.TSU6000Memory
 	default:
 		return 0, fmt.Errorf("%q is not a supported model", model)
 	}
-	if f.HasColor() != color {
+	if f.Header.Capability != code {
 		return 0, fmt.Errorf("the file has the model code 0x%08x, so it is not for the %s", f.Header.Capability, model)
+	}
+	if code == ccf.CapabilityGrey && !f.HasTimers() {
+		return 0, fmt.Errorf("the file has a header without timers, which is not supported for the %s", model)
 	}
 	if len(data) > memory {
 		return 0, fmt.Errorf("the file has %d bytes, and the %s holds %d", len(data), model, memory)
 	}
-	return f.Header.Capability, nil
+	return code, nil
 }
 
 // checkBackup reads the remote again and compares every byte, because an equal

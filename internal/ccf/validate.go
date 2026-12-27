@@ -5,16 +5,20 @@ import (
 	"strings"
 )
 
-// Limits from Tonto's ProntoModel.java. The TS1000 and the RU890 share the
-// capability of the RU940, and the RU970 shares its own with the TSU6000. So a
-// file does not identify the model.
+// The capabilities of the known files. Several remotes share one, so a file
+// does not identify the model.
 const (
-	ru940Capability = 0x00020001
-	RU940Memory     = 1404 * 1024
+	earlyCapability   = 0x00000001 // Its header has no timer list.
+	CapabilityGrey    = 0x00020001 // TS1000, RU890 and RU940.
+	CapabilityTSU2000 = 0x00060001
+	CapabilityColor   = 0x00060301 // TSU6000 and RU970.
+)
 
-	colorCapability = 0x00060301
-	RU970Memory     = 5667 * 1024
-	TSU6000Memory   = 5952 * 1024
+// Limits from Tonto's ProntoModel.java.
+const (
+	RU940Memory   = 1404 * 1024
+	RU970Memory   = 5667 * 1024
+	TSU6000Memory = 5952 * 1024
 
 	// PanelWidth and PanelHeight are the size of every screen in pixels.
 	PanelWidth  = 240
@@ -175,9 +179,14 @@ func (f *File) check() ([]Diagnostic, []byte) {
 		c.report(Fault, file, "The file does not match its own check value, so it is damaged.", "Open a good copy of the file.",
 			"The checksum does not match, so the file is damaged. Open a good copy.")
 	}
-	if f.Header.Capability != ru940Capability && !f.HasColor() {
-		c.report(Fault, file, "The file is for a remote that Prontosaurus does not know.", "Open a file for a TS1000, RU890, RU940, RU970 or TSU6000.",
-			"The header has the model code 0x%08x, not 0x%08x or 0x%08x. Open a file for an RU940, an RU970 or a TSU6000.", f.Header.Capability, ru940Capability, colorCapability)
+	if code := f.Header.Capability; code != CapabilityGrey && code != CapabilityTSU2000 && !f.HasColor() && !f.IsEarly() {
+		const fix = "Open a file for a TS1000, RU890, TSU2000, RU940, RU970 or TSU6000."
+		c.report(Fault, file, "The file is for a remote that Prontosaurus does not know.", fix,
+			"The header has the unknown model code 0x%08x. %s", code, fix)
+	}
+	if f.Header.FirstTimer != nil && !f.HasTimers() {
+		const text, fix = "This file has no place for timers.", "Make a new configuration for a remote with timers."
+		c.report(Fault, file, text, fix, "%s %s", text, fix)
 	}
 	c.name(file, "version", f.Header.Version)
 	c.devices("home", f.Header.FirstHome)
@@ -390,7 +399,11 @@ func (c *checker) checkActions(owned ownedActions) {
 				continue
 			}
 			c.name(o, "IR code name", a.IRCode.Name)
-			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.HasColor())) > maxIR {
+			if a.IRCode.Prefix != nil && !c.file.hasPrefix() {
+				c.report(Fault, o, fmt.Sprintf("The infrared code of action %d is from another kind of file.", i+1), "Delete the action, then add the code again.",
+					"The IR code of action %d has 6 bytes that this file has no place for. Delete the action, then add the code again.", i+1)
+			}
+			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.hasPrefix())) > maxIR {
 				c.report(Fault, o, fmt.Sprintf("The infrared code of action %d is too long.", i+1), "Use a shorter code.",
 					"The IR code of action %d is too long. Shorten it.", i+1)
 			}

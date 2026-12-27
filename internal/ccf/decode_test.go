@@ -107,6 +107,7 @@ type dumper struct {
 	ids         map[any]string
 	next        map[string]int
 	color       bool
+	prefix      bool
 }
 
 func dump(f *File, data []byte) string {
@@ -116,14 +117,14 @@ func dump(f *File, data []byte) string {
 	d.line("crc pos1=%d pos2=%[1]d stored=0x%04x computed=0x%04x", h.CRCPos, f.StoredCRC, f.ComputeCRC())
 	d.line("header version=%s id1=%s id2=%s", quote(h.Version), quote(&String{Raw: data[8:16]}), quote(&String{Raw: data[32:36]}))
 	d.line("header modified=%04d-%02d-%02d %02d:%02d:%02d", h.Year, h.Month, h.Day, h.Hour, h.Minute, h.Second)
-	d.line("header capability=0x%08x attrPos=64 attr=0x%08x factory=%t configReadOnly=%t homeReadOnly=%t",
-		h.Capability, h.Attributes, h.Attributes&1 != 0, h.Attributes&2 != 0, h.Attributes&4 != 0)
+	d.line("header capability=0x%08x attrPos=%d attr=0x%08x factory=%t configReadOnly=%t homeReadOnly=%t",
+		h.Capability, h.attrPos, h.Attributes, h.Attributes&1 != 0, h.Attributes&2 != 0, h.Attributes&4 != 0)
 	flags := fmt.Sprintf("header color=%t timers=%t udb=%t", h.Capability&0x300 != 0, h.Capability&0x20000 != 0, h.Capability&0x40000 != 0)
 	if channel, ok := f.RFChannel(); ok {
 		flags += fmt.Sprintf(" channelID=%d", channel)
 	}
 	d.line("%s", flags)
-	d.color = f.HasColor()
+	d.color, d.prefix = f.HasColor(), f.hasPrefix()
 	d.devices("home", h.FirstHome)
 	d.devices("device", h.FirstDevice)
 	d.devices("macro", h.FirstMacro)
@@ -264,7 +265,7 @@ func (d *dumper) id(object any) string {
 		fmt.Fprintf(&d.shared, "icon %s size=%dx%d type=0x%04x compressed=%t bytes=%d sha256=%x pixels.sha256=%s\n",
 			id, o.Width, o.Height, o.Type, o.Compressed(), len(o.Data), sha256.Sum256(o.Data), digest)
 	case *IRCode:
-		data := o.stored(d.color)
+		data := o.stored(d.prefix)
 		fmt.Fprintf(&d.shared, "ir %s name=%s bytes=%d code=%s\n", id, quote(o.Name), len(data), words(data))
 	}
 	return id
