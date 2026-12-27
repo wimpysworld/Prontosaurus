@@ -10,7 +10,7 @@ import (
 )
 
 // The kinds of Classic file. Any other kind in models is the type of a Pronto NG
-// or a ProntoNEO variant.
+// a ProntoNEO or an iPronto variant.
 const (
 	greyCCF    = "grey"
 	tsu2000CCF = "tsu2000"
@@ -51,6 +51,7 @@ var models = []model{
 var otherModels = []model{
 	{"RC3200", "001", 0, false},
 	{"TSU501", "006", 0, false},
+	{"TSi6400", "004", 0, false},
 	{"TSU9200", projectMCF, 0, false},
 }
 
@@ -129,7 +130,11 @@ func (d *Document) RemoteFacts() string {
 			for _, k := range f.file.Keys {
 				keys[k.KeyID.Value] = true
 			}
-			return "100 × 129 pixels, 4 greys, " + count(len(keys), "hard key")
+			size, colours := f.file.PageSize(), "4 greys"
+			if f.ipronto() {
+				colours = "24-bit colour"
+			}
+			return fmt.Sprintf("%d × %d pixels, %s, %s", size.Width, size.Height, colours, count(len(keys), "hard key"))
 		}
 		if f.file.Variant.Grey() {
 			return "240 × 320 pixels, 16 greys, 17 hard keys"

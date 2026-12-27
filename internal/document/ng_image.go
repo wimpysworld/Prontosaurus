@@ -42,7 +42,7 @@ func (f *ng) picture(control ID, pressed bool) (image.Image, error) {
 }
 
 func (f *ng) imageReader(control ID, pressed bool) func(path string) (ID, error) {
-	limit, check := f.area().Size(), imageRule(control, pressed)
+	limit, check := f.imageLimit(), imageRule(control, pressed)
 	return func(path string) (ID, error) {
 		img, err := openImage(path, limit)
 		if err != nil {

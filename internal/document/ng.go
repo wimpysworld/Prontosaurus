@@ -15,7 +15,7 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
-// ng is a Pronto NG or a ProntoNEO file. A page there has the role of a panel.
+// ng is a Pronto NG, a ProntoNEO or an iPronto file. A page there has the role of a panel.
 type ng struct {
 	file   *pcf.File
 	locked string       // Why the file cannot change, or empty.
@@ -58,11 +58,13 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Images{}
 	}
-	return panel.DrawPage(controls, pressed, f.images, f.area(), f.greys())
+	return panel.DrawPage(controls, pressed, f.images, f.area(), f.greys(), f.ipronto())
 }
 
 func (f *ng) outline() *panel.Outline {
 	switch {
+	case f.ipronto():
+		return panel.IProntoRemote(f.area().Size())
 	case f.neo():
 		return panel.NEORemote
 	case f.file.Variant.Type == "003":
@@ -170,6 +172,9 @@ func (f *ng) keyList(device ID, object any) int {
 func (f *ng) kinds(ID, int) (kinds []Kind, names []string) {
 	kinds = []Kind{KindWait, KindButton, KindKey, KindPanel}
 	names = []string{"Wait", "Press a button", "Press a key", "Go to a page"}
+	if f.ipronto() { // No real file shows how an action names a hard key.
+		return []Kind{KindWait, KindButton, KindPanel}, []string{names[0], names[1], names[3]}
+	}
 	return kinds, names
 }
 
@@ -452,6 +457,9 @@ func (f *ng) facts(p Part) []Fact {
 		s := r.Settings.Target
 		if s == nil {
 			break
+		}
+		if s.HasNetX() {
+			note("This device sends by a NetX extender. Prontosaurus keeps its network name.")
 		}
 		for _, v := range []struct{ name, value string }{
 			{"Device type", s.DeviceType.Value},

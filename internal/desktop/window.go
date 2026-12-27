@@ -749,7 +749,11 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return theme(settings.Latte)
 
 	case cmdAddDevice:
-		return add(document.PartDevice)
+		s := add(document.PartDevice)
+		if why := d.CannotAddDevice(); why != "" {
+			s.why = w.whyNot(why)
+		}
+		return s
 	case cmdAddMacroGroup:
 		return add(document.PartMacroGroup)
 	case cmdAddPanel:

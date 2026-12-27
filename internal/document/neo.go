@@ -8,12 +8,11 @@ import (
 	"math"
 	"slices"
 
-	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
-// A ProntoNEO file is an ng too. These values differ from those of a Pronto NG
-// file.
+// A ProntoNEO and an iPronto file are an ng too. These values differ from those of
+// a Pronto NG file.
 
 const (
 	neoMaxActions = 250
@@ -23,6 +22,8 @@ const (
 )
 
 var neoFonts = []pcf.Font{{Name: "STANDARD", Size: 8}, {Name: "STANDARD", Size: 10}, {Name: "STANDARD", Size: 12}}
+
+var iprontoFonts = append(slices.Clone(pageFonts), pcf.Font{Name: "STANDARD", Size: 18}, pcf.Font{Name: "STANDARD", Size: 20})
 
 var neoGreys = color.Palette{
 	color.RGBA{0, 0, 0, 255}, color.RGBA{0x55, 0x55, 0x55, 255}, color.RGBA{0xaa, 0xaa, 0xaa, 255}, color.RGBA{255, 255, 255, 255},
@@ -38,18 +39,24 @@ var neoKeyNames = map[int]string{
 // rc3200KeyNames holds the names that differ on the RC3200.
 var rc3200KeyNames = map[int]string{18: "Exit", 19: "Menu", 20: "Status"}
 
-func (f *ng) neo() bool { return f.file.Variant.Family() == pcf.NEO }
+// iprontoKeyNames holds the names of all the hard keys of an iPronto. Its key 12 is
+// another one than that of the other remotes.
+var iprontoKeyNames = map[int]string{8: "Volume up", 9: "Volume down", 10: "Channel up", 11: "Channel down", 12: "Mute"}
+
+// neo reports whether the file has the dialect of a ProntoNEO, also for an iPronto.
+func (f *ng) neo() bool     { return f.file.Variant.Family() != pcf.NG }
+func (f *ng) ipronto() bool { return f.file.Variant.Family() == pcf.IPronto }
 
 // area returns the screen, and greys the number of its greys, or 0 for colour.
 func (f *ng) area() image.Rectangle {
-	if f.neo() {
-		return panel.NEOBounds
-	}
-	return panel.PageBounds
+	size := f.file.PageSize()
+	return image.Rect(0, 0, size.Width, size.Height)
 }
 
 func (f *ng) greys() int {
 	switch {
+	case f.ipronto():
+		return 0
 	case f.neo():
 		return len(neoGreys)
 	case f.file.Variant.Grey():
@@ -62,6 +69,8 @@ func (f *ng) keyName(id int) string {
 	switch {
 	case !f.neo():
 		return keyNames[id]
+	case f.ipronto():
+		return iprontoKeyNames[id]
 	case f.file.Variant.Type == "001" && rc3200KeyNames[id] != "":
 		return rc3200KeyNames[id]
 	}
@@ -69,10 +78,31 @@ func (f *ng) keyName(id int) string {
 }
 
 func (f *ng) newBitmap(img image.Image) (*pcf.Bitmap, error) {
-	if f.neo() {
+	switch {
+	case f.ipronto():
+		return pcf.NewIProntoBitmap(img)
+	case f.neo():
 		return pcf.NewNEOBitmap(img)
 	}
 	return pcf.NewBitmap(img, f.file.Variant.Grey())
+}
+
+// imageLimit is the size of the largest new image.
+func (f *ng) imageLimit() image.Point {
+	limit := f.area().Size()
+	if f.ipronto() {
+		limit.X++ // The images of the vendor editor for a full page have one more pixel.
+	}
+	return limit
+}
+
+// CannotAddDevice says why AddPart cannot add a device to the open file, or
+// returns an empty string.
+func (d *Document) CannotAddDevice() string {
+	if f, ok := d.format.(*ng); ok {
+		return f.file.CannotAddDevice()
+	}
+	return ""
 }
 
 // checkNEOLabel refuses a label that the remote cannot show. Its font has no
@@ -91,7 +121,7 @@ func (f *ng) isFull(list ID) bool { return f.neo() && len(pageSteps(list)) >= ne
 
 // maxPlace is the highest position. The file must hold it in 16 bits.
 func (f *ng) maxPlace() int {
-	if f.neo() {
+	if f.file.Variant.Family() == pcf.NEO {
 		return math.MaxInt16 - neoTop
 	}
 	return math.MaxInt16

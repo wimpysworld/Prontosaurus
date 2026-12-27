@@ -87,26 +87,28 @@ func (f *ng) rights(p Part) Rights {
 		may.Place, may.Order = true, slices.Contains(all, r)
 		may.Move = may.Order && len(all) > 1
 	case *pcf.Page:
-		may.Hide, may.Move = true, len(p.Device.record.(*pcf.Device).PageChain()) > 1
+		may.Hide, may.Move = !f.neo(), len(p.Device.record.(*pcf.Device).PageChain()) > 1
 	case *pcf.Device:
 		all := f.file.DeviceChain(r)
-		may.Hide, may.Move = all != nil, len(all) > 1 // The remote needs the system and home devices.
+		// The remote needs the system and home devices. A ProntoNEO cannot hide any.
+		may.Hide, may.Move = all != nil && (!f.neo() || f.ipronto()), len(all) > 1
 	case *pcf.Timer:
 		may.Copy = false
 	default:
 		return Rights{}
 	}
-	may.Hide = may.Hide && !f.neo()
 	return may
 }
 
 func (f *ng) adds(p Part) (kinds []PartKind, names []string) {
-	kinds, names = []PartKind{PartDevice}, []string{"Device"}
+	if f.file.CannotAddDevice() == "" {
+		kinds, names = append(kinds, PartDevice), append(names, "Device")
+	}
 	if !p.Device.IsZero() {
 		kinds, names = append(kinds, PartPanel), append(names, "Page")
 	}
 	if !p.Panel.IsZero() {
-		if !f.neo() {
+		if !f.neo() || f.ipronto() {
 			kinds, names = append(kinds, PartFrame), append(names, "Panel")
 		}
 		kinds, names = append(kinds, PartButton), append(names, "Button")

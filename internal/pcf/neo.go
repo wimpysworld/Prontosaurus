@@ -2,6 +2,7 @@ package pcf
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"image"
@@ -261,6 +262,13 @@ func (f *File) neoLinks(d *decoder) {
 func sameDatabase(a, b *Settings) bool {
 	return a == b || a != nil && b != nil && a.DeviceType.Value == b.DeviceType.Value &&
 		a.CodeSet.Value == b.CodeSet.Value && a.Brand.Value == b.Brand.Value
+}
+
+// HasNetX reports whether a device sends by a network extender. Nothing outside
+// the XML holds the name of the extender.
+func (s *Settings) HasNetX() bool {
+	e := cmp.Or(s.Element, s.from)
+	return e != nil && e.Child("netx_hostname") != nil
 }
 
 // startDevice returns the device that a remote shows first.
@@ -702,7 +710,11 @@ func (f *File) checkNEOBitmap(data []byte) error {
 	if err != nil {
 		return errors.New(reason)
 	}
-	if page := f.PageSize(); config.Width > page.Width || config.Height > page.Height {
+	page := f.PageSize()
+	if f.ipronto() {
+		page.Width++ // As the images of the vendor editor for a full page.
+	}
+	if config.Width > page.Width || config.Height > page.Height {
 		return fmt.Errorf("the image is %d x %d, and the limit is %d x %d", config.Width, config.Height, page.Width, page.Height)
 	}
 	return nil

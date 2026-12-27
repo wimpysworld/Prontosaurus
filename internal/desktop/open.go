@@ -91,7 +91,7 @@ func dropped(files fs.FS) (string, error) {
 			return entry.AbsPath(), nil
 		}
 	}
-	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf, .pcf, .ncf or .mcf file."}}
+	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf, .pcf, .ncf, .icf or .mcf file."}}
 }
 
 // importImage replaces one image of a control with a file that the person
@@ -221,7 +221,7 @@ func (w *window) finish(o loaded) {
 }
 
 func configurations(title string) *dialog.FileBuilder {
-	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf, *.ncf, *.mcf)", "ccf", "CCF", "pcf", "PCF", "ncf", "NCF", "mcf", "MCF").Filter("All files", "*")
+	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf, *.ncf, *.icf, *.mcf)", "ccf", "CCF", "pcf", "PCF", "ncf", "NCF", "icf", "ICF", "mcf", "MCF").Filter("All files", "*")
 }
 
 // choose returns a function that runs show, which shows the file chooser.

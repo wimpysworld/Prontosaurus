@@ -12,9 +12,6 @@ import (
 // PageBounds is the screen of every Pronto NG remote.
 var PageBounds = image.Rect(0, 0, 240, 320)
 
-// NEOBounds is the page area of every ProntoNEO remote.
-var NEOBounds = image.Rect(0, 0, 100, 129)
-
 // PlacePage lists the items of a page from the bottom to the top. A frame only
 // groups items, so it has no place of its own. Real pages also list the items of
 // a frame themselves, so an item appears once, at its place in the page list.
@@ -56,9 +53,9 @@ type Images map[*pcf.Bitmap]image.Image
 // DrawPage returns the screen with the controls from PlacePage. No source says
 // how a remote draws. In real files an image has the size of its control, and
 // its transparent parts show the page. The background shows outside the image.
-// The result has only the greys of the remote, or its 65536 colours when greys is
-// 0.
-func DrawPage(controls []Control, pressed bool, images Images, area image.Rectangle, greys int) *image.RGBA {
+// The result has only the greys of the remote. When greys is 0, it has 65536
+// colours, or each 24-bit colour with deep.
+func DrawPage(controls []Control, pressed bool, images Images, area image.Rectangle, greys int, deep bool) *image.RGBA {
 	screen := image.NewRGBA(area)
 	draw.Draw(screen, area, image.White, image.Point{}, draw.Src)
 	text := labels{}
@@ -95,6 +92,9 @@ func DrawPage(controls []Control, pressed bool, images Images, area image.Rectan
 			horizontal, vertical, _ := strings.Cut(i.TextAlignment.Value, " ")
 			text.draw(clip, c.Bounds, label, font.Size, opaque(ink), side(horizontal), side(vertical))
 		}
+	}
+	if deep {
+		return screen
 	}
 	for i := 0; i < len(screen.Pix); i += 4 {
 		p := screen.Pix[i : i+3 : i+3]

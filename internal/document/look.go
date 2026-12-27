@@ -254,14 +254,20 @@ var pageFonts = []pcf.Font{
 }
 
 func (f *ng) fonts() []string {
-	if f.neo() {
+	switch {
+	case f.ipronto():
+		return []string{"None", "8 points", "10 points", "12 points", "14 points", "16 points", "18 points", "20 points"}
+	case f.neo():
 		return []string{"8 points", "10 points", "12 points"}
 	}
 	return []string{"None", "8 points", "10 points", "12 points", "14 points", "16 points"}
 }
 
 func (f *ng) storedFonts() []pcf.Font {
-	if f.neo() {
+	switch {
+	case f.ipronto():
+		return iprontoFonts
+	case f.neo():
 		return neoFonts
 	}
 	return pageFonts
