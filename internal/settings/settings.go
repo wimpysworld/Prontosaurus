@@ -30,8 +30,9 @@ const maxRecent = 5
 
 // Settings holds every choice in the file.
 type Settings struct {
-	Theme  Theme  `json:"theme"`
-	Recent []File `json:"recent,omitempty"` // The last one first.
+	Theme  Theme             `json:"theme"`
+	Recent []File            `json:"recent,omitempty"` // The last one first.
+	Models map[string]string `json:"models,omitempty"` // The chosen model of each file, by its absolute path.
 }
 
 // Remember puts a file first, without a second entry for its path.
@@ -44,6 +45,18 @@ func (s *Settings) Remember(f File) {
 // Forget removes the entry of a path.
 func (s *Settings) Forget(path string) {
 	s.Recent = slices.DeleteFunc(s.Recent, func(f File) bool { return f.Path == path })
+}
+
+// SetModel keeps the model of a file, or removes it with an empty name.
+func (s *Settings) SetModel(path, model string) {
+	if model == "" {
+		delete(s.Models, path)
+		return
+	}
+	if s.Models == nil {
+		s.Models = map[string]string{}
+	}
+	s.Models[path] = model
 }
 
 // Path returns the settings file in the configuration folder of the user.

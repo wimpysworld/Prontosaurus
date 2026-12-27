@@ -16,6 +16,7 @@ const (
 	cmdOpen
 	cmdSave
 	cmdSaveAs
+	cmdRemote
 	cmdQuit
 
 	cmdUndo
@@ -99,6 +100,7 @@ var commands = [commandCount]command{
 	cmdOpen:   {text: "Open…", keys: []chord{{primary: true, key: ebiten.KeyO}}},
 	cmdSave:   {text: "Save", keys: []chord{{primary: true, key: ebiten.KeyS}}},
 	cmdSaveAs: {text: "Save As…", keys: []chord{{primary: true, shift: true, key: ebiten.KeyS}}},
+	cmdRemote: {text: "Remote Model…"},
 	cmdQuit:   {text: "Quit", keys: []chord{{primary: true, key: ebiten.KeyQ}}},
 
 	cmdUndo: {text: "Undo", keys: []chord{{primary: true, key: ebiten.KeyZ}}},
@@ -182,6 +184,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdOpen},
 		{id: cmdSave, rule: true},
 		{id: cmdSaveAs},
+		{id: cmdRemote},
 		{id: cmdQuit, rule: true},
 	},
 	{

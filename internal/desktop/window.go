@@ -217,6 +217,10 @@ func (w *window) buildBars(c *guigui.Context) {
 	s := &w.status
 	s.open, s.message = open, w.message
 	s.list = func() { w.run(c, cmdProblems) }
+	s.choose = nil
+	if !w.state(c, cmdRemote).off {
+		s.choose = func() { w.run(c, cmdRemote) }
+	}
 	s.problems, s.level = "No problems", 0
 	s.selection, s.zoom, s.model = "", "", ""
 	if !open {
@@ -244,10 +248,9 @@ func (w *window) buildBars(c *guigui.Context) {
 	} else if key, ok := w.doc.Key(); ok {
 		s.selection = strings.Join(strings.Fields(key.Text()+" of "+w.doc.Name(w.doc.Device)), " ")
 	}
+	s.model = w.doc.RemoteText()
 	if showsRemote(&w.doc) {
-		size := w.doc.Screen.Rect.Size()
 		s.zoom = zoomText(w.canvas.screen.zoom)
-		s.model = fmt.Sprintf("%d × %d", size.X, size.Y)
 	}
 }
 
@@ -285,6 +288,23 @@ func (w *window) askModel(anchor image.Rectangle) {
 	var items []menuItem
 	for i, name := range document.Models() {
 		items = append(items, menuItem{text: name, act: func() { w.newFile(i) }})
+	}
+	w.menu.show(items, anchor)
+}
+
+// askRemote shows the models that the open file can be for.
+func (w *window) askRemote(anchor image.Rectangle) {
+	remotes := w.doc.Remotes()
+	items := []menuItem{{text: w.doc.RemoteFacts(), heading: true}}
+	for _, m := range remotes {
+		items = append(items, menuItem{
+			text: m.Name + " · " + m.Limit, checked: len(remotes) == 1 || m.Name == w.doc.Remote(),
+			act: func() {
+				w.message = ""
+				w.doc.SetRemote(m.Name)
+				w.remember()
+			},
+		})
 	}
 	w.menu.show(items, anchor)
 }
@@ -679,6 +699,8 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !file || !d.Changed && d.Path != "" && !w.unfinished(), why: w.whyNot("There are no changes to save.")}
 	case cmdSaveAs, cmdFind:
 		return commandState{off: !file}
+	case cmdRemote:
+		return commandState{off: len(d.Remotes()) == 0}
 
 	case cmdUndo:
 		return commandState{off: !d.CanUndo(), why: "Nothing to undo."}
@@ -778,6 +800,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.saveFile(false, func() {})
 	case cmdSaveAs:
 		w.saveFile(true, func() {})
+	case cmdRemote:
+		w.askRemote(w.status.remote)
 	case cmdQuit:
 		if !w.busy() {
 			w.close()

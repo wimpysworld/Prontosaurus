@@ -102,7 +102,11 @@ func (d *Document) Facts() []Fact {
 	key, isKey := d.Key()
 	switch {
 	case part == Part{}:
-		add(InFirst, "Remote", cmp.Or(d.remotes(), "Unknown"), "Prontosaurus cannot change the model of a file yet.")
+		why := "Prontosaurus cannot change the model of a file yet."
+		if len(d.possible()) > 1 {
+			why = "Choose the remote in the status line."
+		}
+		add(InFirst, "Remote", cmp.Or(d.Remote(), d.remotes(), "Unknown"), why)
 		screen("Screen")
 	case isKey:
 		add(InFirst, "Key", key.Name, "The remote fixes this key.")

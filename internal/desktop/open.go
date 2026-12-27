@@ -10,6 +10,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
+	"github.com/wimpysworld/Prontosaurus/internal/settings"
 )
 
 // loaded is the result of an attempt to load or save a file. It is empty when
@@ -48,6 +49,9 @@ func (w *window) openPath(path string) {
 // use replaces the open document.
 func (w *window) use(c document.Configuration) {
 	w.doc.Open(c)
+	if path, err := filepath.Abs(w.doc.Path); err == nil && w.doc.Path != "" {
+		w.doc.SetRemote(settings.Load(w.settings).Models[path])
+	}
 	w.notice, w.refused = notice{}, nil
 	w.message, w.heard = "", w.doc.Edits
 	w.remember()
