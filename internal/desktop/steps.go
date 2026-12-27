@@ -124,8 +124,7 @@ func (s *steps) unfinished() (guigui.Widget, string) {
 // drop shows the action of the file again when the draft is unfinished.
 func (s *steps) drop() {
 	if at, _ := s.unfinished(); at != nil {
-		s.doc.StopWaiting()
-		if s.first == s.at.list { // The list goes away.
+		if s.doc.StopWaiting() || s.first == s.at.list { // The new action goes away.
 			s.aim(&s.add)
 		}
 		s.at = stepPosition{}

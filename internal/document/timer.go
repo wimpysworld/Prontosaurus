@@ -487,8 +487,19 @@ func (f *ng) timerFields(timer ID) []Field {
 			},
 		}
 	}
+	start := date("Start date", &t.StartDate)
+	if turn := start.set; turn != nil {
+		start.set = func(v FieldValue) (changes, error) {
+			undo, err := turn(v)
+			first, ok := storedTime(pageDate, t.StartDate.Value)
+			if last, known := storedTime(pageDate, t.EndDate.Value); len(undo) > 0 && t.EndDateUsed.Value == "true" && ok && known && last.Before(first) {
+				undo = append(undo, store(&t.EndDate, t.StartDate.Value)...)
+			}
+			return undo, err
+		}
+	}
 	fields := []Field{
-		onOff("Active", &t.Active), date("Start date", &t.StartDate), at("Start time", &t.StartTime), at("End time", &t.StopTime), repeat,
+		onOff("Active", &t.Active), start, at("Start time", &t.StartTime), at("End time", &t.StopTime), repeat,
 	}
 	if rate != repeatNever && rate != repeatDaily {
 		on := unknownField("Days", FieldDays, t.RepeatDays.Value)
@@ -512,7 +523,19 @@ func (f *ng) timerFields(timer ID) []Field {
 				return undo, err
 			}
 		}
-		fields = append(fields, used, date("Last day", &t.EndDate))
+		last := date("Last day", &t.EndDate)
+		if turn := last.set; turn != nil {
+			last.set = func(v FieldValue) (changes, error) {
+				undo, err := turn(v)
+				first, ok := storedTime(pageDate, t.StartDate.Value)
+				if day, known := storedTime(pageDate, t.EndDate.Value); len(undo) > 0 && ok && known && day.Before(first) {
+					undo.back()
+					return nil, errors.New("the last day must not be before the start date")
+				}
+				return undo, err
+			}
+		}
+		fields = append(fields, used, last)
 	}
 	return fields
 }

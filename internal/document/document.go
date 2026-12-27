@@ -585,8 +585,15 @@ func (d *Document) InsertStep(list ID, i int, s Step) {
 // as one step of the history. Another edit, Undo or StopWaiting ends this.
 func (d *Document) AwaitTarget() { d.waits = true }
 
-// StopWaiting keeps the new action as it is.
-func (d *Document) StopWaiting() { d.waits = false }
+// StopWaiting takes the new action away, and reports whether there was one.
+func (d *Document) StopWaiting() bool {
+	if !d.waits {
+		return false
+	}
+	d.Undo()
+	d.history, d.Message = d.history[:d.done], ""
+	return true
+}
 
 // stepped selects the action that an edit changed.
 func (d *Document) stepped(at int, undo changes) {
@@ -628,7 +635,7 @@ func (d *Document) SetStep(list ID, i int, s Step) {
 		d.stepped(d.format.setStep(list, i, s))
 		d.Message = "Changed an action"
 	}
-	d.StopWaiting() // It is complete, also when nothing changed.
+	d.waits = false // It is complete, also when nothing changed.
 }
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
