@@ -28,13 +28,14 @@ const (
 	NodeKeys // "Hard keys", with a line for each key under it.
 	NodeKey
 	NodeTimer
+	NodeActivity // Of a TSU9200 project.
 )
 
 // Node is a line of the tree.
 type Node struct {
 	Kind   NodeKind
 	Text   string
-	Depth  int  // 0 for the file and a heading, 1 for a device, 2 for a panel.
+	Depth  int  // 0 for the file and a heading, 1 for a device or an activity, 2 for a panel.
 	Part   Part // Zero for the file and a heading. The device for hard keys.
 	List   int  // The List of a HardKey, or 0.
 	Fold   Part // The key for open. An edit makes new controls, but it keeps their frames.

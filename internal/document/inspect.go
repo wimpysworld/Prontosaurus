@@ -59,7 +59,7 @@ func (d *Document) Subject() Subject {
 		if i := slices.IndexFunc(d.Rows, func(r Row) bool { return r.Device == d.Device && r.Panel.IsZero() }); i >= 0 {
 			s.Kind = d.Rows[i].Kind
 		}
-		s.Place = map[NodeKind]string{NodeHome: "Home", NodeDevice: "Device", NodeMacroGroup: "Macro group", NodeTimer: "Timer"}[s.Kind]
+		s.Place = map[NodeKind]string{NodeHome: "Home", NodeDevice: "Device", NodeMacroGroup: "Macro group", NodeTimer: "Timer", NodeActivity: "Activity"}[s.Kind]
 	}
 	return s
 }
@@ -108,9 +108,12 @@ func (d *Document) Facts() []Fact {
 		}
 		add(InFirst, "Remote", cmp.Or(d.Remote(), d.remotes(), "Unknown"), why)
 		screen("Screen")
+		facts = append(facts, d.format.facts(part)...)
 	case isKey:
 		add(InFirst, "Key", key.Name, "The remote fixes this key.")
-		if !key.Nameable {
+		if d.showsProject() { // The project names some of these keys.
+			add(InFirst, "Number", strconv.Itoa(key.ID), "")
+		} else if !key.Nameable {
 			add(InFirst, "Name", "None", "This model shows no name for this key.")
 		}
 	default:
@@ -126,7 +129,7 @@ func (d *Document) Facts() []Fact {
 			add(InPlace, "Position", fmt.Sprintf("%d, %d", at.X, at.Y), notYet)
 			add(InPlace, "Size", fmt.Sprintf("%d × %d", size.X, size.Y), notYet)
 		}
-		if !part.Panel.IsZero() && part.Control.IsZero() {
+		if !part.Panel.IsZero() && part.Control.IsZero() && !d.showsProject() { // A favourite is no screen.
 			screen("Size")
 		}
 		facts = append(facts, d.format.facts(part)...)

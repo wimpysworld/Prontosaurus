@@ -15,6 +15,7 @@ const (
 	greyCCF    = "grey"
 	tsu2000CCF = "tsu2000"
 	colorCCF   = "colour"
+	projectMCF = "project" // Not a Classic file, but it has no variant.
 )
 
 // model is a remote. Its limit is for the whole Classic file. For a Pronto NG
@@ -50,6 +51,7 @@ var models = []model{
 var otherModels = []model{
 	{"RC3200", "001", 0, false},
 	{"TSU501", "006", 0, false},
+	{"TSU9200", projectMCF, 0, false},
 }
 
 // Models returns the names of the remotes that New makes a file for.
@@ -100,6 +102,8 @@ func (d *Document) possible() []model {
 		}
 	case *ng:
 		kinds = []string{f.file.Variant.Type}
+	case *project:
+		kinds = []string{projectMCF}
 	}
 	var possible []model
 	for _, m := range slices.Concat(models, otherModels) {
@@ -131,6 +135,8 @@ func (d *Document) RemoteFacts() string {
 			return "240 × 320 pixels, 16 greys, 17 hard keys"
 		}
 		return "240 × 320 pixels, colour, 17 hard keys"
+	case *project:
+		return "176 × 220 pixels, colour, 46 hard keys"
 	}
 	return ""
 }

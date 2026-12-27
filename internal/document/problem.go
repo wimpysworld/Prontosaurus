@@ -44,7 +44,9 @@ func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
 	var lines []string
 	for _, p := range d.diagnostics {
 		if p.Object == object.record {
-			lines = append(lines, p.Text+" "+p.Fix)
+			if line := p.Text + " " + p.Fix; !slices.Contains(lines, line) {
+				lines = append(lines, line)
+			}
 			fault = fault || p.Severity == ccf.Fault
 		}
 	}

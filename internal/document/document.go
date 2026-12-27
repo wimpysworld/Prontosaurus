@@ -113,7 +113,7 @@ type format interface {
 
 	// Text for the window.
 	traits() Traits
-	facts(p Part) []Fact // What only this format knows about a control or a device.
+	facts(p Part) []Fact // What only this format knows about a part, or about the file for a zero part.
 	kindWord(control ID) string
 	sizeNote(control ID) string
 
@@ -127,7 +127,7 @@ type format interface {
 
 // Traits holds the fixed facts of a format that the window shows.
 type Traits struct {
-	PanelWord string // The name of a screen: "panel" or "page".
+	PanelWord string // The name of a screen: "panel", "page" or "favourite".
 	MaxSize   int    // The largest width or height of a button.
 	MaxPlace  int    // The highest position of a control.
 	OneLine   bool   // A label has one line.
@@ -139,7 +139,7 @@ type Traits struct {
 // A row without a panel and a device is a
 // heading.
 type Row struct {
-	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup, NodePanel or NodeTimer.
+	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup, NodePanel, NodeTimer or NodeActivity.
 	Text          string
 	Device, Panel ID
 	Hidden        bool

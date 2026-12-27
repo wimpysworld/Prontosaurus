@@ -68,7 +68,7 @@ type treeSource struct {
 var nodeIcons = map[document.NodeKind]string{
 	document.NodeFile: "file", document.NodeHome: "home", document.NodeDevice: "device", document.NodeMacroGroup: "macro",
 	document.NodePanel: "panel", document.NodeFrame: "frame", document.NodeButton: "button",
-	document.NodeKeys: "key", document.NodeKey: "key", document.NodeTimer: "timer",
+	document.NodeKeys: "key", document.NodeKey: "key", document.NodeTimer: "timer", document.NodeActivity: "play",
 }
 
 func (v *tree) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {

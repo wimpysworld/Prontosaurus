@@ -211,7 +211,8 @@ func (v *form) titles() (first, actions string) {
 	case d.Device.IsZero():
 		return "Model", ""
 	}
-	return "Device", "When the device is chosen"
+	word := d.DeviceWord()
+	return document.Capital(word), "When the " + word + " is chosen"
 }
 
 // unfold opens a group.

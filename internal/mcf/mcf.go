@@ -361,7 +361,7 @@ func (p *Project) readFavorites(r *reader, activities map[int64]*Activity, funct
 			parent = f.Activity.place
 			f.Activity.Favorites = append(f.Activity.Favorites, f)
 		}
-		place := ccf.PlaceIn(parent, "favorite", int(f.ID), f.Name)
+		place := ccf.PlaceIn(parent, "favourite", int(f.ID), f.Name)
 		if f.Activity == nil {
 			p.missing(f, place, 0, "activity", text(row[2]))
 		}
@@ -404,7 +404,7 @@ func (p *Project) readKeys(r *reader, activities map[int64]*Activity, functions 
 		if k.Number >= 100 {
 			k.Favorite, _ = find(favorites, row[4])
 			if k.Favorite == nil {
-				p.missing(k, k.place(), 0, "favorite", k.Name)
+				p.missing(k, k.place(), 0, "favourite", k.Name)
 			}
 		}
 		if k.Activity == nil {
@@ -439,7 +439,7 @@ func (p *Project) readKeys(r *reader, activities map[int64]*Activity, functions 
 				kind = "key"
 				a.Target = target(keys, a.Value)
 			case "JumpToFavorite":
-				kind = "favorite"
+				kind = "favourite"
 				a.Target = target(favorites, a.Value)
 			default:
 				continue

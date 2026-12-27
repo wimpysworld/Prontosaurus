@@ -63,13 +63,13 @@ func Explain(err error, saving bool) Message {
 	case errors.Is(err, errNotImage): // Its cause can be a folder.
 		m.Text = "It is not a PNG or BMP image that Prontosaurus can read."
 	case errors.Is(err, syscall.EISDIR):
-		m.Text = "This is a folder. Open a .ccf, .pcf or .ncf file."
+		m.Text = "This is a folder. Open a .ccf, .pcf, .ncf or .mcf file."
 	case errors.Is(err, ccf.ErrNotRegular):
-		m.Text = "This is not an ordinary file. Open a .ccf, .pcf or .ncf file."
+		m.Text = "This is not an ordinary file. Open a .ccf, .pcf, .ncf or .mcf file."
 	case errors.As(err, &large):
 		m.Text = Capital(large.Error()) + ", so it is not a Pronto configuration."
 	case errors.Is(err, ccf.ErrOtherFile):
-		m.Text = "This is not a Pronto configuration. Open a .ccf, .pcf or .ncf file."
+		m.Text = "This is not a Pronto configuration. Open a .ccf, .pcf, .ncf or .mcf file."
 	case errors.Is(err, ccf.ErrUnsupported):
 		m.Text = "It is for a remote or a version that Prontosaurus does not support yet."
 	case errors.Is(err, errDamaged):
