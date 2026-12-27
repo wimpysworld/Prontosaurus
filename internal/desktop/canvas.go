@@ -12,6 +12,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
@@ -123,11 +124,18 @@ type screen struct {
 	zoom  int
 	image *ebiten.Image
 	drawn uint64 // The revision in image.
+	ring  bool
+
+	held  *ccf.Child  // The button that the pointer holds, or nil.
+	from  image.Point // The device pixel where the hold started.
+	grip  image.Point // The native pixel of the pointer, from the position of held.
+	moves bool        // The pointer went far enough for a drag.
 }
 
 func (v *screen) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteUint64(v.doc.revision)
 	k.WriteInt(v.zoom)
+	k.WriteBool(v.ring)
 }
 
 // pixel returns the side of a native pixel in device pixels.
@@ -158,11 +166,73 @@ func controlAt(controls []panel.Control, position, origin image.Point, pixel int
 }
 
 func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
-	if !b.IsHitAtCursor() || !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+	at, origin, pixel := image.Pt(ebiten.CursorPosition()), v.origin(c, b), v.pixel(c)
+	if b.IsHitAtCursor() && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		c.SetFocused(v, true) // This commits an entry, so it comes before the selection.
+		v.doc.selectControl(controlAt(v.doc.controls, at, origin, pixel))
+		v.held = nil
+		if child := v.doc.selected(); child != nil && child.Button != nil {
+			v.held, v.from, v.moves = child, at, false
+			v.grip = nativePixel(at, origin, pixel).Sub(image.Pt(int(child.X), int(child.Y)))
+		}
+		return guigui.HandleInputByWidget(v)
+	}
+	if v.held == nil {
 		return guigui.HandleInputResult{}
 	}
-	v.doc.selectControl(controlAt(v.doc.controls, image.Pt(ebiten.CursorPosition()), v.origin(c, b), v.pixel(c)))
+	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || v.held != v.doc.selected() {
+		v.held = nil
+		return guigui.HandleInputResult{}
+	}
+	// A click that is not quite still must not move the button.
+	slack := margin(c)
+	if far := at.Sub(v.from); max(far.X, -far.X, far.Y, -far.Y) >= slack {
+		v.moves = true
+	}
+	if v.moves {
+		v.doc.moveTo(v.held, nativePixel(at, origin, pixel).Sub(v.grip))
+	}
 	return guigui.HandleInputByWidget(v)
+}
+
+// nativePixel returns the native pixel at a position on the canvas, which can
+// be outside the panel.
+func nativePixel(position, origin image.Point, pixel int) image.Point {
+	floor := func(n int) int { return int(math.Floor(float64(n) / float64(pixel))) }
+	p := position.Sub(origin)
+	return image.Pt(floor(p.X), floor(p.Y))
+}
+
+// HandleButtonInput moves the selected button with the arrow keys. Page Up and
+// Page Down select a control, also one that is outside the panel.
+func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {
+	repeats := func(key ebiten.Key) bool {
+		d := inpututil.KeyPressDuration(key)
+		return d == 1 || d >= 24 && d%3 == 0
+	}
+	if n := len(v.doc.controls); n > 0 {
+		switch {
+		case repeats(ebiten.KeyPageDown):
+			v.doc.selectControl((v.doc.control + 1) % n)
+			return guigui.HandleInputByWidget(v)
+		case repeats(ebiten.KeyPageUp):
+			v.doc.selectControl((max(v.doc.control, 0) + n - 1) % n)
+			return guigui.HandleInputByWidget(v)
+		}
+	}
+	child := v.doc.selected()
+	if child == nil || child.Button == nil {
+		return guigui.HandleInputResult{}
+	}
+	for key, by := range map[ebiten.Key]image.Point{
+		ebiten.KeyLeft: {X: -1}, ebiten.KeyRight: {X: 1}, ebiten.KeyUp: {Y: -1}, ebiten.KeyDown: {Y: 1},
+	} {
+		if repeats(key) {
+			v.doc.moveTo(child, image.Pt(int(child.X), int(child.Y)).Add(by))
+			return guigui.HandleInputByWidget(v)
+		}
+	}
+	return guigui.HandleInputResult{}
 }
 
 func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
@@ -187,7 +257,10 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	line := margin(c) / 4
 	whole := image.Rectangle{Min: origin, Max: origin.Add(panel.Bounds.Size().Mul(pixel))}
 	outline(dst, whole.Inset(-line), theme.line, line) // White on Latte has no edge.
-	if v.doc.control < 0 {
+	if v.ring && c.IsFocused(v) {
+		outline(dst, whole.Inset(-3*line), theme.selection.fill, 2*line)
+	}
+	if v.doc.selected() == nil || v.doc.controls[v.doc.control].Visible.Empty() {
 		return
 	}
 	// The outline is outside the control, so it hides none of its pixels. Two

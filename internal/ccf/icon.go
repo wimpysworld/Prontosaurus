@@ -7,6 +7,19 @@ const (
 	iconCompressed = 0x8000
 )
 
+// NewIcon returns an uncompressed image with four levels. pixels has the form
+// that Pixels returns, and Validate limits the size.
+func NewIcon(width, height uint16, pixels []uint8) *Icon {
+	w := int(width)
+	stride := (w + 7) / 8 * 2
+	data := make([]byte, stride*int(height))
+	for i, level := range pixels {
+		x, y := i%w, i/w
+		data[y*stride+x/4] |= (level & 3) << (6 - x%4*2)
+	}
+	return &Icon{Width: width, Height: height, Type: iconFourLevels, Data: data}
+}
+
 // Compressed reports whether Data is run-length encoded.
 func (i *Icon) Compressed() bool { return i.Type&iconCompressed != 0 }
 

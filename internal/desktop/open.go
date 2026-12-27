@@ -11,52 +11,77 @@ import (
 	"github.com/hajimehoshi/dialog"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
-// An RU940 holds 1404 KiB, so a larger file is not a configuration for it.
+// An RU940 holds 1404 KiB, so a larger file is not a configuration for it, nor
+// an image for its screen.
 const maxFile = 4 << 20
 
-// opened is the result of an attempt to open a file. Both fields are empty
+// loaded is the result of an attempt to load a file. Both fields are empty
 // when the person cancels the file chooser.
-type opened struct {
-	configuration
+type loaded struct {
+	use func() // Puts what the file holds in the document.
 	err error
 }
 
-// openFile runs find and loads the file that it returns, away from the
-// goroutine of the window. Tick collects the result.
 func (w *window) openFile(find func() (string, error)) {
-	if w.opening != nil {
+	w.load(find, func(path string) (func(), error) {
+		c, err := load(path)
+		return func() { w.doc.open(c) }, err
+	})
+}
+
+// importImage replaces one image of a button with a file that the person
+// chooses.
+func (w *window) importImage(b *ccf.Button, pressed bool) {
+	file, background := w.doc.file, b.States[panel.State(b, pressed)].Colors.Background()
+	w.load(choose("Import an image", "PNG images (*.png)", "png", "PNG"), func(path string) (func(), error) {
+		icon, err := readImage(path, background)
+		return func() {
+			if w.doc.file == file { // Another file can open first.
+				w.doc.setImage(b, pressed, icon)
+			}
+		}, err
+	})
+}
+
+// load runs find and reads the file that it returns, away from the goroutine
+// of the window. Tick collects the result.
+func (w *window) load(find func() (string, error), read func(path string) (func(), error)) {
+	if w.loading != nil {
 		return
 	}
-	done := make(chan opened, 1)
-	w.opening = done
+	done := make(chan loaded, 1)
+	w.loading = done
 	go func() {
 		path, err := find()
 		switch {
 		case errors.Is(err, dialog.ErrCancelled):
-			done <- opened{}
+			done <- loaded{}
 		case err != nil:
-			done <- opened{err: fmt.Errorf("cannot open the file chooser: %w", err)}
+			done <- loaded{err: fmt.Errorf("cannot open the file chooser: %w", err)}
 		default:
-			c, err := load(path)
+			use, err := read(path)
 			if err != nil {
 				err = fmt.Errorf("cannot open %s: %w", filepath.Base(path), err)
 			}
-			done <- opened{c, err}
+			done <- loaded{use, err}
 		}
 	}()
 }
 
-func choose() (path string, err error) {
-	// The library panics when GTK 3 is missing or has no display.
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("%v", r)
-		}
-	}()
-	return dialog.File().Title("Open a configuration").
-		Filter("Pronto configurations (*.ccf)", "ccf", "CCF").Filter("All files", "*").Load()
+// choose returns a function that shows the file chooser.
+func choose(title, kind string, extensions ...string) func() (string, error) {
+	return func() (path string, err error) {
+		// The library panics when GTK 3 is missing or has no display.
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("%v", r)
+			}
+		}()
+		return dialog.File().Title(title).Filter(kind, extensions...).Filter("All files", "*").Load()
+	}
 }
 
 func load(path string) (configuration, error) {

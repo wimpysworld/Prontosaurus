@@ -145,7 +145,7 @@ func (f *File) check() ([]Diagnostic, []byte) {
 
 	data, err := f.encode()
 	if err != nil {
-		c.report(Fault, file, "%v. Undo the edit.", err)
+		c.report(Fault, file, "%v. Open the file again, and change only positions and sizes.", err)
 	} else if len(data) > ru940Memory {
 		c.report(Fault, file, "The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", len(data), ru940Memory)
 	}
@@ -188,7 +188,7 @@ func (c *checker) children(parent owner, children []Child, width, height int) {
 		var o owner
 		var w, h uint16
 		if (child.Frame != nil && child.Type != ChildFrame) || (child.Button != nil && child.Type != ChildButton) {
-			c.report(Fault, parent, "Control %d has the wrong type, so a save loses it. Undo the edit.", i+1)
+			c.report(Fault, parent, "Control %d has the wrong type, so a save loses it. Open the file again.", i+1)
 		}
 		switch {
 		case child.Frame != nil:

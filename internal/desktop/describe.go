@@ -33,17 +33,15 @@ func quoted(s *ccf.String) string {
 	return fmt.Sprintf("%q", s.Text())
 }
 
-// describe returns the properties of the selected control.
+// describe returns the properties of the selected control. The form shows the
+// name, the position and the stored size of a button.
 func (d *document) describe() string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	c := d.controls[d.control]
-	common := func(kind string, name *ccf.String, font uint8) {
-		line("Kind: %s", kind)
-		line("Name: %s", quoted(name))
-		line("Position: %d, %d", c.Child.X, c.Child.Y)
+	common := func(font uint8) {
 		line("On the panel: %d, %d", c.Bounds.Min.X, c.Bounds.Min.Y)
-		line("Size: %d x %d", c.Bounds.Dx(), c.Bounds.Dy())
+		line("Size on the panel: %d x %d", c.Bounds.Dx(), c.Bounds.Dy())
 		if points := panel.Points(font); points > 0 {
 			line("Font: %d pt", points)
 		} else {
@@ -51,14 +49,18 @@ func (d *document) describe() string {
 		}
 	}
 	if f := c.Child.Frame; f != nil {
-		common("frame", f.Name, f.Font)
+		line("Kind: frame")
+		line("Name: %s", quoted(f.Name))
+		line("Position: %d, %d", c.Child.X, c.Child.Y)
+		common(f.Font)
 		line("Colours: %s", colours(f.Colors))
 		line("Image: %s", d.image(f.Icon))
 		line("Controls inside: %d", len(f.Children))
 		return b.String()
 	}
 	button := c.Child.Button
-	common("button", button.Name, button.Font)
+	line("Kind: button")
+	common(button.Font)
 	line("ID tag: %s", quoted(button.IDTag))
 	if panel.State(button, false) == ccf.InactiveUnselected {
 		line("Actions: none")
@@ -144,6 +146,18 @@ func action(a *ccf.Action) string {
 		return fmt.Sprintf("Beep at %d Hz for %d ms with a duty cycle of %d%%", a.P2>>8&0xffff, a.P2>>24*10, a.P2&0xff)
 	}
 	return fmt.Sprintf("Unknown action type %d", a.Type)
+}
+
+// problemsOf returns what Validate found in one control.
+func (d *document) problemsOf(object any) (list string, worst ccf.Severity) {
+	var lines []string
+	for _, p := range d.diagnostics {
+		if p.Object == object {
+			lines = append(lines, p.Message)
+			worst = max(worst, p.Severity)
+		}
+	}
+	return strings.Join(lines, "\n"), worst
 }
 
 // problems returns a heading and a list of what Validate found.

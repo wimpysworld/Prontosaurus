@@ -84,6 +84,14 @@ func (d *document) draw() {
 	d.revision++
 }
 
+// selected returns the selected control, or nil.
+func (d *document) selected() *ccf.Child {
+	if d.control < 0 || d.control >= len(d.controls) {
+		return nil
+	}
+	return d.controls[d.control].Child
+}
+
 func (d *document) selectControl(i int) {
 	d.control = i
 	d.revision++
