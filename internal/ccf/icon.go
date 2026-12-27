@@ -23,11 +23,10 @@ func (i *Icon) Pixels() ([]uint8, error) {
 	case fourLevels:
 		pixels = i.unpackRows((int(i.Width)+7)/8*2, 2, [4]uint8{0, 1, 2, 3})
 	default:
-		// The bit meaning is unresolved: ccf-schema.txt says that 1 is the
-		// foreground, and Tonto draws 1 as the background. This follows the
-		// schema.
+		// Tonto draws a set bit as the background. ccf-schema.txt says the
+		// opposite, but then the drawings of a real layout are negatives.
 		foreground, background := uint8(i.Type>>9&3), uint8(i.Type>>11&3)
-		pixels = i.unpackRows((int(i.Width)+7)/8, 1, [4]uint8{background, foreground})
+		pixels = i.unpackRows((int(i.Width)+7)/8, 1, [4]uint8{foreground, background})
 	}
 	if int64(len(pixels)) != int64(i.Width)*int64(i.Height) {
 		return nil, i.fail("size", int64(i.Length), "too little data for the width and height")
