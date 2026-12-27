@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -126,7 +127,7 @@ func TestUndoMixedEdits(t *testing.T) {
 
 			for i := len(from) - 1; i >= 0; i-- {
 				d.Undo()
-				if d.Selection != from[i] {
+				if !reflect.DeepEqual(d.Selection, from[i]) {
 					t.Fatalf("undo of edit %d selects %+v, want %+v", i, d.Selection, from[i])
 				}
 			}
@@ -138,7 +139,7 @@ func TestUndoMixedEdits(t *testing.T) {
 			}
 			for i := range to {
 				d.Redo()
-				if d.Selection != to[i] {
+				if !reflect.DeepEqual(d.Selection, to[i]) {
 					t.Fatalf("redo of edit %d selects %+v, want %+v", i, d.Selection, to[i])
 				}
 			}

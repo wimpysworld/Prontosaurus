@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,7 +39,7 @@ func idOf[T any](p *T) ID {
 }
 
 // format is what differs between the kinds of configuration file. The methods
-// name, bounds, keys, steps and setStep accept an ID that is zero or from another
+// name, bounds, hardKeys, steps and setStep accept an ID that is zero or from another
 // file, because a widget can hold one until its next build. A setter returns what
 // undoes it, or nothing when it changed nothing.
 type format interface {
@@ -48,6 +47,7 @@ type format interface {
 	rows() []Row
 	place(p ID) []panel.Control
 	draw(p ID, controls []panel.Control, pressed bool) *image.RGBA
+	outline() *panel.Outline
 
 	// Labels, position and size.
 	name(record ID) string
@@ -55,9 +55,9 @@ type format interface {
 	bounds(control ID) (at, size image.Point)
 	placeOf(button, device ID) (place, bool)
 	rename(record ID, name string) (changes, error)
-	move(control ID, to image.Point) changes
-	resize(control ID, size image.Point) changes // Nothing when sizeFixed.
+	put(control ID, at, size image.Point) changes // It keeps both values for the undo.
 	sizeFixed(control ID) bool
+	imageSized(control ID) bool // An image sets the size on the screen.
 
 	// Images. An image is an ID too, and zero means none.
 	image(button ID, pressed bool) ID
@@ -73,6 +73,17 @@ type format interface {
 	copyPart(p Part, to Slot) (Part, changes, error)
 	movePart(p Part, to Slot) (Part, changes, error)
 	setHidden(p Part, hidden bool) changes
+
+	// Several controls of one panel. The part names only the panel, and no control
+	// is inside another one. The new controls have the order of the old ones.
+	remove(p Part, controls []ID) (undo changes, uses []string) // As deletePart.
+	copyControls(p Part, controls []ID, by image.Point) ([]ID, changes, error)
+	order(p Part, controls []ID, o Order) ([]ID, changes, error)
+	// clip returns copies that no edit changes. paste puts copies of them in a
+	// panel or a frame, and returns how many actions have no target in the file.
+	clip(controls []ID) any
+	paste(content any, to Part, at []image.Point) (controls []ID, left int, undo changes, err error)
+
 	// deletePart also removes each action that needs the part, and names each one.
 	// It does not change what validate and rows keep, because Uses takes it back.
 	deletePart(p Part) (undo changes, uses []string)
@@ -81,7 +92,7 @@ type format interface {
 	// list, or a key plus 1.
 	list(owner ID, index int) ID
 	hasSystemFunction(owner ID, index int) bool
-	keys(device ID) (ids []int, names []string)
+	hardKeys(device ID) []HardKey
 	keyList(device ID, object any) int // The index of the list of a key, or 0.
 	// kinds returns what the action at an index can become.
 	kinds(list ID, i int) (kinds []Kind, names []string)
@@ -141,11 +152,34 @@ type place struct {
 
 // Selection is what the window shows and edits.
 type Selection struct {
-	Device  ID  // Zero for the panels of the macro editor.
-	Panel   ID  // A panel or a page. Zero when the selection is the device itself.
-	List    int // The action list of the device: 0 for its own, or a key plus 1.
-	Step    int // An index in the action list of the selection.
-	Control int // An index in Controls, or -1. It names one placed control.
+	Device  ID    // Zero for the panels of the macro editor.
+	Panel   ID    // A panel or a page. Zero when the selection is the device or one of its hard keys.
+	Shown   ID    // The panel on the canvas: Panel, or a panel of Device. Zero when the device has none.
+	List    int   // The action list of the device: 0 for its own, or the List of a HardKey.
+	Step    int   // An index in the action list of the selection.
+	Control int   // An index in Controls, or -1. It names one placed control.
+	Others  []int // More selected controls of Panel, in the order of choice. Nobody changes the content of the slice.
+}
+
+// HardKey is a physical key of a device.
+type HardKey struct {
+	ID      int    // The number that an action uses. It also finds the key in Outline.
+	List    int    // Its value for Selection.List. Always more than 0.
+	Name    string // For example "Volume up" or "Firm key 1".
+	Label   string // The name that the person gave it, or empty.
+	Actions int
+}
+
+// Text returns the name for a sentence, for example `Left key "Guide"`.
+func (k HardKey) Text() string {
+	text := k.Name
+	if !strings.Contains(text, "key") {
+		text += " key"
+	}
+	if k.Label != "" {
+		text += fmt.Sprintf(" %q", k.Label)
+	}
+	return text
 }
 
 // Document is the open configuration and the selection. The widgets hold no
@@ -173,10 +207,11 @@ type Document struct {
 	diagnostics []ccf.Diagnostic
 
 	history []edit
-	done    int    // How many steps of the history are not undone.
-	last    uint64 // The highest number that a state got.
-	saved   uint64 // The number of the state on the disk.
-	moving  ID     // The control that the last step moves, while the gesture lasts.
+	done    int        // How many steps of the history are not undone.
+	last    uint64     // The highest number that a state got.
+	saved   uint64     // The number of the state on the disk.
+	moving  drag       // What the last step moves, while the gesture lasts.
+	clip    *clipboard // Nil before the first copy.
 }
 
 // Open replaces the document and shows its first panel.
@@ -231,12 +266,24 @@ func (d *Document) Saved(path string, edits uint64) {
 	d.Revision++
 }
 
-// Show selects a panel, or the device itself when p is zero.
+// Show selects a panel, or the device itself when p is zero. The canvas then
+// shows the first panel of the device.
 func (d *Document) Show(device, p ID) {
-	d.Device, d.Panel, d.Control = device, p, -1
-	d.List, d.Step = 0, 0
-	d.Controls = d.format.place(p)
+	d.Selection = Selection{Device: device, Panel: p, Control: -1}
+	d.placeShown()
 	d.draw()
+}
+
+// placeShown brings Shown and Controls up to date with the rest of the selection.
+func (d *Document) placeShown() {
+	if !d.Panel.IsZero() {
+		d.Shown = d.Panel
+	} else if panels, _ := d.Panels(d.Device); len(panels) == 0 {
+		d.Shown = ID{}
+	} else if !slices.Contains(panels, d.Shown) {
+		d.Shown = panels[0]
+	}
+	d.Controls = d.format.place(d.Shown)
 }
 
 // SetPressed shows the buttons as pressed or not.
@@ -246,7 +293,7 @@ func (d *Document) SetPressed(pressed bool) {
 }
 
 func (d *Document) draw() {
-	d.Screen = d.format.draw(d.Panel, d.Controls, d.Pressed)
+	d.Screen = d.format.draw(d.Shown, d.Controls, d.Pressed)
 	d.Revision++
 }
 
@@ -254,8 +301,9 @@ func (d *Document) draw() {
 // method that selects something for the person asks it first.
 func (d *Document) Settled() bool { return d.Settle == nil || d.Settle() }
 
-// SelectControl selects a control by its index in Controls, or none with -1. It
-// reports whether the selection could change.
+// SelectControl selects a control by its index in Controls, or the shown panel
+// with -1. Without a shown panel, it selects the device. It reports whether the
+// selection could change.
 func (d *Document) SelectControl(i int) bool {
 	if !d.Settled() {
 		return false
@@ -266,18 +314,24 @@ func (d *Document) SelectControl(i int) bool {
 
 func (d *Document) selectControl(i int) {
 	d.EndDrag()
-	if i != d.Control {
-		d.Control, d.Step = i, 0
+	if i != d.Control || len(d.Others) > 0 || d.List != 0 || d.Panel != d.Shown {
+		d.Panel, d.List, d.Control, d.Others, d.Step = d.Shown, 0, i, nil, 0
 	}
 	d.Revision++
 }
 
-// SelectList selects an action list of the device.
+// SelectList selects a hard key by its List, or the device itself with 0. The
+// canvas stays on the same panel.
 func (d *Document) SelectList(i int) {
 	if !d.Settled() {
 		return
 	}
-	d.List, d.Step = i, 0
+	d.selectList(i)
+}
+
+func (d *Document) selectList(i int) {
+	d.EndDrag()
+	d.Panel, d.List, d.Control, d.Others, d.Step = ID{}, i, -1, nil, 0
 	d.Revision++
 }
 
@@ -290,9 +344,10 @@ func (d *Document) SelectStep(i int) {
 	d.Revision++
 }
 
-// placed returns the control that is selected, or nil.
+// placed returns the control that is selected, or nil. With several, there is no
+// single one to edit.
 func (d *Document) placed() *panel.Control {
-	if d.Control < 0 || d.Control >= len(d.Controls) {
+	if len(d.Others) > 0 || d.Control < 0 || d.Control >= len(d.Controls) {
 		return nil
 	}
 	return &d.Controls[d.Control]
@@ -323,8 +378,8 @@ func (d *Document) Button() ID {
 	return d.format.button(control)
 }
 
-// ShownDevice returns the device that the selection shows in place of a panel,
-// or zero.
+// ShownDevice returns the device when the selection is the device or one of its
+// hard keys, or zero.
 func (d *Document) ShownDevice() ID {
 	if !d.Panel.IsZero() {
 		return ID{}
@@ -362,44 +417,8 @@ func (d *Document) Rename(record ID, name string) error {
 	return nil
 }
 
-// MoveTo places a control in its container, as one step of the history.
-func (d *Document) MoveTo(control ID, to image.Point) {
-	d.EndDrag()
-	d.Drag(control, to)
-	d.EndDrag()
-}
-
-// EndDrag makes the next Drag a new step.
-func (d *Document) EndDrag() { d.moving = ID{} }
-
-// Drag places a control in its container. The calls until EndDrag are one step of
-// the history. The position can be too far away to store.
-func (d *Document) Drag(control ID, to image.Point) {
-	limit := func(n int) int { return max(math.MinInt16, min(n, math.MaxInt16)) }
-	to = image.Pt(limit(to.X), limit(to.Y))
-	if at, _ := d.Bounds(control); at == to {
-		return
-	}
-	undo := d.format.move(control, to)
-	if d.moving == control { // The last step has the first position.
-		d.last++
-		d.history[d.done-1].number = d.last
-		d.refresh()
-		return
-	}
-	d.edited(d.Selection, d.Selection, undo)
-	d.moving = control
-}
-
 // SizeFixed reports whether the image of a control sets its stored size.
 func (d *Document) SizeFixed(control ID) bool { return d.format.sizeFixed(control) }
-
-// Resize changes the stored size of a control. The form limits it to MaxSize.
-func (d *Document) Resize(control ID, size image.Point) {
-	if _, old := d.Bounds(control); old != size && !d.SizeFixed(control) {
-		d.edited(d.Selection, d.Selection, d.format.resize(control, size))
-	}
-}
 
 // HasImage reports whether a button shows an image now.
 func (d *Document) HasImage(button ID, pressed bool) bool {
@@ -571,7 +590,41 @@ func (d *Document) PanelOf(button, device ID) ID {
 
 // Keys returns the numbers that an action uses for the keys of a device, and
 // their names.
-func (d *Document) Keys(device ID) (ids []int, names []string) { return d.format.keys(device) }
+func (d *Document) Keys(device ID) (ids []int, names []string) {
+	for _, k := range d.format.hardKeys(device) {
+		ids, names = append(ids, k.ID), append(names, k.Text())
+	}
+	return ids, names
+}
+
+// HardKeys returns the keys of the device of the selection. The macro editor has
+// none.
+func (d *Document) HardKeys() []HardKey {
+	if d.format == nil {
+		return nil
+	}
+	return d.format.hardKeys(d.Device)
+}
+
+// Key returns the selected hard key.
+func (d *Document) Key() (HardKey, bool) {
+	if d.List > 0 {
+		for _, k := range d.HardKeys() {
+			if k.List == d.List {
+				return k, true
+			}
+		}
+	}
+	return HardKey{}, false
+}
+
+// Outline returns the drawing of the remote, or nil when no file is open.
+func (d *Document) Outline() *panel.Outline {
+	if d.format == nil {
+		return nil
+	}
+	return d.format.outline()
+}
 
 // Lists returns the names of the action lists of a device, in the order of
 // Document.List.
@@ -603,7 +656,12 @@ func (d *Document) Route(device ID) string { return d.format.route(device) }
 // Describe returns the properties of the selected control, or of the selected
 // device in a Pronto NG file. The form shows the name, the position, the stored
 // size and the actions of a control that can change.
-func (d *Document) Describe() string { return d.format.describe(d.placed(), d.Device) }
+func (d *Document) Describe() string {
+	if n := len(d.SelectedControls()); n > 1 {
+		return count(n, "control") + " are selected."
+	}
+	return d.format.describe(d.placed(), d.Device)
+}
 
 // HasProblems reports whether Validate found something.
 func (d *Document) HasProblems() bool { return len(d.diagnostics) > 0 }

@@ -43,18 +43,31 @@ type Slot struct {
 }
 
 // Rights tells what a person can do with a part. Place means that its position
-// can change, and its size too unless Document.SizeFixed.
-type Rights struct{ Rename, Place, Copy, Move, Hide, Delete bool }
+// can change, and its size too unless Document.SizeFixed. Order means that it can
+// go in front of the controls beside it, or behind them.
+type Rights struct{ Rename, Place, Copy, Move, Hide, Delete, Order bool }
 
-// Part returns what is selected.
+// Part returns what is selected. For a hard key, it is the device. For several
+// controls, it is their panel, so DeleteControls deletes them and not DeletePart.
 func (d *Document) Part() Part { return Part{d.Device, d.Panel, d.Selected()} }
 
-// Rights returns what a person can do with the selection.
+// Rights returns what a person can do with the selection. A hard key has none,
+// because Part names its device. For several controls, it is what all of them
+// allow, without what works on one only.
 func (d *Document) Rights() Rights {
-	if d.format == nil || d.ReadOnly() != "" {
+	if d.format == nil || d.ReadOnly() != "" || d.List > 0 {
 		return Rights{}
 	}
-	return d.format.rights(d.Part())
+	if len(d.Others) == 0 {
+		return d.format.rights(d.Part())
+	}
+	all := Rights{Place: true, Copy: true, Delete: true, Order: true}
+	for _, control := range d.records(d.SelectedControls()) {
+		one := d.format.rights(Part{d.Device, d.Panel, control})
+		all.Place, all.Copy = all.Place && one.Place, all.Copy && one.Copy
+		all.Delete, all.Order = all.Delete && one.Delete, all.Order && one.Order
+	}
+	return all
 }
 
 // Hidden reports whether the remote does not list the selected panel or device.
@@ -134,8 +147,12 @@ func (d *Document) siblings(part Part) []Part {
 	return list
 }
 
-// Editable reports whether the selection has something that can change.
+// Editable reports whether the selection has something that can change in the
+// form, which shows one part.
 func (d *Document) Editable() bool {
+	if len(d.Others) > 0 {
+		return false
+	}
 	kinds, _ := d.Adds()
 	return d.Rights() != Rights{} || !d.Actions().IsZero() || len(kinds) > 0
 }
@@ -188,9 +205,18 @@ func (d *Document) SetHidden(p Part, hidden bool) {
 // alter runs an edit of the structure, and selects the part that it returns. It
 // takes back an edit that adds a fault, because the person could then not save.
 func (d *Document) alter(change func() (Part, changes, error)) error {
+	return d.alterControls(func() (Part, []ID, changes, error) {
+		to, undo, err := change()
+		return to, nil, undo, err
+	})
+}
+
+// alterControls does the same, and selects controls of the part that change
+// returns.
+func (d *Document) alterControls(change func() (Part, []ID, changes, error)) error {
 	d.EndDrag()
 	from, before := d.Selection, faultsIn(d.diagnostics)
-	to, undo, err := change()
+	to, controls, undo, err := change()
 	if err != nil {
 		undo.back()
 		return err
@@ -206,6 +232,7 @@ func (d *Document) alter(change func() (Part, changes, error)) error {
 		return errors.New(after[max(added, 0)].String())
 	}
 	d.Selection = d.find(to)
+	d.choose(d.format.place(to.Panel), controls)
 	d.edited(from, d.Selection, undo)
 	return nil
 }
@@ -222,7 +249,7 @@ func faultsIn(diagnostics []ccf.Diagnostic) []ccf.Diagnostic {
 
 // find returns the selection of a part. Its Control can also be a button.
 func (d *Document) find(p Part) Selection {
-	s := Selection{Device: p.Device, Panel: p.Panel, Control: -1}
+	s := Selection{Device: p.Device, Panel: p.Panel, Shown: p.Panel, Control: -1}
 	if !p.Control.IsZero() {
 		s.Control = slices.IndexFunc(d.format.place(p.Panel), func(c panel.Control) bool {
 			control := recordOf(c)

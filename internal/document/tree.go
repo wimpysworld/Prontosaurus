@@ -102,7 +102,11 @@ func (d *Document) SelectNode(n Node) bool {
 	if n.Part.Device != d.Device || n.Part.Panel != d.Panel {
 		d.Show(n.Part.Device, n.Part.Panel)
 	}
-	d.selectControl(n.Index)
+	if n.Part.Panel.IsZero() {
+		d.selectList(0)
+	} else {
+		d.selectControl(n.Index)
+	}
 	return true
 }
 

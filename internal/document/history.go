@@ -33,7 +33,7 @@ func (d *Document) edited(from, to Selection, undo changes) {
 	d.last++
 	d.history = append(d.history[:d.done:d.done], edit{undo, from, to, d.last})
 	d.done++
-	d.moving = ID{}
+	d.moving = drag{}
 	d.refresh()
 }
 
@@ -46,7 +46,7 @@ func (d *Document) refresh() {
 	d.Changed = d.Edits != d.saved
 	d.diagnostics = d.format.validate()
 	d.Rows = d.format.rows()
-	d.Controls = d.format.place(d.Panel)
+	d.placeShown()
 	d.draw()
 }
 
@@ -64,7 +64,7 @@ func (d *Document) Undo() {
 	d.done--
 	e := d.history[d.done]
 	e.undo.back()
-	d.Selection, d.moving = e.from, ID{}
+	d.Selection, d.moving = e.from, drag{}
 	d.refresh()
 }
 
@@ -78,6 +78,6 @@ func (d *Document) Redo() {
 	for _, change := range e.undo {
 		change()
 	}
-	d.Selection, d.moving = e.to, ID{}
+	d.Selection, d.moving = e.to, drag{}
 	d.refresh()
 }

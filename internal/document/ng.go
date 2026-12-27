@@ -58,6 +58,13 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 	return panel.DrawPage(controls, pressed, f.images)
 }
 
+func (f *ng) outline() *panel.Outline {
+	if f.file.Variant.Type == "003" {
+		return panel.NG003Remote
+	}
+	return panel.NGRemote
+}
+
 func (f *ng) name(record ID) string {
 	if r := nameRef(record); r != nil {
 		return labelOf(*r)
@@ -79,17 +86,10 @@ func (f *ng) bounds(control ID) (at, size image.Point) {
 	return at, size
 }
 
-func (f *ng) move(control ID, to image.Point) changes {
+func (f *ng) put(control ID, at, size image.Point) changes {
 	i := control.record.(*pcf.Item)
-	undo := changes{keep(&i.Position)}
-	i.Position.Value = pcf.Point(to)
-	return undo
-}
-
-func (f *ng) resize(control ID, size image.Point) changes {
-	i := control.record.(*pcf.Item)
-	undo := changes{keep(&i.Size)}
-	i.Size.Value = pcf.Size{Width: size.X, Height: size.Y}
+	undo := changes{keep(&i.Position), keep(&i.Size)}
+	i.Position.Value, i.Size.Value = pcf.Point(at), pcf.Size{Width: size.X, Height: size.Y}
 	return undo
 }
 
@@ -100,6 +100,8 @@ func (f *ng) sizeFixed(control ID) bool {
 	i, ok := control.record.(*pcf.Item)
 	return ok && (i.BitmapNormal.Target != nil || len(i.Bitmaps) > 0 && i.Bitmaps[0].Target != nil)
 }
+
+func (f *ng) imageSized(control ID) bool { return f.sizeFixed(control) }
 
 // The form offers no images, extender or Pronto Hex for a Pronto NG file.
 
@@ -144,15 +146,18 @@ func (f *ng) hasSystemFunction(owner ID, index int) bool {
 	return false
 }
 
-func (f *ng) keys(device ID) (ids []int, names []string) {
+func (f *ng) hardKeys(device ID) []HardKey {
 	d, ok := device.record.(*pcf.Device)
 	if !ok {
-		return nil, nil
+		return nil
 	}
-	for _, k := range keysIn(d) {
-		ids, names = append(ids, k.KeyID.Value), append(names, keyName(k))
+	var keys []HardKey
+	for i, k := range keysIn(d) {
+		key := hardKey(k)
+		key.List, key.Actions = i+1, len(pageSteps(idOf(&k.ActionList)))
+		keys = append(keys, key)
 	}
-	return ids, names
+	return keys
 }
 
 func (f *ng) keyList(device ID, object any) int {
@@ -275,17 +280,18 @@ func keysIn(d *pcf.Device) []*pcf.Key {
 	return keys
 }
 
-// keyName uses the number, because no source says which key it is.
-func keyName(k *pcf.Key) string {
-	kind := "Hard key"
-	if k.Kind == pcf.KeyFirm {
-		kind = "Firm key"
-	}
-	name := fmt.Sprintf("%s %d", kind, k.KeyID.Value)
-	if text := labelOf(k.Label); text != "" {
-		name += fmt.Sprintf(" %q", text)
-	}
-	return name
+// keyNames holds the names of the hard keys by their KeyID.
+var keyNames = map[int]string{
+	4: "Firm key 1", 5: "Firm key 2", 6: "Firm key 3", 7: "Firm key 4",
+	8: "Volume up", 9: "Volume down", 10: "Channel up", 11: "Channel down",
+	12: "Cursor up", 13: "Cursor down", 14: "Cursor left", 15: "Cursor right",
+	17: "Mute", 22: "Toggle", 23: "Free key", 24: "OK", 25: "Home",
+}
+
+// hardKey returns what the record of a key gives, without its List and Actions.
+func hardKey(k *pcf.Key) HardKey {
+	id := k.KeyID.Value
+	return HardKey{ID: id, Name: cmp.Or(keyNames[id], fmt.Sprintf("Hard key %d", id)), Label: labelOf(k.Label)}
 }
 
 func (f *ng) placeOf(button, device ID) (place, bool) {
@@ -392,8 +398,11 @@ func (f *ng) pageActionText(a *pcf.Action) string {
 		if a.Key() == nil {
 			return "Press a missing key of " + device
 		}
-		name := keyName(a.Key())
-		return fmt.Sprintf("Press the %s of %s", strings.ToLower(name[:1])+name[1:], device)
+		name := hardKey(a.Key()).Text()
+		if !strings.HasPrefix(name, "OK") {
+			name = strings.ToLower(name[:1]) + name[1:]
+		}
+		return fmt.Sprintf("Press the %s of %s", name, device)
 	case pcf.ActionDelay:
 		return fmt.Sprintf("Wait %d ms", a.Delay.Value)
 	case pcf.ActionBeep:
@@ -456,7 +465,7 @@ func (f *ng) describe(c *panel.Control, shown ID) string {
 		line("\nActions of the device itself: %d", len(pageSteps(idOf(&device.ActionList))))
 		actions(idOf(&device.ActionList))
 		for _, k := range keysIn(device) {
-			line("\n%s, %s", keyName(k), count(len(pageSteps(idOf(&k.ActionList))), "action"))
+			line("\n%s, %s", hardKey(k).Text(), count(len(pageSteps(idOf(&k.ActionList))), "action"))
 			actions(idOf(&k.ActionList))
 		}
 		return b.String()

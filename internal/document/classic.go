@@ -193,6 +193,13 @@ func (f *classic) draw(_ ID, controls []panel.Control, pressed bool) *image.RGBA
 	return out
 }
 
+func (f *classic) outline() *panel.Outline {
+	if f.file.HasColor() {
+		return panel.ColorRemote
+	}
+	return panel.GreyRemote
+}
+
 // nameOf returns the field with the name of a record, or nil.
 func nameOf(record ID) **ccf.String {
 	switch r := record.record.(type) {
@@ -257,33 +264,35 @@ func (f *classic) rename(record ID, name string) (changes, error) {
 	return undo, nil
 }
 
-func (f *classic) move(control ID, to image.Point) changes {
+func (f *classic) put(control ID, at, size image.Point) changes {
 	c := control.record.(*ccf.Child)
-	undo := changes{keep(c)}
-	c.X, c.Y = int16(to.X), int16(to.Y) //nolint:gosec // Drag limits it.
-	return undo
-}
-
-func (f *classic) resize(control ID, size image.Point) changes {
-	width, height := sizeOf(control.record.(*ccf.Child))
-	undo := changes{keep(width), keep(height)}
-	*width, *height = uint16(size.X), uint16(size.Y) //nolint:gosec // The form limits it.
+	width, height := sizeOf(c)
+	undo := changes{keep(c), keep(width), keep(height)}
+	c.X, c.Y = int16(at.X), int16(at.Y)              //nolint:gosec // placeAll limits it.
+	*width, *height = uint16(size.X), uint16(size.Y) //nolint:gosec // placeAll limits it.
 	return undo
 }
 
 func (f *classic) sizeFixed(ID) bool { return false }
 
+func (f *classic) imageSized(control ID) bool { return sizingIcon(control.record.(*ccf.Child)) != nil }
+
+// sizingIcon returns the image that sets the size on the screen, or nil.
+func sizingIcon(c *ccf.Child) *ccf.Icon {
+	if c.Frame != nil {
+		return c.Frame.Icon
+	}
+	return shownState(idOf(c.Button), false).Icon
+}
+
 func (f *classic) sizeNote(control ID) string {
 	c := control.record.(*ccf.Child)
-	if c.Frame != nil {
-		if c.Frame.Icon == nil {
-			return ""
-		}
-		return fmt.Sprintf("The image sets the size on the screen, %d x %d. The width and height above have no visible effect.", c.Frame.Icon.Width, c.Frame.Icon.Height)
-	}
-	icon := shownState(idOf(c.Button), false).Icon
+	icon := sizingIcon(c)
 	if icon == nil {
 		return ""
+	}
+	if c.Frame != nil {
+		return fmt.Sprintf("The image sets the size on the screen, %d x %d. The width and height above have no visible effect.", icon.Width, icon.Height)
 	}
 	return fmt.Sprintf("The normal image sets the size on the screen, %d x %d. The width and height above have no visible effect until you remove it.", icon.Width, icon.Height)
 }
@@ -352,23 +361,23 @@ func (f *classic) list(owner ID, index int) ID {
 
 func (f *classic) hasSystemFunction(ID, int) bool { return false }
 
-func (f *classic) keys(device ID) (ids []int, names []string) {
+func (f *classic) hardKeys(device ID) []HardKey {
 	d, ok := device.record.(*ccf.Device)
 	if !ok {
-		return nil, nil
+		return nil
 	}
+	var keys []HardKey
 	for i, name := range f.file.KeyNames() {
-		name = Capital(name) + " key"
 		own := map[int]*ccf.String{
 			ccf.KeyLeft: d.LeftKeyName, ccf.KeyRight: d.RightKeyName,
 			ccf.KeyFarLeft: d.FarLeftKeyName, ccf.KeyFarRight: d.FarRightKeyName,
 		}[i]
-		if textOf(own) != "" {
-			name += " " + quoted(own)
-		}
-		ids, names = append(ids, i), append(names, name)
+		keys = append(keys, HardKey{
+			ID: i, List: i + 1, Name: Capital(name), Label: textOf(own),
+			Actions: len(actionsIn(f.list(device, i+1))),
+		})
 	}
-	return ids, names
+	return keys
 }
 
 // keyList returns 0, because a key of a CCF file is not a record.

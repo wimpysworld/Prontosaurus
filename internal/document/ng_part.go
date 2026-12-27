@@ -73,7 +73,8 @@ func (f *ng) rights(p Part) Rights {
 		}
 		// An item that is only in a frame has no place of its own on the page.
 		all := itemsOn(p.Panel.record.(*pcf.Page))
-		may.Place, may.Move = true, len(all) > 1 && slices.Contains(all, r)
+		may.Place, may.Order = true, slices.Contains(all, r)
+		may.Move = may.Order && len(all) > 1
 	case *pcf.Page:
 		may.Hide, may.Move = true, len(p.Device.record.(*pcf.Device).PageChain()) > 1
 	case *pcf.Device:
@@ -165,12 +166,9 @@ func (f *ng) copyPart(p Part, to Slot) (Part, changes, error) {
 	var undo changes
 	switch r := p.Record().record.(type) {
 	case *pcf.Item:
-		var i *pcf.Item
-		i, undo = f.file.CopyItem(p.Panel.record.(*pcf.Page), r)
-		const beside = 10 // The person can then see that there are two.
-		at := image.Point(r.Position.Value).Add(image.Pt(beside, beside))
-		i.Position.Value = pcf.Point(fit(at, image.Pt(r.Size.Value.Width, r.Size.Value.Height), panel.PageBounds.Size()))
-		p.Control = idOf(i)
+		copied, undo, err := f.copyControls(p, []ID{p.Control}, beside(f, f.place(p.Panel), []ID{p.Control}, panel.PageBounds))
+		p.Control = copied[0]
+		return p, undo, err
 	case *pcf.Page:
 		var x *pcf.Page
 		x, undo = f.file.CopyPage(p.Device.record.(*pcf.Device), r)
@@ -219,17 +217,86 @@ func (f *ng) setHidden(p Part, hidden bool) changes {
 
 func (f *ng) deletePart(p Part) (undo changes, uses []string) {
 	record := p.Record().record
-	for _, u := range f.file.Uses(record) {
-		// The path has each name in Go quotes, so a line end is an escape there.
-		uses = append(uses, Capital(strings.ReplaceAll(u.String(), `\r\n`, " ")))
+	if _, ok := record.(*pcf.Item); ok {
+		return f.remove(p, []ID{p.Control})
 	}
+	uses = f.usesOutside([]ID{p.Record()})
 	switch r := record.(type) {
-	case *pcf.Item:
-		undo = f.file.DeleteItem(p.Panel.record.(*pcf.Page), r)
 	case *pcf.Page:
 		undo = f.file.DeletePage(p.Device.record.(*pcf.Device), r)
 	case *pcf.Device:
 		undo = f.file.DeleteDevice(r)
 	}
 	return undo, uses
+}
+
+// usesOutside names each action that needs one of the parts, without the actions
+// of the parts themselves.
+func (f *ng) usesOutside(parts []ID) (uses []string) {
+	for _, part := range parts {
+		for _, u := range f.file.Uses(part.record) {
+			if !slices.Contains(parts, ID{u.Object}) {
+				// The path has each name in Go quotes, so a line end is an escape there.
+				uses = append(uses, Capital(strings.ReplaceAll(u.String(), `\r\n`, " ")))
+			}
+		}
+	}
+	return uses
+}
+
+func itemsOf(controls []ID) []*pcf.Item {
+	items := make([]*pcf.Item, len(controls))
+	for n, c := range controls {
+		items[n] = c.record.(*pcf.Item)
+	}
+	return items
+}
+
+func idsOf(items []*pcf.Item) []ID {
+	ids := make([]ID, len(items))
+	for n, i := range items {
+		ids[n] = idOf(i)
+	}
+	return ids
+}
+
+func (f *ng) remove(p Part, controls []ID) (undo changes, uses []string) {
+	uses = f.usesOutside(controls)
+	for _, i := range itemsOf(controls) {
+		undo = append(undo, f.file.DeleteItem(p.Panel.record.(*pcf.Page), i)...)
+	}
+	return undo, uses
+}
+
+func (f *ng) copyControls(p Part, controls []ID, by image.Point) ([]ID, changes, error) {
+	copies, undo := f.file.CopyItem(p.Panel.record.(*pcf.Page), itemsOf(controls)...)
+	for _, i := range copies {
+		i.Position.Value = pcf.Point(image.Point(i.Position.Value).Add(by))
+	}
+	return idsOf(copies), undo, f.file.Full()
+}
+
+func (f *ng) order(p Part, controls []ID, o Order) ([]ID, changes, error) {
+	page := p.Panel.record.(*pcf.Page)
+	items := slices.DeleteFunc(itemsOn(page), func(i *pcf.Item) bool { return i == nil || i.Kind == pcf.ItemFrame || i.Kind == "" })
+	at := o.apply(len(items), func(n int) bool { return slices.Contains(controls, idOf(items[n])) })
+	if slices.IsSorted(at) {
+		return controls, nil, nil
+	}
+	ordered := make([]*pcf.Item, len(items))
+	for n, from := range at {
+		ordered[n] = items[from]
+	}
+	undo, err := f.file.OrderItems(page, ordered)
+	return controls, undo, err
+}
+
+func (f *ng) clip(controls []ID) any { return pcf.CloneItems(itemsOf(controls)) }
+
+func (f *ng) paste(content any, to Part, at []image.Point) ([]ID, int, changes, error) {
+	items, left, undo := f.file.PasteItems(to.Device.record.(*pcf.Device), to.Panel.record.(*pcf.Page), content.([]*pcf.Item))
+	for n, i := range items {
+		i.Position.Value = pcf.Point(at[n])
+	}
+	return idsOf(items), left, undo, f.file.Full()
 }
