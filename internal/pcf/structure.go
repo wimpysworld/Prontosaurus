@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
@@ -109,23 +110,23 @@ func (f *File) addParts() error {
 		source = strings.NewReplacer(wrap...).Replace(source)
 	}
 	parts := []byte(strings.ReplaceAll(source, "\n", f.eol()))
-	root, err := parseXML(parts)
+	root, err := archive.ParseXML(parts)
 	if err != nil {
-		return err
+		return prefixed(err)
 	}
 	at := len(f.XML)
-	root.shift(at)
+	shift(root, at)
 	f.parts = root
 	f.source = slices.Concat(f.XML, parts)
 	f.XML = f.source[:at:at]
 	return nil
 }
 
-func (e *Element) shift(by int) {
+func shift(e *Element, by int) {
 	e.Offset += by
 	e.Content.Offset += by
 	for _, c := range e.Children {
-		c.shift(by)
+		shift(c, by)
 	}
 }
 
@@ -144,7 +145,7 @@ func fresh[T any, P recorder[T]](e *Element, read func(*T)) *T {
 func newText(raw []byte) *String { return &String{Raw: Value[[]byte]{Value: raw}} }
 
 func (f *File) newPage(name []byte) *Page {
-	p := fresh[Page](f.parts.child("PAGE"), nil)
+	p := fresh[Page](f.parts.Child("PAGE"), nil)
 	p.Name.Target = newText(name)
 	return p
 }
@@ -153,9 +154,9 @@ func (f *File) newPage(name []byte) *Page {
 // end of the main chain.
 func (f *File) AddDevice(name []byte) (*Device, []func()) {
 	read := &decoder{}
-	s := fresh(f.parts.child("MODULEEXTDATA"), read.setting)
+	s := fresh(f.parts.Child("MODULEEXTDATA"), read.setting)
 	p := f.newPage([]byte("New page"))
-	d := fresh[Device](f.parts.child("MODULE"), nil)
+	d := fresh[Device](f.parts.Child("MODULE"), nil)
 	d.Name.Target, d.FirstPage.Target, d.Settings.Target = newText(name), p, s
 	added := &File{Settings: []*Settings{s}, Pages: []*Page{p}, Devices: []*Device{d}}
 	for _, e := range f.parts.Children {
@@ -189,7 +190,7 @@ func (f *File) AddPage(d *Device, name []byte) (*Page, []func()) {
 
 // AddItem adds an ItemButton or an ItemPanel on top of the other items.
 func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
-	at := slices.IndexFunc(f.parts.Children, func(e *Element) bool { return e.child(kind) != nil })
+	at := slices.IndexFunc(f.parts.Children, func(e *Element) bool { return e.Child(kind) != nil })
 	i := fresh(f.parts.Children[at], (&decoder{}).item)
 	i.Label.Target = newText(name)
 	if kind == ItemButton {
@@ -216,7 +217,7 @@ func (f *File) CannotAddTimer() string {
 // AddTimer adds a timer that runs once, with two empty action lists. The date has
 // the form of Timer.StartDate. The caller first checks CannotAddTimer.
 func (f *File) AddTimer(name []byte, date string) (*Timer, []func()) {
-	t := fresh(f.parts.child("USERTIMER"), (&decoder{}).timer)
+	t := fresh(f.parts.Child("USERTIMER"), (&decoder{}).timer)
 	t.StartDate.Value, t.EndDate.Value = date, date
 	t.Label.Target, t.Start.Target, t.Stop.Target = newText(name), &ActionList{}, &ActionList{}
 	var undo []func()

@@ -1,8 +1,10 @@
 package pcf
 
 import (
+	"archive/zip"
 	"bytes"
 	"cmp"
+	"errors"
 	"slices"
 )
 
@@ -10,15 +12,32 @@ import (
 // empty string for a file that can change.
 func (f *File) ReadOnly() string {
 	for _, table := range []string{"ModuleExtDatas", "Actions", "ActionLists", "Strings", "Items", "Keys", "Pages", "Modules"} {
-		if f.Root.child(table) == nil {
+		if f.Root.Child(table) == nil {
 			return "it has no " + table + " table"
 		}
 	}
 	// This also finds data that is outside the members.
-	if same, err := f.archive(nil); err != nil || !bytes.Equal(same, f.Archive) {
+	if !copies(f.Archive) {
 		return "its archive has a form that Prontosaurus cannot write without a loss"
 	}
 	return ""
+}
+
+// copies reports whether a copy of the members and the comment is the same
+// archive. It accepts fewer files than archive.Replace, which can write more forms.
+func copies(data []byte) bool {
+	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
+		return false
+	}
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	for _, m := range r.File {
+		if w.Copy(m) != nil {
+			return false
+		}
+	}
+	return w.SetComment(r.Comment) == nil && w.Close() == nil && bytes.Equal(out.Bytes(), data)
 }
 
 func (f *File) stringRefs() []*Ref[String] {

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
@@ -38,43 +39,54 @@ type decoder struct {
 
 func (d *decoder) fail(e *Element, format string, args ...any) {
 	if d.err == nil {
-		d.err = &FormatError{e.Offset, e.Name, fmt.Sprintf(format, args...)}
+		d.err = &FormatError{Offset: e.Offset, Element: e.Name, Reason: fmt.Sprintf(format, args...)}
 	}
+}
+
+// prefixed names the format in an error of package archive.
+func prefixed(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("pcf: %w", err)
 }
 
 // Decode reads a configuration. It accepts references and images that are
 // missing, and File.Validate reports them.
 func Decode(data []byte) (*File, error) {
 	data = bytes.Clone(data)
-	comment, members, err := readArchive(data)
+	comment, members, err := archive.Read(data)
 	if err != nil {
-		return nil, err
+		return nil, prefixed(err)
 	}
 	variant, err := parseComment(comment)
 	if err != nil {
 		return nil, err
 	}
-	source := members[xmlName]
+	source := members[archive.XMLName]
 	if source == nil {
 		return nil, fmt.Errorf("%w: pcf: the archive has no ConfigEdit.xml", ccf.ErrOtherFile)
 	}
-	if source.err != nil {
-		return nil, fmt.Errorf("pcf: ConfigEdit.xml is damaged: %w", source.err)
+	if source.Err != nil {
+		return nil, fmt.Errorf("pcf: ConfigEdit.xml is damaged: %w", source.Err)
 	}
-	root, err := parseXML(source.Data)
+	root, err := archive.ParseXML(source.Data)
+	if err == nil && bytes.HasPrefix(source.Data, []byte("\ufeff")) { // No real file has a byte order mark.
+		err = &FormatError{Element: "document", Reason: "it must have one root element and no other text"}
+	}
 	if err != nil {
-		return nil, err
+		return nil, prefixed(err)
 	}
 	f := &File{Variant: variant, Comment: comment, Archive: data, XML: source.Data, Root: root, members: members}
 	for _, m := range members {
-		if m.err != nil {
+		if m.Err != nil {
 			f.damaged = append(f.damaged, m)
 		}
 	}
 	d := &decoder{}
 	d.file(f, members)
 	if d.err != nil {
-		return nil, d.err
+		return nil, prefixed(d.err)
 	}
 	f.findForeign(f.Root)
 	f.images = f.Bitmaps
@@ -82,8 +94,8 @@ func Decode(data []byte) (*File, error) {
 }
 
 func (f *File) findForeign(e *Element) {
-	if !e.known {
-		if id, err := strconv.ParseUint(e.id(), 10, 31); err == nil {
+	if !e.Known {
+		if id, err := strconv.ParseUint(e.Attr("id"), 10, 31); err == nil {
 			f.foreign = append(f.foreign, int(id)) // #nosec G115 -- ParseUint limits it to 31 bits.
 		}
 	}
@@ -181,10 +193,10 @@ func readTable[T any, P interface {
 }
 
 func (d *decoder) id(e *Element) int {
-	e.known = true
-	id, err := strconv.ParseUint(e.id(), 10, 31)
+	e.Known = true
+	id, err := strconv.ParseUint(e.Attr("id"), 10, 31)
 	if err != nil {
-		d.fail(e, "the id %q is not a decimal number", e.id())
+		d.fail(e, "the id %q is not a decimal number", e.Attr("id"))
 	}
 	return int(id) // #nosec G115 -- ParseUint limits it to 31 bits.
 }
@@ -201,7 +213,7 @@ func refs[T any](d *decoder, parent *Element, name string, table map[int]*T) []R
 }
 
 func ref[T any](d *decoder, parent *Element, name string, table map[int]*T) Ref[T] {
-	e := parent.child(name)
+	e := parent.Child(name)
 	if e == nil {
 		return Ref[T]{}
 	}
@@ -210,11 +222,11 @@ func ref[T any](d *decoder, parent *Element, name string, table map[int]*T) Ref[
 }
 
 func value[T any](d *decoder, parent *Element, name string, parse func(string) (T, error)) Value[T] {
-	e := parent.child(name)
+	e := parent.Child(name)
 	if e == nil {
 		return Value[T]{}
 	}
-	if inner := e.child(wrappers[name]); inner != nil {
+	if inner := e.Child(wrappers[name]); inner != nil {
 		e = inner
 	}
 	v, err := parse(strings.TrimSpace(e.Text))
@@ -268,7 +280,7 @@ func parseFont(s string) (Font, error) {
 func (d *decoder) bitmap(b *Bitmap, members map[string]*Member) {
 	b.FileName = value(d, b.Element, "FileName", parseText)
 	name := strings.ReplaceAll(strings.TrimPrefix(b.FileName.Value, `.\`), `\`, "/")
-	b.Member = members[memberKey(name)]
+	b.Member = members[archive.Key(name)]
 	for _, e := range b.Element.Children {
 		switch e.Name {
 		case "AlphaTransparency", "NoTransparency", "UpperLeftTransparency", "TransparentColorIndex":
@@ -296,7 +308,7 @@ func (d *decoder) timer(t *Timer) {
 }
 
 func (d *decoder) string(s *String) {
-	if e := s.Element.child("Value"); e != nil {
+	if e := s.Element.Child("Value"); e != nil {
 		s.Raw.Span = e.Content
 	}
 	var err error
@@ -307,7 +319,7 @@ func (d *decoder) string(s *String) {
 
 // unescape returns the value of a STRING.
 func unescape(record *Element) ([]byte, error) {
-	e := record.child("Value")
+	e := record.Child("Value")
 	if e == nil {
 		return nil, nil
 	}
@@ -355,7 +367,7 @@ func (d *decoder) item(i *Item) {
 		i.Label = ref(d, e, "Label", d.strings)
 		i.ActionList = ref(d, e, "ActionList", d.lists)
 		i.Items = refs(d, e, "Item", d.items)
-		i.System = e.child("GID") != nil
+		i.System = e.Child("GID") != nil
 		for _, s := range e.Children {
 			if i.Kind == ItemStatus && strings.HasSuffix(s.Name, "STATUS") {
 				i.Status = s.Name
@@ -372,7 +384,7 @@ func (d *decoder) key(k *Key) {
 			k.Kind = e.Name
 			k.Label = ref(d, e, "Label", d.strings)
 			k.ActionList = ref(d, e, "KeyActionList", d.lists)
-			k.System = e.child("GID") != nil
+			k.System = e.Child("GID") != nil
 			return
 		}
 	}
@@ -380,7 +392,7 @@ func (d *decoder) key(k *Key) {
 
 func (d *decoder) action(a *Action) {
 	parent := a.Element
-	if ir := parent.child("IRCODE"); ir != nil {
+	if ir := parent.Child("IRCODE"); ir != nil {
 		parent = ir
 	}
 	for _, e := range parent.Children {
@@ -401,7 +413,7 @@ func (d *decoder) action(a *Action) {
 			a.KeyID = value(d, e, "KeyId", strconv.Atoi)
 			if a.KeyID.Span == (Span{}) {
 				a.KeyID.Value = -1 // No key has it.
-				if r := e.child("KeyRef"); r != nil {
+				if r := e.Child("KeyRef"); r != nil {
 					a.KeyID.Value = d.id(r) // Version 001.000.
 				}
 			}
@@ -420,7 +432,7 @@ func (d *decoder) action(a *Action) {
 func (d *decoder) roots(f *File) {
 	e := f.Root
 	for _, name := range []string{"Roots", "ROOT", "UserCF"} {
-		next := e.child(name)
+		next := e.Child(name)
 		if next == nil {
 			d.fail(e, "it has no %s element", name)
 			return
@@ -432,7 +444,7 @@ func (d *decoder) roots(f *File) {
 	f.FirstDevice = ref(d, e, "Device", d.devices)
 	f.TemplateDevice = ref(d, e, "TemplateModule", d.devices)
 	f.FirstTimer = ref(d, e, "UserTimer", d.timers)
-	if settings := e.child("SETTINGS"); settings != nil {
+	if settings := e.Child("SETTINGS"); settings != nil {
 		f.CFReadOnly = value(d, settings, "CFReadOnly", strconv.ParseBool)
 	}
 }

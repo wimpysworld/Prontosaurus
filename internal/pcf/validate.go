@@ -168,7 +168,7 @@ func (c *checker) file(f *File) {
 	slices.SortFunc(f.damaged, func(a, b *Member) int { return cmp.Compare(a.Name, b.Name) })
 	for _, m := range f.damaged {
 		if !used[m] {
-			c.report(ccf.Fault, file, "A part of the file is damaged.", goodCopy, "The archive member %q is damaged: %v.", m.Name, m.err)
+			c.report(ccf.Fault, file, "A part of the file is damaged.", goodCopy, "The archive member %q is damaged: %v.", m.Name, m.Err)
 		}
 	}
 }

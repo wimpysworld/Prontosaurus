@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 )
 
 const emptyXML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -60,7 +62,7 @@ func New(typ string) ([]byte, error) {
 		Name: "/ConfigEdit.xml", CreatorVersion: 20, ReaderVersion: 20,
 		ModifiedDate: 21<<9 | 1<<5 | 1, //nolint:staticcheck // 2001-01-01. CreateRaw ignores Modified.
 	}
-	if err := writeMember(w, h, []byte(emptyXML)); err != nil {
+	if err := archive.WriteMember(w, h, []byte(emptyXML)); err != nil {
 		return nil, err
 	}
 	if err := w.SetComment("Type:" + typ + "\nVersion:003.001\n"); err != nil {

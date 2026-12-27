@@ -16,29 +16,16 @@
 // Element or an ID.
 package pcf
 
-import "encoding/xml"
+import "github.com/wimpysworld/Prontosaurus/internal/archive"
 
-// Span is a range of bytes in File.XML. In a new record, it is where the text
+// These types belong to all formats. In a new record, a Span is where the text
 // that the record starts from has the value.
-type Span struct {
-	Offset int
-	Length int
-}
-
-// Element is an XML element. The tree under File.Root holds every element,
-// with those that the model does not know.
-type Element struct {
-	Span            // From the start tag to the end tag.
-	Name     string // With the prefix or namespace of a name that has one.
-	Attrs    []xml.Attr
-	Children []*Element
-	Text     string // Empty when the element has children.
-	// Content is the range between the tags. For an element without an end tag,
-	// such as <Name/>, it is empty and follows the element.
-	Content Span
-
-	known bool // The model has a record or a reference for the id.
-}
+type (
+	Span        = archive.Span
+	Element     = archive.Element
+	Member      = archive.Member
+	FormatError = archive.FormatError
+)
 
 // Value is a value with the range of its text. An absent value has a zero Span.
 type Value[T any] struct {
@@ -110,16 +97,9 @@ type File struct {
 	source  []byte             // XML, and after it the text of parts.
 	parts   *Element           // The records that an added part starts from.
 	images  []*Bitmap          // The original Bitmaps.
-	members map[string]*Member // The original members by memberKey.
+	members map[string]*Member // The original members by archive.Key.
 	damaged []*Member
 	foreign []int // The ids in elements that the model does not know.
-}
-
-// Member is a file in the archive.
-type Member struct {
-	Name string // Without the leading slash that some variants store.
-	Data []byte
-	err  error // The reason that Data is not complete.
 }
 
 // Bitmap is an image record.
