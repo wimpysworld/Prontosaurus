@@ -29,7 +29,6 @@ func (f *ng) traits() Traits {
 	return Traits{
 		PanelWord:  "page",
 		SelectHint: "Select a control on the page to see its properties.",
-		DelayLabel: "Delay, stored value", // No source gives the unit.
 		MaxSize:    math.MaxInt16,
 	}
 }
@@ -92,6 +91,14 @@ func (f *ng) resize(control ID, size image.Point) changes {
 	undo := changes{keep(&i.Size)}
 	i.Size.Value = pcf.Size{Width: size.X, Height: size.Y}
 	return undo
+}
+
+// sizeFixed reports whether the item has an image. ProntoProEdit NG gives such a
+// button the size of its normal image. In the real files of version 3, that is
+// the size of each button and panel with an image.
+func (f *ng) sizeFixed(control ID) bool {
+	i, ok := control.record.(*pcf.Item)
+	return ok && (i.BitmapNormal.Target != nil || len(i.Bitmaps) > 0 && i.Bitmaps[0].Target != nil)
 }
 
 // The form offers no images, extender or Pronto Hex for a Pronto NG file.
@@ -159,9 +166,11 @@ func (f *ng) keyList(device ID, object any) int {
 	return 0
 }
 
-func (f *ng) kinds() (kinds []Kind, names []string) {
+func (f *ng) kinds(ID, int) (kinds []Kind, names []string) {
 	return []Kind{KindWait, KindButton, KindKey, KindPanel}, []string{"Wait", "Press a button", "Press a key", "Go to a page"}
 }
+
+func (f *ng) stepNote(ID) string { return "" }
 
 func (f *ng) steps(list ID) []Step {
 	var all []Step
@@ -191,27 +200,27 @@ func (f *ng) setPageSteps(list ID, steps []pcf.Ref[pcf.Action]) changes {
 	return undo
 }
 
-func (f *ng) insertStep(list ID, i int, s Step) changes {
+func (f *ng) insertStep(list ID, i int, s Step) (int, changes) {
 	a := s.pageAction()
-	return f.setPageSteps(list, slices.Insert(slices.Clone(pageSteps(list)), i, pcf.Ref[pcf.Action]{Target: &a}))
+	return i, f.setPageSteps(list, slices.Insert(slices.Clone(pageSteps(list)), i, pcf.Ref[pcf.Action]{Target: &a}))
 }
 
 func (f *ng) removeStep(list ID, i int) changes {
 	return f.setPageSteps(list, slices.Delete(slices.Clone(pageSteps(list)), i, i+1))
 }
 
-func (f *ng) moveStep(list ID, from, to int) changes {
-	return f.setPageSteps(list, moved(pageSteps(list), from, to))
+func (f *ng) moveStep(list ID, from, to int) (int, changes) {
+	return to, f.setPageSteps(list, moved(pageSteps(list), from, to))
 }
 
-func (f *ng) setStep(list ID, i int, s Step) changes {
+func (f *ng) setStep(list ID, i int, s Step) (int, changes) {
 	all := f.steps(list)
 	if len(all) == 0 || s == all[i] {
-		return nil
+		return i, nil
 	}
 	undo := append(keepList(list), keep(pageSteps(list)[i].Target))
 	f.file.SetAction(list.record.(*pageList), i, s.pageAction())
-	return undo
+	return i, undo
 }
 
 // labelOf returns a stored string with one character for the end of a line.
@@ -386,7 +395,7 @@ func (f *ng) pageActionText(a *pcf.Action) string {
 		name := keyName(a.Key())
 		return fmt.Sprintf("Press the %s of %s", strings.ToLower(name[:1])+name[1:], device)
 	case pcf.ActionDelay:
-		return fmt.Sprintf("Wait, stored value %d", a.Delay.Value)
+		return fmt.Sprintf("Wait %d ms", a.Delay.Value)
 	case pcf.ActionBeep:
 		return "Beep, stored values " + a.Beep.Value
 	}
@@ -410,20 +419,26 @@ func (f *ng) route(device ID) string {
 		cmp.Or(s.DeviceType.Value, "none"), cmp.Or(s.CodeSet.Value, "none"), cmp.Or(s.Brand.Value, "none"))
 }
 
-// sizeNote says that an edit of the button shows on other pages, or returns
-// an empty string.
-func (f *ng) sizeNote(button ID) string {
-	n := 0
+// sizeNote says why the size cannot change, and that an edit shows on other
+// pages. It can be empty.
+func (f *ng) sizeNote(control ID) string {
+	word, n := itemWords[control.record.(*pcf.Item).Kind], 0
 	for _, p := range f.file.Pages {
-		if slices.ContainsFunc(panel.PlacePage(p), func(c panel.Control) bool { return button == idOf(c.Item) }) {
+		if slices.ContainsFunc(panel.PlacePage(p), func(c panel.Control) bool { return control == idOf(c.Item) }) {
 			n++
 		}
 	}
-	if n < 2 {
-		return ""
+	var notes []string
+	if f.sizeFixed(control) {
+		notes = append(notes, "The image sets the size of this "+word+", so you cannot change the width and height.")
 	}
-	return fmt.Sprintf("This button is on %d pages. A change shows on each of them.", n)
+	if n > 1 {
+		notes = append(notes, fmt.Sprintf("This %s is on %d pages. A change shows on each of them.", word, n))
+	}
+	return strings.Join(notes, "\n")
 }
+
+var itemWords = map[string]string{pcf.ItemButton: "button", pcf.ItemPanel: "panel", pcf.ItemStatus: "status field"}
 
 // describe returns the properties of the selected item or device. A file
 // that cannot change has no form, so the text then has everything.
@@ -448,8 +463,7 @@ func (f *ng) describe(c *panel.Control, shown ID) string {
 	}
 
 	i := c.Item
-	kind := map[string]string{pcf.ItemButton: "button", pcf.ItemPanel: "panel", pcf.ItemStatus: "status field"}[i.Kind]
-	line("Kind: %s", kind)
+	line("Kind: %s", itemWords[i.Kind])
 	if f.locked != "" || i.Kind == pcf.ItemStatus {
 		line("Name: %q", labelOf(i.Label))
 		at, size := f.bounds(idOf(i))

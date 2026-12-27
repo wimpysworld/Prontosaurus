@@ -49,7 +49,7 @@ func TestMissingBitmap(t *testing.T) {
 		}
 		got = append(got, fmt.Sprint(item.ID, " ", d.Path))
 	}
-	power := `20 device "TV" > page "Main" > frame 21 > button "Power"`
+	power := `20 device "TV" > page "Main" > button "Power"`
 	watch := `22 device "TV" > page "Main" > button "Watch\r\nDVD"`
 	// Power uses the image for both of its states.
 	if want := []string{power, power, watch}; !slices.Equal(got, want) {

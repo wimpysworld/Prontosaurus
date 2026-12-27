@@ -23,7 +23,6 @@ func (f *classic) traits() Traits {
 	return Traits{
 		PanelWord:   "panel",
 		SelectHint:  "Select a frame or a button on the panel to see its properties.",
-		DelayLabel:  "Milliseconds",
 		MaxSize:     math.MaxUint16,
 		HasImages:   true,
 		HasExtender: f.file.HasColor(),
@@ -272,6 +271,8 @@ func (f *classic) resize(control ID, size image.Point) changes {
 	return undo
 }
 
+func (f *classic) sizeFixed(ID) bool { return false }
+
 func (f *classic) sizeNote(control ID) string {
 	c := control.record.(*ccf.Child)
 	if c.Frame != nil {
@@ -401,8 +402,45 @@ func kindOf(a *ccf.Action) Kind {
 	return -1
 }
 
-func (f *classic) kinds() (kinds []Kind, names []string) {
+// ProntoEdit keeps the jump of a control in a field of its own and saves it as
+// the last action, and real files agree. So no edit puts an action after a jump,
+// and no list gets a second one. A file can break the rule. Then its other
+// actions keep their order.
+
+func isJump(a ccf.Action) bool {
+	return a.Type == ccf.ActionJump || a.Type == ccf.ActionMarantzJump
+}
+
+// stepPlace returns where an action goes among the others when it is wanted at
+// an index, or -1 when it is a second jump.
+func stepPlace(others []ccf.Action, a ccf.Action, i int) int {
+	first := slices.IndexFunc(others, isJump)
+	switch {
+	case first < 0 && isJump(a):
+		return len(others)
+	case first < 0:
+		return i
+	case isJump(a):
+		return -1
+	}
+	return min(i, first)
+}
+
+func (f *classic) stepNote(list ID) string {
+	if !slices.ContainsFunc(actionsIn(list), isJump) {
+		return ""
+	}
+	return "An action that goes to a panel or scrolls must be the last one, and a list can have only one."
+}
+
+// kinds leaves out the jumps when another action is a jump.
+func (f *classic) kinds(list ID, at int) (kinds []Kind, names []string) {
+	actions := actionsIn(list)
+	jumps := at < len(actions) && isJump(actions[at]) || !slices.ContainsFunc(actions, isJump)
 	for i, k := range stepKinds {
+		if isJump(k.action) && !jumps {
+			continue
+		}
 		kinds, names = append(kinds, Kind(i)), append(names, k.name)
 	}
 	return kinds, names
@@ -476,24 +514,49 @@ func setActions(list ID, actions []ccf.Action) changes {
 	return undo
 }
 
-func (f *classic) insertStep(list ID, i int, s Step) changes {
-	return setActions(list, slices.Insert(slices.Clone(actionsIn(list)), i, s.action(ccf.Action{})))
+func (f *classic) insertStep(list ID, i int, s Step) (int, changes) {
+	actions, a := actionsIn(list), s.action(ccf.Action{})
+	at := stepPlace(actions, a, i)
+	if at < 0 {
+		return i, nil
+	}
+	return at, setActions(list, slices.Insert(slices.Clone(actions), at, a))
 }
 
 func (f *classic) removeStep(list ID, i int) changes {
 	return setActions(list, slices.Delete(slices.Clone(actionsIn(list)), i, i+1))
 }
 
-func (f *classic) moveStep(list ID, from, to int) changes {
-	return setActions(list, moved(actionsIn(list), from, to))
+// moveStep lets no action pass a jump on the way down, and no jump go up.
+func (f *classic) moveStep(list ID, from, to int) (int, changes) {
+	actions := actionsIn(list)
+	if isJump(actions[from]) {
+		to = max(from, to)
+	}
+	if n := slices.IndexFunc(actions[from+1:], isJump); n >= 0 {
+		to = min(to, from+n)
+	}
+	if to == from {
+		return from, nil
+	}
+	return to, setActions(list, moved(actions, from, to))
 }
 
-func (f *classic) setStep(list ID, i int, s Step) changes {
+func (f *classic) setStep(list ID, i int, s Step) (int, changes) {
 	actions := actionsIn(list)
 	if len(actions) == 0 {
-		return nil
+		return i, nil
 	}
-	return setAction(list, i, s.action(actions[i]))
+	a := s.action(actions[i])
+	if !isJump(a) || isJump(actions[i]) {
+		return i, setAction(list, i, a)
+	}
+	others := slices.Delete(slices.Clone(actions), i, i+1)
+	at := stepPlace(others, a, i)
+	if at < 0 {
+		return i, nil
+	}
+	return at, setActions(list, slices.Insert(others, at, a))
 }
 
 func setAction(list ID, i int, a ccf.Action) changes {

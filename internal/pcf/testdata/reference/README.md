@@ -25,7 +25,7 @@ No vendor specification of the format is public. Each structure below follows re
 | Gaps in the ids | The files with version `001.000` and `003.000`, and two others |
 | `\xNN` escapes in strings | All six files |
 | Position, size, colour and font as direct text | The five files with versions `003.000` and `003.001` |
-| Frame with item references | The three files that have frames |
+| Frame with item references. The page also lists each of these items, before the frame | The three files that have frames |
 | `ChannelID` and `ExtenderID` | Four files, always with the value 0 |
 | PNG with `AlphaTransparency`, 24-bit BMP with `NoTransparency` | The colour files |
 | IR `Code` form: a decimal count, then that number of hexadecimal bytes | All six files |

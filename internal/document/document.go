@@ -55,7 +55,8 @@ type format interface {
 	placeOf(button, device ID) (place, bool)
 	rename(record ID, name string) (changes, error)
 	move(control ID, to image.Point) changes
-	resize(control ID, size image.Point) changes
+	resize(control ID, size image.Point) changes // Nothing when sizeFixed.
+	sizeFixed(control ID) bool
 
 	// Images. An image is an ID too, and zero means none.
 	image(button ID, pressed bool) ID
@@ -81,13 +82,17 @@ type format interface {
 	hasSystemFunction(owner ID, index int) bool
 	keys(device ID) (ids []int, names []string)
 	keyList(device ID, object any) int // The index of the list of a key, or 0.
-	kinds() (kinds []Kind, names []string)
+	// kinds returns what the action at an index can become.
+	kinds(list ID, i int) (kinds []Kind, names []string)
+	stepNote(list ID) string
 	steps(list ID) []Step
 	stepTexts(list ID) []string
-	insertStep(list ID, i int, s Step) changes
+	// These return the index that the action gets, which can differ from the
+	// wanted one. An edit that the format does not allow changes nothing.
+	insertStep(list ID, i int, s Step) (at int, undo changes)
+	moveStep(list ID, from, to int) (at int, undo changes)
+	setStep(list ID, i int, s Step) (at int, undo changes)
 	removeStep(list ID, i int) changes
-	moveStep(list ID, from, to int) changes
-	setStep(list ID, i int, s Step) changes
 	setCommand(list ID, i int, s Step, hex string) (changes, error)
 
 	// Extender and route.
@@ -110,10 +115,9 @@ type format interface {
 type Traits struct {
 	PanelWord   string // The name of a screen: "panel" or "page".
 	SelectHint  string // The note when nothing is selected.
-	DelayLabel  string
-	MaxSize     int  // The largest width or height of a button.
-	HasImages   bool // The images of a button can change.
-	HasExtender bool // Each device has a radio setting.
+	MaxSize     int    // The largest width or height of a button.
+	HasImages   bool   // The images of a button can change.
+	HasExtender bool   // Each device has a radio setting.
 }
 
 // Row is a line of the navigation. A row without a panel and a device is a
@@ -350,9 +354,12 @@ func (d *Document) Drag(control ID, to image.Point) {
 	d.moving = control
 }
 
+// SizeFixed reports whether the image of a control sets its stored size.
+func (d *Document) SizeFixed(control ID) bool { return d.format.sizeFixed(control) }
+
 // Resize changes the stored size of a control. The form limits it to MaxSize.
 func (d *Document) Resize(control ID, size image.Point) {
-	if _, old := d.Bounds(control); old != size {
+	if _, old := d.Bounds(control); old != size && !d.SizeFixed(control) {
 		d.edited(d.Selection, d.Selection, d.format.resize(control, size))
 	}
 }
@@ -425,11 +432,23 @@ func (d *Document) Steps(list ID) []Step { return d.format.steps(list) }
 // StepTexts returns the actions of a list in words.
 func (d *Document) StepTexts(list ID) []string { return d.format.stepTexts(list) }
 
-// InsertStep puts an action before the one at an index, and selects it.
+// StepNote returns a limit that the format sets on the present actions of a
+// list, or an empty string.
+func (d *Document) StepNote(list ID) string { return d.format.stepNote(list) }
+
+// InsertStep puts an action before the one at an index, and selects it. In a
+// Classic file, the action goes before a jump.
 func (d *Document) InsertStep(list ID, i int, s Step) {
-	from, undo := d.Selection, d.format.insertStep(list, i, s)
-	d.Step = i
-	d.edited(from, d.Selection, undo)
+	d.stepped(d.format.insertStep(list, i, s))
+}
+
+// stepped selects the action that an edit changed.
+func (d *Document) stepped(at int, undo changes) {
+	if len(undo) > 0 {
+		from := d.Selection
+		d.Step = at
+		d.edited(from, d.Selection, undo)
+	}
 }
 
 // RemoveStep removes an action, and selects the one that takes its place.
@@ -439,19 +458,13 @@ func (d *Document) RemoveStep(list ID, i int) {
 	d.edited(from, d.Selection, undo)
 }
 
-// MoveStep gives an action another index, and selects it.
-func (d *Document) MoveStep(list ID, from, to int) {
-	old, undo := d.Selection, d.format.moveStep(list, from, to)
-	d.Step = to
-	d.edited(old, d.Selection, undo)
-}
+// MoveStep gives an action another index, and selects it. In a Classic file, it
+// stops at a jump.
+func (d *Document) MoveStep(list ID, from, to int) { d.stepped(d.format.moveStep(list, from, to)) }
 
-// SetStep replaces an action.
-func (d *Document) SetStep(list ID, i int, s Step) {
-	if undo := d.format.setStep(list, i, s); len(undo) > 0 {
-		d.edited(d.Selection, d.Selection, undo)
-	}
-}
+// SetStep replaces an action, and selects it. In a Classic file, an action that
+// becomes a jump goes to the end.
+func (d *Document) SetStep(list ID, i int, s Step) { d.stepped(d.format.setStep(list, i, s)) }
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
 // IR code in s.
@@ -463,8 +476,10 @@ func (d *Document) SetCommand(list ID, i int, s Step, hex string) error {
 	return err
 }
 
-// Kinds returns the actions that the editor can make in the open file.
-func (d *Document) Kinds() (kinds []Kind, names []string) { return d.format.kinds() }
+// Kinds returns what the action at an index can become.
+func (d *Document) Kinds(list ID, i int) (kinds []Kind, names []string) {
+	return d.format.kinds(list, i)
+}
 
 // Devices returns every device that an action can name, with a label for each.
 func (d *Document) Devices() (devices []ID, names []string) {

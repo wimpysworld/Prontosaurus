@@ -43,7 +43,7 @@ type Slot struct {
 }
 
 // Rights tells what a person can do with a part. Place means that its position
-// and its size can change.
+// can change, and its size too unless Document.SizeFixed.
 type Rights struct{ Rename, Place, Copy, Move, Hide, Delete bool }
 
 // Part returns what is selected.

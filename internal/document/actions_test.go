@@ -2,6 +2,7 @@ package document
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -52,6 +53,43 @@ func TestReorderActionsWithSharedTarget(t *testing.T) {
 	}
 	if a := power.Actions.Actions[2]; a.Button != play {
 		t.Errorf("Power does not press the same Play: %+v", a)
+	}
+}
+
+// Edit lists with a jump to catch an action after the jump, which ProntoEdit
+// saves before it. A file that breaks the rule keeps its order.
+func TestKeepJumpLast(t *testing.T) {
+	d := openExample(t)
+	tv := d.format.(*classic).file.Header.FirstDevice
+	wait := func(ms int) Step {
+		s := NewStep(KindWait)
+		s.Delay = ms
+		return s
+	}
+	jump := NewStep(KindPanel)
+	jump.Device, jump.Panel = idOf(tv), idOf(tv.FirstPanel)
+
+	for _, c := range []struct {
+		name string
+		from []Step
+		edit func(list ID)
+		want []Step
+	}{
+		{"add after the jump", []Step{wait(1), jump}, func(l ID) { d.InsertStep(l, 2, wait(2)) }, []Step{wait(1), wait(2), jump}},
+		{"move down past the jump", []Step{wait(1), wait(2), jump}, func(l ID) { d.MoveStep(l, 0, 2) }, []Step{wait(2), wait(1), jump}},
+		{"move the jump up", []Step{wait(1), jump}, func(l ID) { d.MoveStep(l, 1, 0) }, []Step{wait(1), jump}},
+		{"change into a jump", []Step{wait(1), wait(2)}, func(l ID) { d.SetStep(l, 0, jump) }, []Step{wait(2), jump}},
+		{"change into a second jump", []Step{wait(1), jump}, func(l ID) { d.SetStep(l, 0, NewStep(KindBack)) }, []Step{wait(1), jump}},
+		{"change in a file with another order", []Step{jump, wait(1), wait(2)}, func(l ID) { d.SetStep(l, 1, wait(3)) }, []Step{jump, wait(3), wait(2)}},
+	} {
+		list := &ccf.ActionList{}
+		for _, s := range c.from {
+			list.Actions = append(list.Actions, s.action(ccf.Action{}))
+		}
+		c.edit(idOf(&list))
+		if got := d.Steps(idOf(&list)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }
 

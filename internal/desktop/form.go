@@ -374,6 +374,9 @@ func (v *form) buildPlace(a *guigui.ChildAdder, control document.ID) {
 	resize(&v.width, "Width", size.X, func(n int) { _, size := now(); v.doc.Resize(control, image.Pt(n, size.Y)) })
 	resize(&v.height, "Height", size.Y, func(n int) { _, size := now(); v.doc.Resize(control, image.Pt(size.X, n)) })
 
+	for _, f := range []*field{&v.width, &v.height} {
+		f.input.SetEditable(!v.doc.SizeFixed(control))
+	}
 	note := v.doc.SizeNote(control)
 	setNote(&v.size, note)
 	if note != "" {

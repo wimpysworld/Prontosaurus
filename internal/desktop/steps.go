@@ -185,13 +185,13 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 		return func() {
 			if to := d.Step + by; to >= 0 && to < len(all) {
 				d.MoveStep(list, d.Step, to)
-				s.at.index = to // Keep a draft and a wrong entry.
+				s.at.index = d.Step // Keep a draft and a wrong entry.
 			}
 		}
 	}
 	s.up.act, s.down.act = move(-1), move(1)
 	a.AddWidget(&s.note)
-	setNote(&s.note, "")
+	setNote(&s.note, d.StepNote(list))
 	s.fixed = d.HasSystemFunction()
 	if len(all) == 0 && s.fixed {
 		setNote(&s.note, "The file gives this control a system function (GID), so it cannot have actions.")
@@ -225,7 +225,7 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	}
 	switch s.draft.Kind {
 	case document.KindWait:
-		s.time.build(a, d.Traits().DelayLabel, s.entry, strconv.Itoa(s.draft.Delay), func(text string) error {
+		s.time.build(a, "Milliseconds", s.entry, strconv.Itoa(s.draft.Delay), func(text string) error {
 			// The file has 32 bits, but Tonto reads them as a signed number.
 			n, err := wholeNumber(text, 0, math.MaxInt32)
 			if err == nil {
@@ -261,7 +261,7 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 
 func (s *steps) buildPickers() {
 	d, draft := s.doc, s.draft
-	kinds, names := d.Kinds()
+	kinds, names := d.Kinds(s.at.list, s.at.index)
 	s.kind.set("What the action does", names, slices.Index(kinds, draft.Kind), func(i int) {
 		s.entry++
 		s.within = document.ID{}

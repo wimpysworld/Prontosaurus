@@ -278,7 +278,7 @@ type Action struct {
 	// KeyRef is the key alias of version 001.000. It is not known whether its ID
 	// is a KeyID or the id of a KEY record, so Target is always nil.
 	KeyRef Ref[Key]
-	Delay  Value[int] // The unit is not documented.
+	Delay  Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
 	Beep   Value[string]
 
 	edited bool // SetAction changed the record in its place.
