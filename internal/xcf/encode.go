@@ -2,7 +2,9 @@ package xcf
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -30,16 +32,12 @@ func (f *File) Save(path string, known []byte) error {
 // original archive.
 //
 // It patches the stored XML and refuses an edit that would lose a part that the
-// model does not know. It writes nothing in ControlPanelSettings.
+// model does not know, or that it cannot write. It writes nothing in
+// ControlPanelSettings.
 func (f *File) Encode() ([]byte, error) {
-	w := &writer{Patcher: archive.Patcher{Source: f.XML}, file: f}
-	w.records()
-	if w.err != nil {
-		return nil, fmt.Errorf("xcf: %w", w.err)
-	}
-	text, err := w.Apply(Span{Length: len(f.XML)})
+	text, err := f.encodeXML()
 	if err != nil {
-		return nil, fmt.Errorf("xcf: %w", err)
+		return nil, err
 	}
 	deleted, added := f.changedMembers()
 	if bytes.Equal(text, f.XML) {
@@ -54,8 +52,103 @@ func (f *File) Encode() ([]byte, error) {
 	return archive.Replace(f.Archive, text, deleted, added)
 }
 
+// Full says why Encode cannot write the file with a new part or image, or
+// returns nil.
+func (f *File) Full() error {
+	_, err := f.encodeXML()
+	return err
+}
+
+// encodeXML reads the text again and compares the records, so no edit is lost
+// without an error.
+func (f *File) encodeXML() ([]byte, error) {
+	w := &writer{Patcher: archive.Patcher{Source: f.source}, file: f}
+	w.records()
+	if w.err != nil {
+		return nil, fmt.Errorf("xcf: %w", w.err)
+	}
+	text, err := w.Apply(Span{Length: len(f.XML)})
+	if err != nil {
+		return nil, fmt.Errorf("xcf: %w", err)
+	}
+
+	size := len(text)
+	for key, m := range f.Members {
+		if key != archive.XMLName {
+			size += len(m.Data)
+		}
+	}
+	switch {
+	case len(f.Members) > archive.MaxMembers:
+		return nil, fmt.Errorf("xcf: the file has no space for it, because it can have only %d images", archive.MaxMembers-1)
+	case len(text) > archive.MaxXMLSize || size > archive.MaxTotalSize:
+		return nil, fmt.Errorf("xcf: the file has no space for it, because its content can have only %d MiB", archive.MaxTotalSize>>20)
+	}
+
+	written := &File{Type: f.Type, Version: f.Version, XML: text, Members: f.Members}
+	if err := written.read(); err != nil {
+		return nil, err
+	}
+	for _, pair := range [][2]any{
+		{f.Images, written.Images}, {f.Extenders, written.Extenders}, {f.Devices, written.Devices}, {f.Activities, written.Activities},
+	} {
+		if !equal(reflect.ValueOf(pair[0]), reflect.ValueOf(pair[1])) {
+			return nil, errors.New("xcf: the file cannot hold one of the edits")
+		}
+	}
+	return text, nil
+}
+
+// equal compares two records, and also the ids of their targets. The places in
+// the XML can differ.
+func equal(a, b reflect.Value) bool {
+	switch a.Kind() {
+	case reflect.Pointer:
+		switch a.Interface().(type) {
+		case *Element:
+			return true
+		case *Member:
+			return a.Pointer() == b.Pointer()
+		}
+		return a.IsNil() == b.IsNil() && (a.IsNil() || equal(a.Elem(), b.Elem()))
+	case reflect.Slice:
+		if a.Len() != b.Len() {
+			return false
+		}
+		for n := range a.Len() {
+			if !equal(a.Index(n), b.Index(n)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Struct:
+		switch x := a.Interface().(type) {
+		case Span:
+			return true
+		case Script: // Its line ends count.
+			if x.Body.Value != b.Interface().(Script).Body.Value {
+				return false
+			}
+		case interface{ target() (string, bool) }:
+			id, found := x.target()
+			other, otherFound := b.Interface().(interface{ target() (string, bool) }).target()
+			return id == other && found == otherFound
+		}
+		for n := range a.NumField() {
+			if a.Type().Field(n).IsExported() && !equal(a.Field(n), b.Field(n)) {
+				return false
+			}
+		}
+		return true
+	case reflect.String:
+		x, y := lines(a.String()), lines(b.String())
+		return x == y || x == "" && y == " " // An empty symbol has a space.
+	}
+	return a.Equal(b)
+}
+
 type writer struct {
-	archive.Patcher // Of File.XML.
+	archive.Patcher // Of File.source.
 
 	file *File
 	err  error // The first refused edit.
@@ -74,35 +167,250 @@ func (w *writer) fail(e *Element, name, reason string) {
 }
 
 func (w *writer) records() {
+	stored := children(w.file.Root, "Images", "Image")
+	for n, e := range stored {
+		if n >= len(w.file.Images) || w.file.Images[n].Element != e {
+			w.fail(e, e.Name, "an image of the file must keep its record")
+			return
+		}
+	}
+	list(w, w.file.Root, "Images", "Image", w.file.Images, func(*Element, *Image) {})
 	for _, d := range w.file.Devices {
 		w.text(d.Element, "Brand", d.Brand.Value)
 		w.text(d.Element, "DeviceType", d.DeviceType.Value)
 		w.text(d.Element, "Model", d.Model.Value)
+		refer(w, d.Element, "ExtenderId", d.Extender)
+		w.port(d)
 	}
-	for _, a := range w.file.Activities {
-		w.text(a.Element, "Name", a.Name.Value)
-		w.script(a.Element, a.Script)
-		w.libraries(a)
-		for _, p := range a.Pages {
-			w.text(p.Element, "Name", p.Name.Value)
-			w.flag(p.Element, "Hidden", p.Hidden)
-			w.script(p.Element, p.Script)
-			w.items(p.Items)
+	list(w, w.file.Root, "Activities", "Activity", w.file.Activities, w.activity)
+}
+
+func (w *writer) port(d *Device) {
+	e := child(d.Element, "ExtenderPort")
+	if e == nil {
+		return // The comparison in encodeXML then refuses a new port.
+	}
+	if old, _ := strconv.Atoi(e.Attr("Number")); old == d.Port {
+		return
+	}
+	if lowest, highest := d.Ports(); d.Port < lowest || d.Port > highest {
+		w.fail(e, e.Name, "the device cannot have this port")
+		return
+	}
+	start := Span{Offset: e.Offset, Length: e.Content.Offset - e.Offset}
+	w.Patch(start, w.attribute(e, w.stored(start), "Number", strconv.Itoa(d.Port)))
+}
+
+func (w *writer) activity(e *Element, a *Activity) {
+	w.text(e, "Name", a.Name.Value)
+	w.script(e, a.Script)
+	w.libraries(a)
+	w.actions(e, a.ListID, a.Actions)
+	list(w, e, "Pages", "Page", a.Pages, w.page)
+	list(w, e, "Keys", "Key", a.Keys, w.key)
+	w.image(e, "BackgroundImageId", a.Background)
+}
+
+func (w *writer) page(e *Element, p *Page) {
+	w.text(e, "Name", p.Name.Value)
+	w.flag(e, "Hidden", p.Hidden)
+	w.script(e, p.Script)
+	list(w, e, "Items", "Item", p.Items, w.item)
+}
+
+func (w *writer) item(record *Element, i *Item) {
+	e := record.Child(i.Kind)
+	w.look(e, i.Look)
+	w.image(e, "DefaultImageId", i.DefaultImage)
+	w.script(e, i.Script)
+	w.actions(e, i.ListID, i.Actions)
+	list(w, record, ItemGroup, "Item", i.Items, w.item)
+}
+
+func (w *writer) key(record *Element, k *Key) {
+	e := record.Child(k.Kind)
+	w.look(e, k.Look)
+	w.script(e, k.Script)
+	w.actions(e, k.ListID, k.Actions)
+}
+
+func (w *writer) action(e *Element, a *Action) {
+	switch a.Kind {
+	case ActionFunction:
+		refer(w, e, "DeviceId", a.Device)
+		refer(w, e, "FunctionId", a.Function)
+		w.text(e, "LastValidFunctionName", a.LastFunction.Value)
+	case ActionJump:
+		refer(w, e, "ActivityId", a.Activity)
+		refer(w, e, "PageId", a.Page)
+	case ActionDelay:
+		if old, _ := strconv.Atoi(e.Text); old != a.Delay.Value {
+			w.content(e, strconv.Itoa(a.Delay.Value))
 		}
-		for _, k := range a.Keys {
-			w.look(k.Element.Child(k.Kind), k.Look)
-			w.script(k.Element.Child(k.Kind), k.Script)
+	case ActionChannelMacro: // A copy has other ids.
+		for _, part := range []struct {
+			name string
+			a    *Action
+		}{{"Start", a.Start}, {"End", a.End}} {
+			if f := child(child(e, part.name), ActionFunction); f != nil && part.a != nil {
+				if p := w.record(f, part.a.ID, func() {}); p.changed {
+					w.Patch(f.Span, p.text)
+				}
+			}
 		}
 	}
 }
 
-func (w *writer) items(items []*Item) {
-	for _, i := range items {
-		e := i.Element.Child(i.Kind)
-		w.look(e, i.Look)
-		w.image(e, "DefaultImageId", i.DefaultImage)
-		w.script(e, i.Script)
-		w.items(i.Items)
+// piece is the text of one record.
+type piece struct {
+	from    *Element
+	text    string
+	changed bool // Without a change, the text is empty.
+}
+
+// record returns the text of a record, which starts from a stored one or from the
+// text of a new part. Two records can start from the same text.
+func (w *writer) record(e *Element, id string, fill func()) piece {
+	if e == nil {
+		w.fail(nil, "document", "a new record did not come from an operation of this package")
+		return piece{}
+	}
+	outer := w.Patches
+	w.Patches = nil
+	fill()
+	inner := w.Patches
+	p := piece{from: e, changed: len(inner) > 0 || id != "" && id != e.Attr("Id")}
+	if p.changed {
+		text, err := w.Apply(e.Span)
+		if err != nil {
+			w.fail(e, e.Name, "two edits change the same text")
+		}
+		p.text = string(text)
+		if id != "" && id != e.Attr("Id") {
+			p.text = w.attribute(e, p.text, "Id", id)
+		}
+	}
+	w.Patches = outer
+	return p
+}
+
+func pieces[T any, P recorder[T]](w *writer, records []*T, fill func(*Element, *T)) []piece {
+	all := make([]piece, len(records))
+	for n, r := range records {
+		b := P(r).base()
+		all[n] = w.record(b.Element, b.ID, func() { fill(b.Element, r) })
+	}
+	return all
+}
+
+// list writes the records of a list in the parent. When their order did not
+// change, it only patches those that did.
+func list[T any, P recorder[T]](w *writer, parent *Element, name, record string, records []*T, fill func(*Element, *T)) {
+	lists, stored := elements(parent, name), children(parent, name, record)
+	all := pieces[T, P](w, records, fill)
+	switch {
+	case w.inPlace(stored, all) || !w.canChange(parent, name):
+	case len(lists) == 0:
+		w.insert(parent, name, element("<"+name, name, w.join(w.newLine(parent)+"  ", all)))
+	default:
+		w.rewrite(lists[0], stored, all)
+	}
+}
+
+func (w *writer) actions(parent *Element, id string, actions []*Action) {
+	const name = "ActionList"
+	e := child(parent, name)
+	switch {
+	case e != nil:
+		p := w.record(e, id, func() {
+			if all := pieces(w, actions, w.action); !w.inPlace(e.Children, all) {
+				w.rewrite(e, e.Children, all)
+			}
+		})
+		if p.changed {
+			w.Patch(e.Span, p.text)
+		}
+	case id != "" && w.canChange(parent, name):
+		start := w.attribute(parent, `<ActionList Id=""`, "Id", id)
+		w.insert(parent, name, element(start, name, w.join(w.newLine(parent)+"  ", pieces(w, actions, w.action))))
+	}
+}
+
+// inPlace patches the records and returns true when the list has the same ones as
+// before.
+func (w *writer) inPlace(stored []*Element, all []piece) bool {
+	if !slices.EqualFunc(stored, all, func(e *Element, p piece) bool { return e == p.from }) {
+		return false
+	}
+	for _, p := range all {
+		if p.changed {
+			w.Patch(p.from.Span, p.text)
+		}
+	}
+	return true
+}
+
+// rewrite replaces the content of a list, and refuses one with an unknown part.
+func (w *writer) rewrite(e *Element, stored []*Element, all []piece) {
+	at := e.Content.Offset
+	plain := len(e.Children) == len(stored)
+	for _, c := range e.Children {
+		plain = plain && strings.TrimSpace(w.stored(Span{Offset: at, Length: c.Offset - at})) == ""
+		at = c.Offset + c.Length
+	}
+	if !plain || strings.TrimSpace(w.stored(Span{Offset: at, Length: e.Content.Offset + e.Content.Length - at})) != "" {
+		w.fail(e, e.Name, "the list has a part that Prontosaurus does not know")
+		return
+	}
+	w.replace(e, w.join(w.newLine(e), all))
+}
+
+// join returns the content of a list. The line end has the indent of the list. A
+// stored record keeps its own indent.
+func (w *writer) join(newLine string, all []piece) string {
+	if len(all) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, p := range all {
+		b.WriteString(newLine + "  ")
+		if p.changed || p.from == nil {
+			b.WriteString(p.text)
+		} else {
+			b.WriteString(w.stored(p.from.Span))
+		}
+	}
+	return b.String() + newLine
+}
+
+var attributes = map[string]*regexp.Regexp{
+	"Id":     regexp.MustCompile(`^<[^>]*?\sId\s*=\s*("[^"]*"|'[^']*')`),
+	"Number": regexp.MustCompile(`^<[^>]*?\sNumber\s*=\s*("[^"]*"|'[^']*')`),
+}
+
+// attribute changes an attribute in the start tag that a text starts with.
+func (w *writer) attribute(e *Element, text, name, value string) string {
+	at := attributes[name].FindStringSubmatchIndex(text)
+	if at == nil {
+		w.fail(e, e.Name, "the record has no "+name)
+		return text
+	}
+	return text[:at[2]] + `"` + strings.ReplaceAll(escaper.Replace(value), `"`, "&quot;") + `"` + text[at[3]:]
+}
+
+// refer writes a reference. A zero Ref removes it.
+func refer[T any, P recorder[T]](w *writer, parent *Element, name string, r Ref[T]) {
+	id, _ := r.target()
+	e, old := child(parent, name), ""
+	if e != nil {
+		old = strings.TrimSpace(e.Text)
+	}
+	switch {
+	case id == old:
+	case id != "":
+		w.value(parent, name, escaper.Replace(id))
+	case w.canChange(parent, name):
+		w.remove(parent, e)
 	}
 }
 
@@ -277,8 +585,12 @@ func element(start, name, content string) string {
 	return start + ">" + content + "</" + name + ">"
 }
 
-// add puts a new element in its place in the parent.
 func (w *writer) add(parent *Element, name, content string) {
+	w.insert(parent, name, element("<"+name, name, content))
+}
+
+// insert puts the text of a new element in its place in the parent.
+func (w *writer) insert(parent *Element, name, text string) {
 	order := known[parent.Name]
 	at := parent.Content.Offset
 	for _, c := range parent.Children {
@@ -286,14 +598,16 @@ func (w *writer) add(parent *Element, name, content string) {
 			at = c.Offset + c.Length
 		}
 	}
-	w.Patch(Span{Offset: at}, w.newLine(parent)+"  "+element("<"+name, name, content))
+	w.Patch(Span{Offset: at}, w.newLine(parent)+"  "+text)
 }
 
 // newLine returns a line end with the indent of an element.
-func (w *writer) newLine(e *Element) string {
-	before := w.Source[:e.Offset]
+func (f *File) newLine(e *Element) string {
+	before := f.source[:e.Offset]
 	return "\r\n" + string(before[len(bytes.TrimRight(before, " \t")):])
 }
+
+func (w *writer) newLine(e *Element) string { return w.file.newLine(e) }
 
 func (w *writer) remove(parent, e *Element) {
 	if len(e.Attrs) > 0 {

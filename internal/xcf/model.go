@@ -39,12 +39,25 @@ type Record struct {
 
 func (r *Record) base() *Record { return r }
 
+type recorder[T any] interface {
+	*T
+	base() *Record
+}
+
 // Ref is a reference to a record. ID is empty when the file has no such
 // reference. Target is nil when no record has the ID.
 type Ref[T any] struct {
 	ID      string
 	Element *Element
 	Target  *T
+}
+
+// target returns the id of the target, or the stored id without one.
+func (r Ref[T]) target() (id string, found bool) {
+	if r.Target == nil {
+		return r.ID, false
+	}
+	return any(r.Target).(interface{ base() *Record }).base().ID, true
 }
 
 // File is a decoded configuration.
@@ -62,6 +75,9 @@ type File struct {
 	Extenders  []*Extender
 	Devices    []*Device
 	Activities []*Activity
+
+	source []byte         // The XML, and then the text that each new record starts from.
+	last   map[string]int // The highest id of each kind of record, for a new one.
 }
 
 // Image is an image record.
@@ -87,6 +103,7 @@ type Device struct {
 	DeviceType  Value[string]
 	Model       Value[string]
 	Extender    Ref[Extender]
+	Port        int // The number of the port on the extender. Ports gives the limits.
 	Functions   []*Function
 }
 
@@ -129,6 +146,7 @@ type Activity struct {
 	Extender   Ref[Extender] // Of an activity of kind LutronLighting.
 	Script     Script
 	Libraries  []*Library
+	ListID     string    // The id of the action list. SetActions keeps it.
 	Actions    []*Action // They run at the start.
 	Pages      []*Page
 	Keys       []*Key
@@ -195,10 +213,13 @@ type Item struct {
 	Status       Value[string] // What a system item shows, such as "TimeStatus".
 	DefaultImage Ref[Image]    // Of a system item.
 	Script       Script
+	ListID       string // Of the action list. A linked button can share it with its key.
 	Actions      []*Action
 	Linked       Value[bool]   // The button holds a copy of the actions of a hard key.
 	LinkedKey    Value[string] // The name of that key. Without Linked it has no meaning.
 	Items        []*Item       // The items of a group.
+
+	from *Activity // Of a copy from CloneItems.
 }
 
 // Key kinds, which are the names of the elements.
@@ -215,6 +236,7 @@ type Key struct {
 	NoPunchThrough bool // The key does not use the one of the system activity.
 	Look
 	Script  Script
+	ListID  string // Of the action list.
 	Actions []*Action
 }
 

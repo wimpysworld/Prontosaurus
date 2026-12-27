@@ -55,15 +55,24 @@ func Decode(data []byte) (*File, error) {
 		return nil, fmt.Errorf("xcf: ConfigEdit.xml is damaged: %w", source.Err)
 	}
 	f.XML = source.Data
-	if f.Root, err = parseXML(f.XML); err != nil {
+	if err := f.read(); err != nil {
 		return nil, err
+	}
+	return f, nil
+}
+
+// read fills the records from the XML and the members.
+func (f *File) read() (err error) {
+	f.source = slices.Clip(f.XML)
+	if f.Root, err = parseXML(f.XML); err != nil {
+		return err
 	}
 	d := &decoder{file: f, functions: map[*Device]map[string]*Function{}, pages: map[*Activity]map[string]*Page{}}
 	d.root(f)
 	if d.err != nil {
-		return nil, fmt.Errorf("xcf: %w", d.err)
+		return fmt.Errorf("xcf: %w", d.err)
 	}
-	return f, nil
+	return nil
 }
 
 // parseComment returns the type and the version, such as "6.1".
@@ -167,10 +176,7 @@ func children(parent *Element, list, name string) []*Element {
 }
 
 // readTable returns the records of a list in file order and by id.
-func readTable[T any, P interface {
-	*T
-	base() *Record
-}](d *decoder, parent *Element, list, name string) ([]*T, map[string]*T) {
+func readTable[T any, P recorder[T]](d *decoder, parent *Element, list, name string) ([]*T, map[string]*T) {
 	var records []*T
 	byID := map[string]*T{}
 	for _, e := range children(parent, list, name) {
@@ -268,6 +274,9 @@ func (d *decoder) device(v *Device) {
 	v.DeviceType = value(d, v.Element, "DeviceType", parseText)
 	v.Model = value(d, v.Element, "Model", parseText)
 	v.Extender = ref(v.Element, "ExtenderId", d.extenders)
+	if port := v.Element.Child("ExtenderPort"); port != nil {
+		v.Port, _ = strconv.Atoi(port.Attr("Number"))
+	}
 	for _, f := range v.Functions {
 		f.Name = value(d, f.Element, "Name", parseText)
 		if e := f.Element.Child("Ir"); e != nil {
@@ -295,18 +304,9 @@ func (d *decoder) activity(a *Activity) {
 		l.Member = d.file.Members[archive.Key("Libraries/"+l.FileName.Value)]
 		a.Libraries = append(a.Libraries, l)
 	}
-	a.Actions = d.actions(a.Element)
+	a.ListID, a.Actions = d.actions(a.Element)
 	for _, p := range a.Pages {
-		if e := kind(p.Element, "Normal", "Home", "System", "Macro", "EscientServer", "LutronLighting", "Overlay"); e != nil {
-			p.Kind = e.Name
-		}
-		p.Name = value(d, p.Element, "Name", parseText)
-		p.Hidden = p.Element.Child("Hidden") != nil
-		p.Script = d.script(p.Element)
-		p.RepeatInterval = value(d, p.Element, "ScriptRepeatInterval", strconv.Atoi)
-		for _, e := range children(p.Element, "Items", "Item") {
-			p.Items = append(p.Items, d.item(e))
-		}
+		d.page(p)
 	}
 	for _, e := range children(a.Element, "Keys", "Key") {
 		a.Keys = append(a.Keys, d.key(e))
@@ -322,7 +322,7 @@ func (d *decoder) script(parent *Element) Script {
 		case found:
 			s.Repeated = true
 		default:
-			content := d.file.XML[e.Content.Offset:][:e.Content.Length]
+			content := d.file.source[e.Content.Offset:][:e.Content.Length]
 			text, ok := readScript(content)
 			if !ok {
 				text = readPlain(content)
@@ -331,6 +331,19 @@ func (d *decoder) script(parent *Element) Script {
 		}
 	}
 	return s
+}
+
+func (d *decoder) page(p *Page) {
+	if e := kind(p.Element, "Normal", "Home", "System", "Macro", "EscientServer", "LutronLighting", "Overlay"); e != nil {
+		p.Kind = e.Name
+	}
+	p.Name = value(d, p.Element, "Name", parseText)
+	p.Hidden = p.Element.Child("Hidden") != nil
+	p.Script = d.script(p.Element)
+	p.RepeatInterval = value(d, p.Element, "ScriptRepeatInterval", strconv.Atoi)
+	for _, e := range children(p.Element, "Items", "Item") {
+		p.Items = append(p.Items, d.item(e))
+	}
 }
 
 // item recurses for the items of a group. ParseXML limits the depth.
@@ -345,7 +358,7 @@ func (d *decoder) item(record *Element) *Item {
 	i.Status = value(d, e, "Type", parseText)
 	i.DefaultImage = ref(e, "DefaultImageId", d.images)
 	i.Script = d.script(e)
-	i.Actions = d.actions(e)
+	i.ListID, i.Actions = d.actions(e)
 	i.Linked = value(d, e, "HardKeyLinkEnabled", strconv.ParseBool)
 	i.LinkedKey = value(d, e, "KeyId", parseText)
 	for _, c := range e.Children {
@@ -363,7 +376,7 @@ func (d *decoder) key(record *Element) *Key {
 		k.Kind = e.Name
 		k.Look = d.look(e)
 		k.Script = d.script(e)
-		k.Actions = d.actions(e)
+		k.ListID, k.Actions = d.actions(e)
 	}
 	return k
 }
@@ -407,16 +420,17 @@ func (d *decoder) look(e *Element) Look {
 	return l
 }
 
-func (d *decoder) actions(parent *Element) []*Action {
+// actions also returns the id of the list.
+func (d *decoder) actions(parent *Element) (string, []*Action) {
 	list := parent.Child("ActionList")
 	if list == nil {
-		return nil
+		return "", nil
 	}
 	var actions []*Action
 	for _, e := range list.Children {
 		actions = append(actions, d.action(e))
 	}
-	return actions
+	return list.Attr("Id"), actions
 }
 
 func (d *decoder) action(e *Element) *Action {

@@ -43,7 +43,10 @@ func (o owner) child(object any, kind, id, name string) owner {
 // maxDiagnostics limits the memory for a hostile file.
 const maxDiagnostics = 1000
 
-type checker struct{ diagnostics []ccf.Diagnostic }
+type checker struct {
+	diagnostics []ccf.Diagnostic
+	use         func(o owner, a *Action) // It gets each action of a list, when it is not nil.
+}
 
 const keeps = ccf.NoFix + " A save keeps it as it is."
 
@@ -178,6 +181,9 @@ func (c *checker) script(o owner, s Script) {
 func (c *checker) actions(o owner, actions []*Action) {
 	for n, a := range actions {
 		o.action = n + 1
+		if c.use != nil {
+			c.use(o, a)
+		}
 		c.action(o, a)
 	}
 }
@@ -231,7 +237,7 @@ var known = map[string][]string{
 	"Activities": {"Activity"},
 	"Activity": {
 		"Normal", "Home", "System", "Macros", "EscientServer", "LutronLighting", "Name", "ProntoType",
-		"StretchBackground", "BackgroundImageId", "Includes", "ActionList", "Pages", "Keys", "ScriptName", "Script",
+		"Includes", "ActionList", "Pages", "Keys", "BackgroundImageId", "StretchBackground", "ScriptName", "Script",
 	},
 	"System":         {"ControlPanelSettings", "FontName"},
 	"EscientServer":  {"MediaType", "HostName", "IPAddress"},
@@ -266,7 +272,7 @@ var known = map[string][]string{
 	"ActionList": {ActionFunction, ActionJump, ActionChannelMacro, ActionRelay, ActionDelay, ActionSound},
 	"Jump": {
 		"PageJump", "ActivityJump", "PageUpJump", "PageDownJump", "HomeJump", "BrowseBackwardJump", "BrowseForwardJump",
-		"ActivityId", "PageId", "OverlayDisplayMode", "TransitionMode",
+		"OverlayDisplayMode", "TransitionMode", "ActivityId", "PageId",
 	},
 	"ChannelMacro": {"Channel", "DeviceId", "Start", "End", "Delay"},
 	"Start":        {"Function"},
