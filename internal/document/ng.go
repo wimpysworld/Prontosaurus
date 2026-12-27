@@ -85,22 +85,30 @@ func (f *ng) bounds(control ID) (at, size image.Point) {
 	return at, size
 }
 
-func (f *ng) rename(button ID, name string) error {
+func (f *ng) rename(button ID, name string) (changes, error) {
 	// The file has both characters for the end of a line.
 	raw, err := latin1(strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n").Replace(name))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	f.file.SetLabel(button.record.(*pcf.Item), raw)
-	return nil
+	i := button.record.(*pcf.Item)
+	undo := changes{keep(&i.Label), keep(i.Label.Target)} // SetLabel can change either.
+	f.file.SetLabel(i, raw)
+	return undo, nil
 }
 
-func (f *ng) move(control ID, to image.Point) {
-	control.record.(*pcf.Item).Position.Value = pcf.Point(to)
+func (f *ng) move(control ID, to image.Point) changes {
+	i := control.record.(*pcf.Item)
+	undo := changes{keep(&i.Position)}
+	i.Position.Value = pcf.Point(to)
+	return undo
 }
 
-func (f *ng) resize(control ID, size image.Point) {
-	control.record.(*pcf.Item).Size.Value = pcf.Size{Width: size.X, Height: size.Y}
+func (f *ng) resize(control ID, size image.Point) changes {
+	i := control.record.(*pcf.Item)
+	undo := changes{keep(&i.Size)}
+	i.Size.Value = pcf.Size{Width: size.X, Height: size.Y}
+	return undo
 }
 
 // The form offers no images, extender or Pronto Hex for a Pronto NG file.
@@ -113,15 +121,15 @@ func (f *ng) imageReader(ID, bool) func(path string) (ID, error) {
 	return func(string) (ID, error) { return ID{}, errors.ErrUnsupported }
 }
 
-func (f *ng) setImage(ID, bool, ID) {}
+func (f *ng) setImage(ID, bool, ID) changes { return nil }
 
-func (f *ng) setCommand(ID, int, Step, string) (changed bool, err error) {
-	return false, errors.ErrUnsupported
+func (f *ng) setCommand(ID, int, Step, string) (changes, error) {
+	return nil, errors.ErrUnsupported
 }
 
 func (f *ng) extender(ID) uint8 { return 0 }
 
-func (f *ng) setExtender(ID, uint8) {}
+func (f *ng) setExtender(ID, uint8) changes { return nil }
 
 func (f *ng) list(owner ID, index int) ID {
 	switch o := owner.record.(type) {
@@ -188,30 +196,39 @@ func (f *ng) stepTexts(list ID) []string {
 	return texts
 }
 
-func (f *ng) setPageSteps(list ID, steps []pcf.Ref[pcf.Action]) {
+// keepList keeps the reference and the list, because an edit can change either.
+func keepList(list ID) changes {
+	l := list.record.(*pageList)
+	return changes{keep(l), keep(l.Target)}
+}
+
+func (f *ng) setPageSteps(list ID, steps []pcf.Ref[pcf.Action]) changes {
+	undo := keepList(list)
 	f.file.SetActions(list.record.(*pageList), steps)
+	return undo
 }
 
-func (f *ng) insertStep(list ID, i int, s Step) {
+func (f *ng) insertStep(list ID, i int, s Step) changes {
 	a := s.pageAction()
-	f.setPageSteps(list, slices.Insert(slices.Clone(pageSteps(list)), i, pcf.Ref[pcf.Action]{Target: &a}))
+	return f.setPageSteps(list, slices.Insert(slices.Clone(pageSteps(list)), i, pcf.Ref[pcf.Action]{Target: &a}))
 }
 
-func (f *ng) removeStep(list ID, i int) {
-	f.setPageSteps(list, slices.Delete(slices.Clone(pageSteps(list)), i, i+1))
+func (f *ng) removeStep(list ID, i int) changes {
+	return f.setPageSteps(list, slices.Delete(slices.Clone(pageSteps(list)), i, i+1))
 }
 
-func (f *ng) moveStep(list ID, from, to int) {
-	f.setPageSteps(list, moved(pageSteps(list), from, to))
+func (f *ng) moveStep(list ID, from, to int) changes {
+	return f.setPageSteps(list, moved(pageSteps(list), from, to))
 }
 
-func (f *ng) setStep(list ID, i int, s Step) (changed bool) {
+func (f *ng) setStep(list ID, i int, s Step) changes {
 	all := f.steps(list)
 	if len(all) == 0 || s == all[i] {
-		return false
+		return nil
 	}
+	undo := append(keepList(list), keep(pageSteps(list)[i].Target))
 	f.file.SetAction(list.record.(*pageList), i, s.pageAction())
-	return true
+	return undo
 }
 
 // labelOf returns a stored string with one character for the end of a line.

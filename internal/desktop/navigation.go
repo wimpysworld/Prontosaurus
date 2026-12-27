@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"image"
+	"slices"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -146,16 +147,16 @@ func (v *navigation) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) gu
 	return guigui.HandleInputResult{}
 }
 
+// shown returns the index of the row that the selection shows.
+func (v *navigation) shown() int {
+	return max(0, slices.IndexFunc(v.doc.Rows, v.isShown))
+}
+
 // move shows the panel or device that is some rows away, and passes over
 // headings.
 func (v *navigation) move(by int) {
 	rows := v.doc.Rows
-	at := 0
-	for i, r := range rows {
-		if v.isShown(r) {
-			at = i
-		}
-	}
+	at := v.shown()
 	step := 1
 	if by < 0 {
 		step = -1

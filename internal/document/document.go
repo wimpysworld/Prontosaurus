@@ -40,7 +40,8 @@ func idOf[T any](p *T) ID {
 
 // format is what differs between the kinds of configuration file. The methods
 // name, bounds, keys, steps and setStep accept an ID that is zero or from another
-// file, because a widget can hold one until its next build.
+// file, because a widget can hold one until its next build. A setter returns what
+// undoes it, or nothing when it changed nothing.
 type format interface {
 	// Navigation and drawing.
 	rows() []Row
@@ -52,15 +53,15 @@ type format interface {
 	button(control ID) ID // Zero when the control is not a button.
 	bounds(control ID) (at, size image.Point)
 	placeOf(button, device ID) (place, bool)
-	rename(button ID, name string) error
-	move(control ID, to image.Point)
-	resize(control ID, size image.Point)
+	rename(button ID, name string) (changes, error)
+	move(control ID, to image.Point) changes
+	resize(control ID, size image.Point) changes
 
 	// Images. An image is an ID too, and zero means none.
 	image(button ID, pressed bool) ID
 	imageText(button ID, pressed bool) string
 	imageReader(button ID, pressed bool) func(path string) (ID, error)
-	setImage(button ID, pressed bool, image ID)
+	setImage(button ID, pressed bool, image ID) changes
 
 	// Actions. The owner is a button or a device. The index is 0 for its own
 	// list, or a key plus 1.
@@ -71,15 +72,15 @@ type format interface {
 	kinds() (kinds []Kind, names []string)
 	steps(list ID) []Step
 	stepTexts(list ID) []string
-	insertStep(list ID, i int, s Step)
-	removeStep(list ID, i int)
-	moveStep(list ID, from, to int)
-	setStep(list ID, i int, s Step) (changed bool)
-	setCommand(list ID, i int, s Step, hex string) (changed bool, err error)
+	insertStep(list ID, i int, s Step) changes
+	removeStep(list ID, i int) changes
+	moveStep(list ID, from, to int) changes
+	setStep(list ID, i int, s Step) changes
+	setCommand(list ID, i int, s Step, hex string) (changes, error)
 
 	// Extender and route.
 	extender(device ID) uint8
-	setExtender(device ID, value uint8)
+	setExtender(device ID, value uint8) changes
 	route(device ID) string // Empty when the form shows none.
 
 	// Text for the window.
@@ -120,20 +121,25 @@ type place struct {
 	at    image.Point
 }
 
+// Selection is what the window shows and edits.
+type Selection struct {
+	Device  ID  // Zero for the panels of the macro editor.
+	Panel   ID  // A panel or a page. Zero when the selection is the device itself.
+	List    int // The action list of the device: 0 for its own, or a key plus 1.
+	Step    int // An index in the action list of the selection.
+	Control int // An index in Controls, or -1. It names one placed control.
+}
+
 // Document is the open configuration and the selection. The widgets hold no
 // configuration data. They read the exported fields, and change them only
 // through the methods. Only the goroutine of the window uses it.
 type Document struct {
 	Path     string
 	Changed  bool
-	Edits    uint64 // Grows with each change to the configuration.
+	Edits    uint64 // The number of the present state. Undo and redo bring an old one back.
 	Revision uint64 // Grows with each change that a widget can show.
 
-	Device  ID  // Zero for the panels of the macro editor.
-	Panel   ID  // A panel or a page. Zero when the selection is the device itself.
-	List    int // The action list of the device: 0 for its own, or a key plus 1.
-	Step    int // An index in the action list of the selection.
-	Control int // An index in Controls, or -1. It names one placed control.
+	Selection
 	Pressed bool
 
 	// The rest follows from the fields above.
@@ -143,6 +149,12 @@ type Document struct {
 
 	format      format // Nil before the first open.
 	diagnostics []ccf.Diagnostic
+
+	history []edit
+	done    int    // How many steps of the history are not undone.
+	last    uint64 // The highest number that a state got.
+	saved   uint64 // The number of the state on the disk.
+	moving  ID     // The control that the last step moves, while the gesture lasts.
 }
 
 // Open replaces the document and shows its first panel.
@@ -176,13 +188,17 @@ func (d *Document) Traits() Traits {
 	return d.format.traits()
 }
 
-// Encode returns the bytes of the file with its edits.
-func (d *Document) Encode() ([]byte, error) { return d.format.encode() }
+// Encode returns the bytes of the file with its edits. It ends a drag, because a
+// save must fall between two steps of the history.
+func (d *Document) Encode() ([]byte, error) {
+	d.EndDrag()
+	return d.format.encode()
+}
 
-// Saved takes the path of the file on the disk. The document stays changed when
-// it has edits that the save did not hold.
+// Saved takes the path of the file on the disk and the value of Edits that it
+// holds. The document stays changed when its state is another one.
 func (d *Document) Saved(path string, edits uint64) {
-	d.Path, d.Changed = path, d.Edits != edits
+	d.Path, d.saved, d.Changed = path, edits, d.Edits != edits
 	d.Revision++
 }
 
@@ -207,6 +223,7 @@ func (d *Document) draw() {
 
 // SelectControl selects a control by its index in Controls, or none with -1.
 func (d *Document) SelectControl(i int) {
+	d.EndDrag()
 	if i != d.Control {
 		d.Control, d.Step = i, 0
 	}
@@ -274,15 +291,6 @@ func (d *Document) Movable() bool { return d.ReadOnly() == "" && !d.Button().IsZ
 // controls can use the same record. An edit that changes nothing leaves the
 // document unmarked.
 
-// edited brings up to date what follows from the configuration.
-func (d *Document) edited() {
-	d.Changed = true
-	d.Edits++
-	d.diagnostics = d.format.validate()
-	d.Controls = d.format.place(d.Panel)
-	d.draw()
-}
-
 // Name returns the name of a button, a device or a panel.
 func (d *Document) Name(record ID) string { return d.format.name(record) }
 
@@ -298,29 +306,47 @@ func (d *Document) Rename(button ID, name string) error {
 	if name == d.Name(button) {
 		return nil
 	}
-	if err := d.format.rename(button, name); err != nil {
+	undo, err := d.format.rename(button, name)
+	if err != nil {
 		return err
 	}
-	d.edited()
+	d.edited(d.Selection, d.Selection, undo)
 	return nil
 }
 
-// MoveTo places a control in its container. The position can be too far away to
-// store.
+// MoveTo places a control in its container, as one step of the history.
 func (d *Document) MoveTo(control ID, to image.Point) {
+	d.EndDrag()
+	d.Drag(control, to)
+	d.EndDrag()
+}
+
+// EndDrag makes the next Drag a new step.
+func (d *Document) EndDrag() { d.moving = ID{} }
+
+// Drag places a control in its container. The calls until EndDrag are one step of
+// the history. The position can be too far away to store.
+func (d *Document) Drag(control ID, to image.Point) {
 	limit := func(n int) int { return max(math.MinInt16, min(n, math.MaxInt16)) }
 	to = image.Pt(limit(to.X), limit(to.Y))
-	if at, _ := d.Bounds(control); at != to {
-		d.format.move(control, to)
-		d.edited()
+	if at, _ := d.Bounds(control); at == to {
+		return
 	}
+	undo := d.format.move(control, to)
+	if d.moving == control { // The last step has the first position.
+		d.last++
+		d.history[d.done-1].number = d.last
+		d.refresh()
+		return
+	}
+	d.edited(d.Selection, d.Selection, undo)
+	d.moving = control
 }
 
 // Resize changes the stored size of a button. The form limits it to MaxSize.
 func (d *Document) Resize(control ID, size image.Point) {
 	if _, old := d.Bounds(control); old != size {
-		d.format.resize(control, size)
-		d.edited()
+		d.edited(d.Selection, d.Selection, d.format.resize(control, size))
 	}
 }
 
@@ -339,23 +365,28 @@ func (d *Document) ImageText(button ID, pressed bool) string {
 // function that it returns puts the image in the document.
 func (d *Document) ImportImage(button ID, pressed bool) func(path string) (func(), error) {
 	file, read := d.format, d.format.imageReader(button, pressed)
+	// The person can select another control before the image arrives. Then the
+	// action list can also be shorter.
+	at := d.Selection
+	at.Step = 0
 	return func(path string) (func(), error) {
 		image, err := read(path)
 		return func() {
 			if d.format == file { // Another file can open first.
-				d.setImage(button, pressed, image)
+				d.setImage(at, button, pressed, image)
 			}
 		}, err
 	}
 }
 
 // RemoveImage removes the image that a button shows now.
-func (d *Document) RemoveImage(button ID, pressed bool) { d.setImage(button, pressed, ID{}) }
+func (d *Document) RemoveImage(button ID, pressed bool) {
+	d.setImage(d.Selection, button, pressed, ID{})
+}
 
-func (d *Document) setImage(button ID, pressed bool, image ID) {
+func (d *Document) setImage(at Selection, button ID, pressed bool, image ID) {
 	if d.format.image(button, pressed) != image {
-		d.format.setImage(button, pressed, image)
-		d.edited()
+		d.edited(at, at, d.format.setImage(button, pressed, image))
 	}
 }
 
@@ -387,37 +418,40 @@ func (d *Document) Steps(list ID) []Step { return d.format.steps(list) }
 // StepTexts returns the actions of a list in words.
 func (d *Document) StepTexts(list ID) []string { return d.format.stepTexts(list) }
 
-// InsertStep puts an action before the one at an index.
+// InsertStep puts an action before the one at an index, and selects it.
 func (d *Document) InsertStep(list ID, i int, s Step) {
-	d.format.insertStep(list, i, s)
-	d.edited()
+	from, undo := d.Selection, d.format.insertStep(list, i, s)
+	d.Step = i
+	d.edited(from, d.Selection, undo)
 }
 
-// RemoveStep removes an action.
+// RemoveStep removes an action, and selects the one that takes its place.
 func (d *Document) RemoveStep(list ID, i int) {
-	d.format.removeStep(list, i)
-	d.edited()
+	from, undo := d.Selection, d.format.removeStep(list, i)
+	d.Step = max(0, min(i, len(d.Steps(list))-1))
+	d.edited(from, d.Selection, undo)
 }
 
-// MoveStep gives an action another index.
+// MoveStep gives an action another index, and selects it.
 func (d *Document) MoveStep(list ID, from, to int) {
-	d.format.moveStep(list, from, to)
-	d.edited()
+	old, undo := d.Selection, d.format.moveStep(list, from, to)
+	d.Step = to
+	d.edited(old, d.Selection, undo)
 }
 
 // SetStep replaces an action.
 func (d *Document) SetStep(list ID, i int, s Step) {
-	if d.format.setStep(list, i, s) {
-		d.edited()
+	if undo := d.format.setStep(list, i, s); len(undo) > 0 {
+		d.edited(d.Selection, d.Selection, undo)
 	}
 }
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
 // IR code in s.
 func (d *Document) SetCommand(list ID, i int, s Step, hex string) error {
-	changed, err := d.format.setCommand(list, i, s, hex)
-	if changed {
-		d.edited()
+	undo, err := d.format.setCommand(list, i, s, hex)
+	if len(undo) > 0 {
+		d.edited(d.Selection, d.Selection, undo)
 	}
 	return err
 }
@@ -499,8 +533,7 @@ func (d *Document) Extender(device ID) uint8 { return d.format.extender(device) 
 // SetExtender changes the radio setting of one device.
 func (d *Document) SetExtender(device ID, value uint8) {
 	if d.Extender(device) != value {
-		d.format.setExtender(device, value)
-		d.edited()
+		d.edited(d.Selection, d.Selection, d.format.setExtender(device, value))
 	}
 }
 

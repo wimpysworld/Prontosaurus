@@ -179,23 +179,29 @@ func (f *classic) placeOf(button, _ ID) (place, bool) {
 	return p, ok
 }
 
-func (f *classic) rename(button ID, name string) error {
+func (f *classic) rename(button ID, name string) (changes, error) {
 	s, err := newString(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	button.record.(*ccf.Button).Name = s
-	return nil
+	b := button.record.(*ccf.Button)
+	undo := changes{keep(&b.Name)}
+	b.Name = s
+	return undo, nil
 }
 
-func (f *classic) move(control ID, to image.Point) {
+func (f *classic) move(control ID, to image.Point) changes {
 	c := control.record.(*ccf.Child)
-	c.X, c.Y = int16(to.X), int16(to.Y) //nolint:gosec // MoveTo limits it.
+	undo := changes{keep(c)}
+	c.X, c.Y = int16(to.X), int16(to.Y) //nolint:gosec // Drag limits it.
+	return undo
 }
 
-func (f *classic) resize(control ID, size image.Point) {
+func (f *classic) resize(control ID, size image.Point) changes {
 	b := control.record.(*ccf.Child).Button
+	undo := changes{keep(&b.Width), keep(&b.Height)}
 	b.Width, b.Height = uint16(size.X), uint16(size.Y) //nolint:gosec // The form limits it.
+	return undo
 }
 
 func (f *classic) sizeNote(button ID) string {
@@ -226,14 +232,20 @@ func (f *classic) imageReader(button ID, pressed bool) func(path string) (ID, er
 	}
 }
 
-func (f *classic) setImage(button ID, pressed bool, image ID) {
-	shownState(button, pressed).Icon, _ = image.record.(*ccf.Icon)
+func (f *classic) setImage(button ID, pressed bool, image ID) changes {
+	state := shownState(button, pressed)
+	undo := changes{keep(&state.Icon)}
+	state.Icon, _ = image.record.(*ccf.Icon)
+	return undo
 }
 
 func (f *classic) extender(device ID) uint8 { return device.record.(*ccf.Device).RFExtender }
 
-func (f *classic) setExtender(device ID, value uint8) {
-	device.record.(*ccf.Device).RFExtender = value
+func (f *classic) setExtender(device ID, value uint8) changes {
+	d := device.record.(*ccf.Device)
+	undo := changes{keep(&d.RFExtender)}
+	d.RFExtender = value
+	return undo
 }
 
 // route shows the stored values, because no source from Philips says which
@@ -379,58 +391,62 @@ func (f *classic) stepTexts(list ID) []string {
 
 // setActions gives one control its own list, because another control can use the
 // old one.
-func setActions(list ID, actions []ccf.Action) {
+func setActions(list ID, actions []ccf.Action) changes {
 	l := list.record.(**ccf.ActionList)
+	undo := changes{keep(l)}
 	*l = nil
 	if len(actions) > 0 {
 		*l = &ccf.ActionList{Actions: actions}
 	}
+	return undo
 }
 
-func (f *classic) insertStep(list ID, i int, s Step) {
-	setActions(list, slices.Insert(slices.Clone(actionsIn(list)), i, s.action(ccf.Action{})))
+func (f *classic) insertStep(list ID, i int, s Step) changes {
+	return setActions(list, slices.Insert(slices.Clone(actionsIn(list)), i, s.action(ccf.Action{})))
 }
 
-func (f *classic) removeStep(list ID, i int) {
-	setActions(list, slices.Delete(slices.Clone(actionsIn(list)), i, i+1))
+func (f *classic) removeStep(list ID, i int) changes {
+	return setActions(list, slices.Delete(slices.Clone(actionsIn(list)), i, i+1))
 }
 
-func (f *classic) moveStep(list ID, from, to int) {
-	setActions(list, moved(actionsIn(list), from, to))
+func (f *classic) moveStep(list ID, from, to int) changes {
+	return setActions(list, moved(actionsIn(list), from, to))
 }
 
-func (f *classic) setStep(list ID, i int, s Step) (changed bool) {
+func (f *classic) setStep(list ID, i int, s Step) changes {
 	actions := actionsIn(list)
-	return len(actions) > 0 && setAction(list, i, s.action(actions[i]))
+	if len(actions) == 0 {
+		return nil
+	}
+	return setAction(list, i, s.action(actions[i]))
 }
 
-func setAction(list ID, i int, a ccf.Action) (changed bool) {
+func setAction(list ID, i int, a ccf.Action) changes {
 	actions := slices.Clone(actionsIn(list))
 	old := actions[i]
 	old.Span, a.Span = ccf.Span{}, ccf.Span{}
 	if a == old {
-		return false
+		return nil
 	}
 	actions[i] = a
-	setActions(list, actions)
-	return true
+	return setActions(list, actions)
 }
 
 // setCommand gives the action its own IR code, because other actions can use
 // the old one. In a colour file, that code gets an empty prefix, because the old
 // prefix can name the old command.
-func (f *classic) setCommand(list ID, i int, s Step, hex string) (changed bool, err error) {
+func (f *classic) setCommand(list ID, i int, s Step, hex string) (changes, error) {
 	old := actionsIn(list)[i]
 	if old.Type != ccf.ActionIRCode {
 		old = ccf.Action{Type: ccf.ActionIRCode}
 	}
 	// This also keeps a code that the parser refuses.
 	if old.IRCode != nil && strings.EqualFold(strings.Join(strings.Fields(hex), " "), ccf.FormatProntoHex(old.IRCode.Data)) {
-		return false, nil
+		return nil, nil
 	}
 	data, err := ccf.ParseProntoHex(hex)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	old.IRCode = &ccf.IRCode{Name: s.code.Name, Data: data}
 	return setAction(list, i, old), nil

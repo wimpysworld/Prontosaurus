@@ -172,7 +172,6 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	s.add.act = func() {
 		to := min(d.Step+1, len(all))
 		d.InsertStep(list, to, document.NewStep(document.KindWait)) // Waiting needs no target.
-		d.SelectStep(to)
 		s.at = stepPosition{}
 	}
 	s.remove.act = func() {
@@ -180,14 +179,12 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 			c.SetFocused(&s.add, true) // Remove goes away.
 		}
 		d.RemoveStep(list, d.Step)
-		d.SelectStep(max(0, min(d.Step, len(all)-2)))
 		s.at = stepPosition{}
 	}
 	move := func(by int) func() {
 		return func() {
 			if to := d.Step + by; to >= 0 && to < len(all) {
 				d.MoveStep(list, d.Step, to)
-				d.SelectStep(to)
 				s.at.index = to // Keep a draft and a wrong entry.
 			}
 		}

@@ -42,6 +42,7 @@ type window struct {
 	failure          string
 	name, file       bw.Text
 	open, save, copy control
+	undo, redo       control
 	mocha, latte     control
 	navigation       navigation
 	canvas           canvas
@@ -89,6 +90,9 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.save.text, w.copy.text = "Save", "Save As"
 	w.save.act = func() { w.saveFile(false, func() {}) }
 	w.copy.act = func() { w.saveFile(true, func() {}) }
+	w.undo.text, w.redo.text = "Undo", "Redo"
+	w.undo.off, w.redo.off = !w.doc.CanUndo(), !w.doc.CanRedo()
+	w.undo.act, w.redo.act = func() { w.turn(false) }, func() { w.turn(true) }
 	// Until the person chooses, Guigui follows the colour mode of the system.
 	w.mocha.text, w.latte.text = "Mocha", "Latte"
 	w.mocha.selected, w.latte.selected = theme == &mocha, theme == &latte
@@ -103,7 +107,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&w.properties)
 	w.navigation.doc, w.canvas.doc, w.properties.doc = &w.doc, &w.doc, &w.doc
 	w.canvas.failure = w.failure
-	w.properties.form.choose = w.importImage
+	w.properties.form.choose, w.properties.form.turn = w.importImage, w.turn
 	w.navigation.ring, w.canvas.screen.ring, w.properties.form.ring = w.ring, w.ring, w.ring
 	for _, v := range slices.Concat(w.controls(), w.canvas.controls()) {
 		v.ring = w.ring
@@ -117,7 +121,7 @@ func (w *window) controls() []*control {
 	if w.doc.File().IsZero() {
 		return []*control{&w.open, &w.mocha, &w.latte}
 	}
-	return []*control{&w.open, &w.save, &w.copy, &w.mocha, &w.latte}
+	return []*control{&w.open, &w.save, &w.copy, &w.undo, &w.redo, &w.mocha, &w.latte}
 }
 
 // stops returns the widgets in the order that Tab visits them.
@@ -160,9 +164,28 @@ func (w *window) commitEntries() (guigui.Widget, string) {
 	return at, missing + " to finish the action first."
 }
 
+// turn undoes the last edit, or does it again.
+func (w *window) turn(again bool) {
+	act, can := w.doc.Undo, w.doc.CanUndo()
+	if again {
+		act, can = w.doc.Redo, w.doc.CanRedo()
+	}
+	if !can {
+		return
+	}
+	w.canvas.screen.held = document.ID{} // A drag must not repeat the move.
+	act()
+	w.properties.form.steps.at = stepPosition{} // Load the draft again.
+	w.navigation.bringIntoView(w.navigation.shown())
+}
+
 func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
-	if shortcutSave() {
+	if shortcut(c, "s", ebiten.KeyS) {
 		w.saveFile(ebiten.IsKeyPressed(ebiten.KeyShift), func() {})
+		return guigui.HandleInputByWidget(w)
+	}
+	if undo, redo := shortcutHistory(c); undo || redo {
+		w.turn(redo)
 		return guigui.HandleInputByWidget(w)
 	}
 	if !inpututil.IsKeyJustPressed(ebiten.KeyTab) {
@@ -255,6 +278,7 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	stops := w.controls()
 	for i := len(stops) - 1; i >= 0; i-- {
 		size := stops[i].Measure(c, guigui.Constraints{})
+		size.X = 3 * u // At the minimum width, the file name needs the rest.
 		at.X -= size.X
 		at.Y = bar.Min.Y + (bar.Dy()-size.Y)/2
 		l.LayoutWidget(stops[i], image.Rectangle{Min: at, Max: at.Add(size)})

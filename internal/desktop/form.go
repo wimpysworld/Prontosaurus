@@ -23,6 +23,7 @@ type field struct {
 	owner          any    // What the entry belongs to.
 	value          string // The value in the document when the entry last agreed with it.
 	failure        string // Why the last commit changed nothing.
+	turn           func(again bool)
 }
 
 // build shows value. It keeps an unfinished or a wrong entry until it gets
@@ -51,7 +52,20 @@ func (f *field) build(a *guigui.ChildAdder, label string, owner any, value strin
 			f.value = text
 		}
 	})
-	f.input.OnHandleButtonInput(func(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {
+	f.input.OnHandleButtonInput(func(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
+		// Guigui takes these keys even when the entry has nothing to undo.
+		if undo, redo := shortcutHistory(c); undo || redo {
+			unfinished := f.input.Value() != f.value
+			switch {
+			case undo && unfinished:
+				f.input.Undo()
+			case redo && f.input.CanRedo():
+				f.input.Redo()
+			case !unfinished:
+				f.turn(redo)
+			}
+			return guigui.HandleInputByWidget(&f.input)
+		}
 		enter := inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)
 		if !enter || ebiten.IsKeyPressed(ebiten.KeyShift) {
 			return guigui.HandleInputResult{}
@@ -80,7 +94,8 @@ type form struct {
 	guigui.DefaultWidget
 	doc    *document.Document
 	choose func(button document.ID, pressed bool)
-	scroll *bw.Panel // The panel that contains the form.
+	turn   func(again bool) // Undoes the last edit, or does it again.
+	scroll *bw.Panel        // The panel that contains the form.
 
 	ring bool
 
@@ -143,6 +158,9 @@ func (v *form) stops() []guigui.Widget {
 func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.steps.doc = v.doc
 	v.steps.build(c, a, v.ring)
+	for _, f := range v.fields() {
+		f.turn = v.turn
+	}
 	if button := v.button(); !button.IsZero() {
 		v.buildButton(a, v.doc.Selected(), button)
 		if v.doc.Traits().HasImages {

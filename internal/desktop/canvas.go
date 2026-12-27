@@ -187,6 +187,7 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 	}
 	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || v.held != v.doc.Selected() {
 		v.held = document.ID{}
+		v.doc.EndDrag()
 		return guigui.HandleInputResult{}
 	}
 	// A click that is not quite still must not move the button.
@@ -195,7 +196,7 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 		v.moves = true
 	}
 	if v.moves {
-		v.doc.MoveTo(v.held, nativePixel(at, origin, pixel).Sub(v.grip))
+		v.doc.Drag(v.held, nativePixel(at, origin, pixel).Sub(v.grip))
 	}
 	return guigui.HandleInputByWidget(v)
 }
@@ -233,7 +234,7 @@ func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui
 	} {
 		if repeats(key) {
 			at, _ := v.doc.Bounds(v.doc.Selected())
-			v.doc.MoveTo(v.doc.Selected(), at.Add(by))
+			v.doc.Drag(v.doc.Selected(), at.Add(by))
 			return guigui.HandleInputByWidget(v)
 		}
 	}

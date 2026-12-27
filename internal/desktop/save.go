@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"path/filepath"
-	"runtime"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -207,22 +206,28 @@ func (q *question) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) 
 	return guigui.AbortHandlingInputByWidget(q)
 }
 
-// shortcutSave reports whether the person pressed Ctrl+S, or Command+S on
-// macOS.
-func shortcutSave() bool {
-	modifier := ebiten.KeyControl
-	if runtime.GOOS == "darwin" {
-		modifier = ebiten.KeyMeta
-	}
-	if !ebiten.IsKeyPressed(modifier) {
+// shortcut reports whether the person pressed a key with Ctrl, or with Command on
+// macOS. The name is what the key types, and key is its place when no key has
+// that name.
+func shortcut(c *guigui.Context, name string, key ebiten.Key) bool {
+	if !ebiten.IsKeyPressed(c.KeyBindingMode().ShortcutModifierKey()) {
 		return false
 	}
 	// Ebitengine names a key by its position on a United States keyboard.
-	key := ebiten.KeyS
 	for k := ebiten.Key(0); k <= ebiten.KeyMax; k++ {
-		if ebiten.KeyName(k) == "s" {
+		if ebiten.KeyName(k) == name {
 			key = k
 		}
 	}
 	return inpututil.IsKeyJustPressed(key)
+}
+
+// shortcutHistory reports whether the person pressed the keys for undo or redo.
+func shortcutHistory(c *guigui.Context) (undo, redo bool) {
+	if shortcut(c, "z", ebiten.KeyZ) {
+		again := ebiten.IsKeyPressed(ebiten.KeyShift)
+		return !again, again
+	}
+	// With an Emacs keymap, Ctrl+Y pastes in a text input.
+	return false, !c.KeyBindingMode().UsesEmacsKeymap() && shortcut(c, "y", ebiten.KeyY)
 }
