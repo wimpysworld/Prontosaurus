@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
+	"image/png"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,15 +19,17 @@ import (
 // The ProntoNEO dialect has the records of a Pronto NG file with other element
 // names. Each record has its own section, such as <Labels><label/></Labels>, and
 // comes before the record that uses it. A type in hexadecimal selects the kind
-// of a record. Controls and hard keys share the item records and their ids.
+// of a record. Controls and hard keys share the item records and their ids. An
+// iPronto file has the same dialect, with more elements.
 
 // Family is a group of remotes whose files have the same XML dialect.
 type Family int
 
 // The families of remotes.
 const (
-	NG  Family = iota
-	NEO        // ProntoNEO and the Marantz RC3200.
+	NG      Family = iota
+	NEO            // ProntoNEO and the Marantz RC3200.
+	IPronto        // TSi6400.
 )
 
 // neoTypes are the TSU500, RC3200, RU930 and TSU501.
@@ -33,23 +37,50 @@ var neoTypes = []string{"000", "001", "002", "006"}
 
 // Family returns the dialect of the XML.
 func (v Variant) Family() Family {
-	if v.Version == "001.000" && slices.Contains(neoTypes, v.Type) {
+	switch {
+	case v.Version == "001.000" && slices.Contains(neoTypes, v.Type):
 		return NEO
+	case v.Type == "004" && (v.Version == "003.000" || v.Version == "003.100"):
+		return IPronto
 	}
 	return NG
 }
 
-func (f *File) neo() bool { return f.Variant.Family() == NEO }
+// neo reports whether the file has the dialect, also for an iPronto.
+func (f *File) neo() bool     { return f.Variant.Family() != NG }
+func (f *File) ipronto() bool { return f.Variant.Family() == IPronto }
+
+// PageSize returns the size of a page in pixels.
+func (f *File) PageSize() Size {
+	switch f.Variant.Family() {
+	case NEO:
+		return Size{neoWidth, neoHeight}
+	case IPronto:
+		// The page is wider without the tools bar of the remote.
+		tools := f.Root
+		for _, name := range []string{"SegHeaders", "segheader", "toolsenable"} {
+			if tools = tools.Child(name); tools == nil {
+				return Size{582, 468}
+			}
+		}
+		if strings.TrimSpace(tools.Text) == "0" {
+			return Size{628, 468}
+		}
+		return Size{582, 468}
+	}
+	return Size{240, 320}
+}
 
 // The types of the records.
 const (
 	neoButton      = 0x3101
+	iprontoPanel   = 0xf000
 	neoStartDevice = 0x8004
 
 	neoSystem = 0x80 // This bit marks an item with a system function.
 )
 
-// The page area of a remote. It starts below a bar of neoTop pixels, and the
+// The page area of a ProntoNEO. It starts below a bar of neoTop pixels, and the
 // file has that bar in each position.
 const (
 	neoWidth  = 100
@@ -57,15 +88,36 @@ const (
 	neoTop    = 21
 )
 
+// top returns the height of the bar that each position has.
+func (v Variant) top() int {
+	if v.Family() == NEO {
+		return neoTop
+	}
+	return 0
+}
+
 // The limits of the vendor editor.
 const (
 	neoMaxActions = 250
 	neoMaxLabel   = 100
+
+	iprontoMaxItems = 255 // On a page.
 )
 
 var (
 	neoGreys = []Color{{}, {0x55, 0x55, 0x55}, {0xaa, 0xaa, 0xaa}, {0xff, 0xff, 0xff}}
 	neoFonts = []Font{{"STANDARD", 8}, {"STANDARD", 10}, {"STANDARD", 12}}
+
+	iprontoFonts = []Font{
+		{"NONE", 0},
+		{"STANDARD", 8},
+		{"STANDARD", 10},
+		{"STANDARD", 12},
+		{"STANDARD", 14},
+		{"STANDARD", 16},
+		{"STANDARD", 18},
+		{"STANDARD", 20},
+	}
 )
 
 // neoType returns the type of a record, or 0 for one that is not a number.
@@ -117,6 +169,10 @@ func (d *decoder) neoFile(f *File, members map[string]*Member) {
 		s.DeviceType = value(d, s.Element, "udp_rcsdeviceid", parseText)
 		s.CodeSet = value(d, s.Element, "udp_rcscodesetid", parseText)
 		s.Brand = value(d, s.Element, "udp_rcsbrandid", parseText)
+		// The name of a network extender stays in the XML only.
+		if e := s.Element.Child("netx_hostname"); e != nil {
+			e.Known = true
+		}
 	}
 	for _, a := range f.Actions {
 		d.neoAction(a)
@@ -144,6 +200,9 @@ func (d *decoder) neoFile(f *File, members map[string]*Member) {
 		m.Next = ref(d, m.Element, "next", d.devices)
 		m.Settings = ref(d, m.Element, "extdata", d.settings)
 		m.Keys = refs(d, m.Element, "key", d.keys)
+		if f.ipronto() {
+			m.Hidden = value(d, m.Element, "Hidden", strconv.ParseBool)
+		}
 	}
 	if root := f.neoRoot(); root == nil {
 		d.fail(f.Root, "it has no cfroot element")
@@ -214,6 +273,13 @@ func (f *File) startDevice() *Device {
 	return nil
 }
 
+// isWatchDevice reports whether the programme guide of an iPronto uses a device to
+// change the channel.
+func isWatchDevice(e *Element) bool {
+	watch := e.Child("watchdevice")
+	return watch != nil && strings.TrimSpace(watch.Text) != "0"
+}
+
 func (d *decoder) neoAction(a *Action) {
 	e := a.Element
 	pointers := func(kind string) {
@@ -281,10 +347,15 @@ func (d *decoder) neoLabel(s *String) {
 func (d *decoder) neoItem(i *Item) {
 	e := i.Element
 	kind := neoType(e)
-	if kind&^neoSystem != neoButton {
+	ipronto := d.variant.Family() == IPronto
+	switch {
+	case kind&^neoSystem == neoButton:
+		i.Kind, i.System = ItemButton, kind&neoSystem != 0
+	case ipronto && kind == iprontoPanel:
+		i.Kind = ItemPanel
+	default:
 		return
 	}
-	i.Kind, i.System = ItemButton, kind&neoSystem != 0
 	number := func(name string, lowest, highest int) Value[int] {
 		return value(d, e, name, func(s string) (int, error) {
 			n, err := parseNumbers(s, 1, lowest, highest)
@@ -292,19 +363,36 @@ func (d *decoder) neoItem(i *Item) {
 		})
 	}
 	colour := func(name string) Value[Color] {
+		if ipronto {
+			return value(d, e, name+"_RGB", parseColor)
+		}
 		n := number(name, 0, len(neoGreys)-1)
 		return Value[Color]{n.Span, neoGreys[max(0, min(n.Value, len(neoGreys)-1))]}
 	}
 	i.BGColor, i.TextColor = colour("color_normal"), colour("color_txt_normal")
 	i.BGColorPressed, i.TextColorPressed = colour("color_pressed"), colour("color_txt_pressed")
-	font := number("font", 0, len(neoFonts)-1)
-	i.Font = Value[Font]{font.Span, neoFonts[max(0, min(font.Value, len(neoFonts)-1))]}
+	if ipronto {
+		font := number("font", 0, 0xff)
+		i.Font = Value[Font]{font.Span, Font{"STANDARD", font.Value}}
+		if font.Value == 0 {
+			i.Font.Value.Name = "NONE"
+		}
+	} else {
+		font := number("font", 0, len(neoFonts)-1)
+		i.Font = Value[Font]{font.Span, neoFonts[max(0, min(font.Value, len(neoFonts)-1))]}
+	}
 	x, y := number("position_x", -0x8000, 0x7fff), number("position_y", -0x8000, 0x7fff)
-	i.Position = Value[Point]{x.Span, Point{x.Value, y.Value - neoTop}}
+	i.Position = Value[Point]{x.Span, Point{x.Value, y.Value - d.variant.top()}}
 	width, height := number("dimension_width", 0, 0x7fff), number("dimension_height", 0, 0x7fff)
 	i.Size = Value[Size]{width.Span, Size{width.Value, height.Value}}
-	i.BitmapNormal = ref(d, e, "bitmap_normal", d.bitmaps)
-	i.BitmapPressed = ref(d, e, "bitmap_pressed", d.bitmaps)
+	if i.BitmapNormal = ref(d, e, "bitmap_normal", d.bitmaps); i.Kind == ItemPanel {
+		if i.BitmapNormal.Element != nil {
+			i.Bitmaps = []Ref[Bitmap]{i.BitmapNormal}
+		}
+		i.BitmapNormal = Ref[Bitmap]{}
+	} else {
+		i.BitmapPressed = ref(d, e, "bitmap_pressed", d.bitmaps)
+	}
 	i.Label = ref(d, e, "label", d.strings)
 	i.ActionList = ref(d, e, "actionlist", d.lists)
 }
@@ -338,8 +426,33 @@ func (f *File) layout(text string) string {
 var oneComment = regexp.MustCompile(`^\s*<!--[^<>]*-->\s*$`)
 
 // neoParts returns the text that an added part starts from. A new device has the
-// keys of the start device, because they depend on the remote.
+// keys of the start device, because they depend on the remote. An iPronto file has
+// no text for a new device.
 func (f *File) neoParts() string {
+	if f.ipronto() {
+		const place = `
+				<font>14</font>
+				<position_x>231</position_x>
+				<position_y>214</position_y>
+				<dimension_width>120</dimension_width>
+				<dimension_height>40</dimension_height>
+				<label id="0"/>`
+		return f.layout(`<Parts><item id="0">
+				<type>3101</type>
+				<color_txt_normal_RGB>0 0 0</color_txt_normal_RGB>
+				<color_txt_pressed_RGB>255 255 255</color_txt_pressed_RGB>
+				<color_normal_RGB>170 170 170</color_normal_RGB>
+				<color_pressed_RGB>0 0 0</color_pressed_RGB>` + place + `
+				<actionlist id="0"/>
+			</item><item id="0">
+				<type>F000</type>
+				<color_normal_RGB>255 255 255</color_normal_RGB>
+				<color_txt_normal_RGB>0 0 0</color_txt_normal_RGB>` + place + `
+			</item><page id="0">
+				<type>4101</type>
+				<name id="0"/>
+			</page></Parts>`)
+	}
 	var b strings.Builder
 	b.WriteString(`<Parts><item id="0">
 				<type>3101</type>
@@ -568,14 +681,29 @@ func NewNEOBitmap(img image.Image) (*Bitmap, error) {
 	return &Bitmap{Member: &Member{Data: out.Bytes()}}, err
 }
 
-// checkNEOBitmap refuses an image that the remote cannot show.
-func checkNEOBitmap(data []byte) error {
-	config, err := bmp.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return errors.New("an image of a ProntoNEO file must be a BMP image")
+// NewIProntoBitmap returns an image record for SetImage on an iPronto. It is a PNG
+// image on white, because no real file shows how the remote draws transparency.
+func NewIProntoBitmap(img image.Image) (*Bitmap, error) {
+	flat := image.NewNRGBA(image.Rectangle{Max: img.Bounds().Size()})
+	draw.Draw(flat, flat.Rect, image.White, image.Point{}, draw.Src)
+	draw.Draw(flat, flat.Rect, img, img.Bounds().Min, draw.Over)
+	var out bytes.Buffer
+	err := png.Encode(&out, flat)
+	return &Bitmap{Member: &Member{Data: out.Bytes()}}, err
+}
+
+// checkNEOBitmap refuses a new image that the remote cannot show.
+func (f *File) checkNEOBitmap(data []byte) error {
+	decode, reason := bmp.DecodeConfig, "an image of a ProntoNEO file must be a BMP image"
+	if f.ipronto() {
+		decode, reason = png.DecodeConfig, "a new image of an iPronto file must be a PNG image"
 	}
-	if config.Width > neoWidth || config.Height > neoHeight {
-		return fmt.Errorf("the image is %d x %d, and the limit is %d x %d", config.Width, config.Height, neoWidth, neoHeight)
+	config, err := decode(bytes.NewReader(data))
+	if err != nil {
+		return errors.New(reason)
+	}
+	if page := f.PageSize(); config.Width > page.Width || config.Height > page.Height {
+		return fmt.Errorf("the image is %d x %d, and the limit is %d x %d", config.Width, config.Height, page.Width, page.Height)
 	}
 	return nil
 }

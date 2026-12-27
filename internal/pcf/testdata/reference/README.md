@@ -46,3 +46,17 @@ Prontosaurus wrote the labels, images and layout. The bytes of the learned code 
 | --- | --- |
 | Action `0D33` | The vendor editor can write it. No real file has one |
 | Action `0DFF` | Invented, to test that an unknown action keeps its bytes |
+
+# iPronto reference example
+
+`ipronto-example.icf` is test data for an iPronto (ICF) configuration, with the comment `Type:004`, `Version:003.100`. `ipronto.py` writes it, and needs only the Python standard library:
+
+```
+python3 -I ipronto.py ..
+```
+
+Prontosaurus wrote the labels, images and layout. The network name `example-extender` and the numbers of the code database are invented. Each structure follows real ICF files, which are not in this repository, with this exception:
+
+| Structure | Source |
+| --- | --- |
+| Elements `glow` and `hint` of the button "Power" | Invented, to test that unknown elements keep their bytes and their places |

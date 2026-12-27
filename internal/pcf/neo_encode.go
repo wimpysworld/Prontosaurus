@@ -118,7 +118,8 @@ func (w *writer) encodeNEO() ([]byte, error) {
 	w.each(line, end, w.write)
 
 	home := f.Home.Target
-	if home != nil && home.Element != nil && f.FirstDevice.Target != nil {
+	// An iPronto file has no devicemodule.
+	if home != nil && home.Element != nil && f.FirstDevice.Target != nil && (!f.ipronto() || f.neoRoot().Child("devicemodule") != nil) {
 		old := ""
 		if next := home.Element.Child("next"); next != nil {
 			old = next.Attr("id")
@@ -214,7 +215,7 @@ func (w *writer) number(r any, _ int) {
 	t := w.tables[neoSection(r)]
 	id := t.last + 1
 	if image, ok := r.(*Bitmap); ok {
-		if err := checkNEOBitmap(image.Member.Data); err != nil {
+		if err := w.file.checkNEOBitmap(image.Member.Data); err != nil {
 			w.err = cmp.Or(w.err, err)
 		}
 		id, _ = w.newImage(image, id)
@@ -261,7 +262,7 @@ func (w *writer) write(r any, at int) {
 				text += "\n\t\t\t" + refText(w, "action", a, "Actions")
 			}
 		case *Bitmap:
-			text = fmt.Sprintf("\n\t\t\t\t<type>1800</type>\n\t\t\t\t<data>.\\Bitmaps\\Bitmap_id%d.bmp</data>", id)
+			text = fmt.Sprintf("\n\t\t\t\t<type>1800</type>\n\t\t\t\t<data>.\\Bitmaps\\Bitmap_id%d.%s</data>", id, r.extension())
 		default:
 			w.refuse("a new record of the %s table has no text to start from", section)
 		}
@@ -329,14 +330,24 @@ func (w *writer) neoRecord(r any, e *Element) {
 		setRef(w, e, "label", r.Label, "Labels")
 	case *Page:
 		if r.Hidden.Value {
-			w.refuse("a ProntoNEO file cannot hide a page")
+			w.refuse("this kind of file cannot hide a page")
+		}
+		if n := len(r.Items); f.ipronto() && n > max(iprontoMaxItems, count(e, "item")) {
+			w.refuse("a page can have only %d controls", iprontoMaxItems)
 		}
 		setRef(w, e, "name", r.Name, "Labels")
 		setRefs(w, e, "item", r.Items, "Items")
 		setRef(w, e, "next", r.Next, "Pages")
 	case *Device:
-		if r.Hidden.Value {
-			w.refuse("a ProntoNEO file cannot hide a device")
+		switch {
+		case e.Child("Hidden") != nil && f.ipronto():
+			w.hidden(e, r.Hidden.Value)
+		case r.Hidden.Value:
+			w.refuse("this file cannot hide the device")
+		}
+		// Exactly one device can be the watch device, so a copy is not.
+		if f.ipronto() && r.Element == nil && isWatchDevice(e) {
+			w.value(e, "watchdevice", "0")
 		}
 		next := r.Next
 		if r == f.Home.Target {
@@ -349,16 +360,10 @@ func (w *writer) neoRecord(r any, e *Element) {
 		setRefs(w, e, "key", r.Keys, "Items")
 	case *Settings:
 		if r.Channel.Value != "" || r.Extender.Value != "" {
-			w.refuse("a ProntoNEO file has no radio settings")
+			w.refuse("this kind of file has no radio settings")
 		}
 	case *ActionList:
-		old := 0
-		for _, c := range e.Children {
-			if c.Name == "action" {
-				old++
-			}
-		}
-		w.checkList(r, old)
+		w.checkList(r, count(e, "action"))
 		w.eol = f.layout("\n\t\t\t")
 		setRefs(w, e, "action", r.Actions, "Actions")
 	case *Action:
@@ -379,6 +384,16 @@ func (w *writer) neoRecord(r any, e *Element) {
 			setRef(w, e, "buttonptr", r.Button, "Items")
 		}
 	}
+}
+
+func count(e *Element, name string) int {
+	n := 0
+	for _, c := range e.Children {
+		if c.Name == name {
+			n++
+		}
+	}
+	return n
 }
 
 func (w *writer) neoLabel(e *Element, raw []byte) {
@@ -407,19 +422,20 @@ func (w *writer) neoLabel(e *Element, raw []byte) {
 }
 
 func (w *writer) neoItem(r *Item, e *Element) {
-	switch r.Kind {
-	case "":
+	ipronto, top := w.file.ipronto(), w.file.Variant.top()
+	switch {
+	case r.Kind == "":
 		return
-	case ItemButton:
+	case r.Kind == ItemButton, r.Kind == ItemPanel && ipronto:
 	default:
-		w.refuse("a ProntoNEO page can have only buttons")
+		w.refuse("a page of this file cannot have this kind of control")
 		return
 	}
 	if r.TextAlignment.Value != "" {
-		w.refuse("a ProntoNEO file has no text alignment")
+		w.refuse("this kind of file has no text alignment")
 	}
 	old := &Item{Record: Record{Element: e}}
-	(&decoder{}).neoItem(old)
+	(&decoder{variant: w.file.Variant}).neoItem(old)
 	number := func(name string, old, now int) {
 		if old != now {
 			w.value(e, name, strconv.Itoa(now))
@@ -434,6 +450,16 @@ func (w *writer) neoItem(r *Item, e *Element) {
 		{"color_pressed", old.BGColorPressed.Value, r.BGColorPressed.Value},
 		{"color_txt_pressed", old.TextColorPressed.Value, r.TextColorPressed.Value},
 	} {
+		if ipronto {
+			switch name := c.name + "_RGB"; {
+			case c.old == c.now:
+			case e.Child(name) == nil: // A panel has no pressed colours.
+				w.refuse("a control has no %s", name)
+			default:
+				w.value(e, name, fmt.Sprintf("%d %d %d", c.now.R, c.now.G, c.now.B))
+			}
+			continue
+		}
 		now := slices.Index(neoGreys, c.now)
 		if now < 0 {
 			w.refuse("a ProntoNEO file has only 4 greys")
@@ -441,19 +467,49 @@ func (w *writer) neoItem(r *Item, e *Element) {
 		}
 		number(c.name, slices.Index(neoGreys, c.old), now)
 	}
-	if font := slices.Index(neoFonts, r.Font.Value); font < 0 {
+	switch font := slices.Index(neoFonts, r.Font.Value); {
+	case ipronto && r.Font.Value == old.Font.Value: // It can be one that the vendor editor does not have.
+	case ipronto && !slices.Contains(iprontoFonts, r.Font.Value):
+		w.refuse("an iPronto file has only fonts of 8 to 20 points in steps of 2")
+	case ipronto:
+		number("font", old.Font.Value.Size, r.Font.Value.Size)
+	case font < 0:
 		w.refuse("a ProntoNEO file has only fonts of 8, 10 and 12 points")
-	} else {
+	default:
 		number("font", slices.Index(neoFonts, old.Font.Value), font)
 	}
 	number("position_x", old.Position.Value.X, r.Position.Value.X)
-	number("position_y", old.Position.Value.Y+neoTop, r.Position.Value.Y+neoTop)
+	number("position_y", old.Position.Value.Y+top, r.Position.Value.Y+top)
 	number("dimension_width", old.Size.Value.Width, r.Size.Value.Width)
 	number("dimension_height", old.Size.Value.Height, r.Size.Value.Height)
-	setRef(w, e, "bitmap_normal", r.BitmapNormal, "Bitmaps")
-	setRef(w, e, "bitmap_pressed", r.BitmapPressed, "Bitmaps")
+	if r.Kind == ItemPanel {
+		var image Ref[Bitmap]
+		if len(r.Bitmaps) > 0 {
+			image = r.Bitmaps[0]
+		}
+		w.neoImage(e, "bitmap_normal", image)
+	} else {
+		w.neoImage(e, "bitmap_normal", r.BitmapNormal)
+		w.neoImage(e, "bitmap_pressed", r.BitmapPressed)
+	}
 	setRef(w, e, "label", r.Label, "Labels")
 	setRef(w, e, "actionlist", r.ActionList, "ActionLists")
+}
+
+// neoImage is setRef for an image. An iPronto control has its images directly after
+// its colours, and a ProntoNEO one after its size.
+func (w *writer) neoImage(e *Element, name string, r Ref[Bitmap]) {
+	if !w.file.ipronto() || e.Child(name) != nil || r.Target == nil {
+		setRef(w, e, name, r, "Bitmaps")
+		return
+	}
+	at := e.Content.Offset
+	for _, c := range e.Children {
+		if c.Name == "type" || strings.HasPrefix(c.Name, "color_") || c.Name == "bitmap_normal" && name == "bitmap_pressed" {
+			at = c.Offset + c.Length
+		}
+	}
+	w.Insert(e, at, w.eol+refText(w, name, Ref[Bitmap]{Target: r.Target}, "Bitmaps"))
 }
 
 // neoPage returns the page of a jump, or the page that holds the button of a new

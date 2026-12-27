@@ -50,8 +50,9 @@ type checker struct {
 	// has the path of its first owner.
 	placed map[any]bool
 	// use gets each action of each control, also when controls share a list.
-	use func(o owner, n int, a *Action)
-	neo bool // The file is a ProntoNEO one.
+	use  func(o owner, n int, a *Action)
+	neo  bool // The file has the ProntoNEO dialect.
+	size Size // The area for the controls of a page.
 }
 
 const goodCopy = "Open a good copy of the file."
@@ -111,7 +112,10 @@ func link[T any](c *checker, o owner, target string, r Ref[T]) {
 }
 
 func (c *checker) file(f *File) {
-	c.neo = f.neo()
+	c.neo, c.size = f.neo(), f.PageSize()
+	if f.ipronto() {
+		c.size.Width++ // The images of the vendor editor for a full page have one more pixel.
+	}
 	file := owner{path: "file", place: ccf.WholeFile}
 	for _, root := range []struct {
 		name string
@@ -253,9 +257,9 @@ func (c *checker) item(parent owner, i *Item) {
 		c.report(ccf.Warning, o, "Prontosaurus does not know the kind of this control.", ccf.NoFix+" A save keeps the control.", "Its kind is unknown.")
 	}
 	if at, size := i.Position.Value, i.Size.Value; c.neo && i.Kind != "" &&
-		(at.X < 0 || at.Y < 0 || at.X+size.Width > neoWidth || at.Y+size.Height > neoHeight) {
+		(at.X < 0 || at.Y < 0 || at.X+size.Width > c.size.Width || at.Y+size.Height > c.size.Height) {
 		c.report(ccf.Warning, o, "A part of this control is outside the page.", "Move the control, or make it smaller.",
-			"It is outside the page of %d x %d.", neoWidth, neoHeight)
+			"It is outside the page of %d x %d.", c.size.Width, c.size.Height)
 	}
 	link(c, o, "string", i.Label)
 	c.bitmap(o, i.BitmapNormal)

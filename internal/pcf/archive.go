@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"regexp"
 	"slices"
@@ -36,7 +37,7 @@ func parseComment(comment string) (Variant, error) {
 		return Variant{}, fmt.Errorf("%w: pcf: the archive comment %q is not a Pronto NG variant", ccf.ErrOtherFile, comment)
 	}
 	v := Variant{Type: match[1], Version: match[2]}
-	if v.Family() == NEO {
+	if v.Family() != NG {
 		return v, nil
 	}
 	switch v.Version {
@@ -52,7 +53,7 @@ func parseComment(comment string) (Variant, error) {
 	return Variant{}, fmt.Errorf("%w: pcf: the variant in the archive comment %q is not supported", ccf.ErrUnsupported, comment)
 }
 
-var pngStart = []byte("\x89PNG")
+var pngStart, jpegStart = []byte("\x89PNG"), []byte("\xff\xd8")
 
 // Image decodes the pixels as stored, without the transparency mode.
 func (b *Bitmap) Image() (image.Image, error) {
@@ -66,8 +67,11 @@ func (b *Bitmap) Image() (image.Image, error) {
 	}
 	data := b.Member.Data
 	decodeConfig, decode := bmp.DecodeConfig, bmp.Decode
-	if bytes.HasPrefix(data, pngStart) {
+	switch {
+	case bytes.HasPrefix(data, pngStart):
 		decodeConfig, decode = png.DecodeConfig, png.Decode
+	case bytes.HasPrefix(data, jpegStart):
+		decodeConfig, decode = jpeg.DecodeConfig, jpeg.Decode
 	}
 	config, err := decodeConfig(bytes.NewReader(data))
 	if err != nil {

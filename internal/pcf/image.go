@@ -139,15 +139,18 @@ func (f *File) SetImage(i *Item, pressed bool, b *Bitmap) []func() {
 	return undo
 }
 
+func (b *Bitmap) extension() string {
+	if bytes.HasPrefix(b.Member.Data, pngStart) {
+		return "png"
+	}
+	return "bmp"
+}
+
 // newImage names a new image record with a free id from the lowest one, and
 // returns the id and the text of the record. No member of the original archive
 // has the name in any letter case, because Windows ignores the case.
 func (w *writer) newImage(b *Bitmap, id int) (int, string) {
-	extension := "bmp"
-	if bytes.HasPrefix(b.Member.Data, pngStart) {
-		extension = "png"
-	}
-	name := func() string { return fmt.Sprintf("Bitmaps/Bitmap_id%d.%s", id, extension) }
+	name := func() string { return fmt.Sprintf("Bitmaps/Bitmap_id%d.%s", id, b.extension()) }
 	for w.file.members[archive.Key(name())] != nil {
 		id++
 	}

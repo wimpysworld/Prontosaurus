@@ -2,6 +2,7 @@ package pcf
 
 import (
 	"bytes"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"strconv"
@@ -74,6 +75,10 @@ func Decode(data []byte) (*File, error) {
 	root, err := archive.ParseXML(source.Data)
 	if err == nil && bytes.HasPrefix(source.Data, []byte("\ufeff")) { // No real file has a byte order mark.
 		err = &FormatError{Element: "document", Reason: "it must have one root element and no other text"}
+	}
+	if syntax := (*xml.SyntaxError)(nil); variant.Family() == IPronto && errors.As(err, &syntax) {
+		// The message of the parser can quote a network name.
+		err = fmt.Errorf("ConfigEdit.xml: line %d is not correct XML", syntax.Line)
 	}
 	if err != nil {
 		return nil, prefixed(err)

@@ -157,8 +157,17 @@ func (f *File) newPage(name []byte) *Page {
 	return p
 }
 
+// CannotAddDevice says in one sentence why AddDevice cannot add a device, or
+// returns an empty string.
+func (f *File) CannotAddDevice() string {
+	if f.ipronto() {
+		return "Prontosaurus does not know the code settings of a new iPronto device. Duplicate a device in place of this."
+	}
+	return ""
+}
+
 // AddDevice adds a device with the keys of a real one and with one page, at the
-// end of the main chain.
+// end of the main chain. The caller first checks CannotAddDevice.
 func (f *File) AddDevice(name []byte) (*Device, []func()) {
 	if f.neo() {
 		return f.addNEODevice(name)
@@ -202,8 +211,14 @@ func (f *File) AddPage(d *Device, name []byte) (*Page, []func()) {
 func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
 	var i *Item
 	if f.neo() {
-		i = fresh(f.parts.Child("item"), (&decoder{}).neoItem)
-		i.Kind = kind // The writer refuses a panel.
+		e := f.parts.Child("item")
+		for _, other := range f.parts.Children {
+			if kind == ItemPanel && neoType(other) == iprontoPanel {
+				e = other
+			}
+		}
+		i = fresh(e, (&decoder{variant: f.Variant}).neoItem)
+		i.Kind = kind // The writer refuses a panel on a ProntoNEO.
 	} else {
 		at := slices.IndexFunc(f.parts.Children, func(e *Element) bool { return e.Child(kind) != nil })
 		i = fresh(f.parts.Children[at], (&decoder{}).item)
@@ -862,6 +877,9 @@ func (f *File) CannotDelete(part any) string {
 	case *Device:
 		if part == f.SystemDevice.Target || part == f.Home.Target || f.neo() && part == f.startDevice() {
 			return "the remote needs it"
+		}
+		if f.ipronto() && part.Element != nil && isWatchDevice(part.Element) {
+			return "the programme guide uses it to change the channel"
 		}
 		if _, all := f.chainOf(part); len(all) == 1 {
 			return "it is the only device in its list"
