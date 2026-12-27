@@ -42,7 +42,12 @@ func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	}
 	if !showsRemote(v.doc) {
 		a.AddWidget(&v.note)
-		setNote(&v.note, "This configuration has no "+v.doc.Traits().PanelWord+"s.")
+		word := v.doc.Traits().PanelWord
+		text := "Select a " + word + " in the structure to see it."
+		if !slices.ContainsFunc(v.doc.Rows, func(r document.Row) bool { return !r.Panel.IsZero() }) {
+			text = "This configuration has no " + word + "s."
+		}
+		setNote(&v.note, text)
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
 		return nil
