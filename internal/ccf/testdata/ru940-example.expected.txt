@@ -1,0 +1,66 @@
+file size=1858 sha256=df11ed4a3389fe0f4e3c6305426a1beb47c1b2662ec418a627dba7269041ab7a
+crc pos1=1856 pos2=1856 stored=0x4d06 computed=0x4d06
+header version="Prontosaurus RU940 example" id1="@\xa5Z@_CCF" id2="CCF\x00"
+header modified=2001-02-03 04:05:06
+header capability=0x00020001 attrPos=64 attr=0x00000004 factory=false configReadOnly=false homeReadOnly=true
+header color=false timers=true udb=false
+header models=TS1000(240x220,389120) RU890(240x220,389120) RU940(240x220,1437696)
+home[0] Device#1@1790 name="HOME" attr=0x00 iconUnselected=null iconSelected=null
+  panel[0] Panel#1@1548 name="Home" hidden=false children=1
+    child[0] pos=60,90 Button#1@1328 size=120x40 name="Go to TV" idtag=null font=5(16pt)
+      state inactive,unselected icon=null colors=0x57(fg=3,bg=1)
+      state inactive,selected icon=null colors=0x57(fg=3,bg=1)
+      state active,unselected icon=null colors=0x57(fg=3,bg=1)
+      state active,selected icon=null colors=0x57(fg=3,bg=1)
+      actions ActionList#1@1201 count=1
+        [0] type=3 jump device=Device#2@1725 panel=Panel#2@1567
+device[0] Device#2@1725 name="TV" attr=0x00 iconUnselected=null iconSelected=null
+  key[3 Vol+] ActionList#2@1212 count=1
+    [0] type=1 ir code=IRCode#1@834
+  panel[0] Panel#2@1567 name="Main" hidden=false children=2
+    child[0] pos=10,12 Button#2@1366 size=36x20 name="Power" idtag="pwr" font=2(10pt)
+      state inactive,unselected icon=null colors=0x57(fg=3,bg=1)
+      state inactive,selected icon=null colors=0x57(fg=3,bg=1)
+      state active,unselected icon=Icon#1@76 colors=0xa8(fg=0,bg=2)
+      state active,selected icon=Icon#2@284 colors=0x03(fg=3,bg=0)
+      actions ActionList#3@1223 count=3
+        [0] type=1 ir code=IRCode#2@992
+        [1] type=4 delay ms=750
+        [2] type=2 buttonAlias device=Device#3@1660 button=Button#3@1290
+    child[1] pos=8,60 Frame#1@1442 size=224x150 name="Keys" font=3(12pt) colors=0xa8(fg=0,bg=2) icon=null children=1
+      child[0] pos=12,40 Frame#2@1471 size=120x80 name="Inner" font=1(8pt) colors=0x03(fg=3,bg=0) icon=null children=1
+        child[0] pos=5,7 Button#4@1404 size=70x30 name="Mute" idtag=null font=4(14pt)
+          state inactive,unselected icon=null colors=0x57(fg=3,bg=1)
+          state inactive,selected icon=null colors=0x57(fg=3,bg=1)
+          state active,unselected icon=null colors=0x57(fg=3,bg=1)
+          state active,selected icon=null colors=0x57(fg=3,bg=1)
+          actions ActionList#4@1179 count=1
+            [0] type=1 ir code=IRCode#3@518
+device[1] Device#3@1660 name="DVD" attr=0x00 iconUnselected=null iconSelected=null
+  panel[0] Panel#3@1529 name="Transport" hidden=false children=1
+    child[0] pos=20,30 Button#3@1290 size=36x20 name="Play" idtag=null font=2(10pt)
+      state inactive,unselected icon=null colors=0x57(fg=3,bg=1)
+      state inactive,selected icon=null colors=0x57(fg=3,bg=1)
+      state active,unselected icon=Icon#1@76 colors=0xa8(fg=0,bg=2)
+      state active,selected icon=Icon#2@284 colors=0x03(fg=3,bg=0)
+      actions ActionList#5@1190 count=1
+        [0] type=1 ir code=IRCode#4@676
+macro[0] Device#4@1595 name="Macros" attr=0x00 iconUnselected=null iconSelected=null
+  panel[0] Panel#4@1510 name="Evening" hidden=false children=1
+    child[0] pos=50,80 Button#5@1252 size=140x30 name="Watch DVD" idtag=null font=4(14pt)
+      state inactive,unselected icon=null colors=0x57(fg=3,bg=1)
+      state inactive,selected icon=null colors=0x57(fg=3,bg=1)
+      state active,unselected icon=null colors=0x57(fg=3,bg=1)
+      state active,selected icon=null colors=0x57(fg=3,bg=1)
+      actions ActionList#6@1150 count=3
+        [0] type=2 buttonAlias device=Device#2@1725 button=Button#2@1366
+        [1] type=4 delay ms=2000
+        [2] type=2 buttonAlias device=Device#3@1660 button=Button#3@1290
+macroPanel[0] Panel#5@1500 name="macro" hidden=false children=0
+timers none
+ir IRCode#1@834 name="Learned" bytes=152 code=0000 006d 0022 0002 015a 00ad 0016 0016 0016 0041 0016 0016 0016 0041 0016 0041 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0016 0016 0041 0016 0016 0016 0041 0016 0041 0016 0041 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0041 0016 0041 0016 0041 0016 0041 0016 0041 0016 0041 0016 05f7 015a 0057 0016 0e6c
+icon Icon#1@76 size=36x20 type=0x0100 compressed=false bytes=200 sha256=d0a783fd8453e4581c966fb113fce91a5cc89f84fc28ad64a34b91bbb6d9034a pixels.sha256=3d87ac065caf908eaaef2a83426f6acbe13fa8ea4c5ac9ebe0f41f5e64930521
+icon Icon#2@284 size=36x20 type=0x8100 compressed=true bytes=88 sha256=b8642ddba528b921f26f9c3d233f1d3b84dde8d205229c121c0daa4ae03b69f7 pixels.sha256=420e01d66f08ffc8c1ea919fd5665894aa5552e3d24106afc4b31573eb4c1cb2
+ir IRCode#2@992 name="Learned" bytes=152 code=0000 006d 0022 0002 015a 00ad 0016 0016 0016 0041 0016 0016 0016 0041 0016 0041 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0016 0016 0041 0016 0016 0016 0041 0016 0041 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0041 0016 0041 0016 0041 0016 0041 0016 0041 0016 0041 0016 0041 0016 05f7 015a 0057 0016 0e6c
+ir IRCode#3@518 name="Learned" bytes=152 code=0000 006d 0022 0002 015a 00ad 0016 0016 0016 0041 0016 0016 0016 0041 0016 0041 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0016 0041 0016 0016 0016 0041 0016 0041 0016 0041 0016 0041 0016 0041 0016 0041 0016 05f7 015a 0057 0016 0e6c
+ir IRCode#4@676 name="Learned" bytes=152 code=0000 006d 0022 0002 015a 00ad 0016 0041 0016 0041 0016 0016 0016 0041 0016 0041 0016 0016 0016 0041 0016 0016 0016 0016 0016 0016 0016 0041 0016 0016 0016 0016 0016 0041 0016 0016 0016 0041 0016 0016 0016 0016 0016 0016 0016 0016 0016 0041 0016 0016 0016 0016 0016 0016 0016 0041 0016 0041 0016 0041 0016 0041 0016 0016 0016 0041 0016 0041 0016 0041 0016 05f7 015a 0057 0016 0e6c

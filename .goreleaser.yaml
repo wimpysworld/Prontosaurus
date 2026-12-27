@@ -1,0 +1,66 @@
+version: 2
+
+git:
+  ignore_tags:
+    - latest
+
+before:
+  hooks:
+    - >-
+      sh -c 'case "$GITHUB_REPOSITORY" in
+      ""|/*|*/|*/*/*|*[[:space:][:cntrl:]]*) ;;
+      */*) test -n "$GITHUB_REPOSITORY_OWNER" &&
+      test "$GITHUB_REPOSITORY_OWNER" = "${GITHUB_REPOSITORY%%/*}" && exit 0 ;;
+      esac;
+      echo "set GITHUB_REPOSITORY=owner/repository and GITHUB_REPOSITORY_OWNER=owner before running GoReleaser" >&2; exit 1'
+
+builds:
+  - id: "prontosaurus"
+    main: "./cmd/prontosaurus"
+    binary: "prontosaurus"
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - "-s -w -X main.version={{ .Version }}"
+
+archives:
+  - formats:
+      - binary
+    name_template: "{{ .Binary }}-{{ .Os }}-{{ .Arch }}"
+
+nfpms:
+  - id: packages
+    ids: ["prontosaurus"]
+    package_name: '{{ $name := replace (tolower .ProjectName) "_" "-" }}{{ if or (not (filter $name "^[a-z0-9]")) (lt (len $name) 2) }}pkg-{{ end }}{{ $name }}'
+    formats: [deb, rpm, apk, archlinux]
+    file_name_template: '{{ .ConventionalFileName }}'
+    maintainer: '{{ .Env.GITHUB_REPOSITORY_OWNER }}'
+    description: "Edit Philips Pronto remote control configurations on Linux and macOS \U0001F995"
+    license: "BlueOak-1.0.0"
+    homepage: 'https://github.com/{{ .Env.GITHUB_REPOSITORY }}'
+    bindir: /usr/bin
+
+dockers_v2:
+  - id: "prontosaurus"
+    ids: ["prontosaurus"]
+    dockerfile: Dockerfile
+    images: ["ghcr.io/{{ tolower .Env.GITHUB_REPOSITORY_OWNER }}/{{ $name := replace (replace (tolower (index (split .Env.GITHUB_REPOSITORY \"/\") 1)) \"_\" \"-\") \".\" \"-\" }}{{ if not (filter $name \"^[a-z0-9]\") }}image{{ end }}{{ $name }}{{ if not (filter $name \"[a-z0-9]$\") }}image{{ end }}"]
+    tags:
+      - '{{ .Version }}'
+      - '{{ if and (not .Prerelease) (not .IsSnapshot) }}latest{{ end }}'
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.source: 'https://github.com/{{ .Env.GITHUB_REPOSITORY }}'
+    build_args:
+      BINARY: "prontosaurus"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+
+changelog:
+  sort: asc
+
+release:
+  prerelease: auto
