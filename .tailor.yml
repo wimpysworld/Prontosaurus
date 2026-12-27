@@ -349,7 +349,7 @@ swatches:
     alteration: first-fit
 
   - path: Dockerfile
-    alteration: first-fit
+    alteration: never
 
   - path: .github/workflows/tailor-vendor-hash.yml
     alteration: always
