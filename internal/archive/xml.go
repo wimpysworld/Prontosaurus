@@ -16,6 +16,8 @@ import (
 const (
 	maxDepth = 32
 	maxNodes = 1 << 20
+	// The name of each element holds a copy of its namespace. No real file has one.
+	maxNamespace = 256
 )
 
 // FormatError describes a value that a format cannot accept.
@@ -100,6 +102,11 @@ func ParseXML(data []byte) (*Element, error) {
 		parent := open[len(open)-1]
 		switch token := token.(type) {
 		case xml.StartElement:
+			for _, a := range token.Attr {
+				if (a.Name.Space == "xmlns" || a.Name == (xml.Name{Local: "xmlns"})) && len(a.Value) > maxNamespace {
+					return nil, &FormatError{start, "document", fmt.Sprintf("a namespace has more than %d bytes", maxNamespace)}
+				}
+			}
 			e := &Element{Span: Span{Offset: start}, Name: fullName(token.Name), Attrs: token.Attr, Content: Span{Offset: end}}
 			if len(open) > maxDepth {
 				return nil, &FormatError{start, e.Name, fmt.Sprintf("the elements nest more than %d levels", maxDepth)}
