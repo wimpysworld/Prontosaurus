@@ -12,6 +12,7 @@ import (
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
+	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
@@ -156,6 +157,10 @@ type form struct {
 	head   title
 	bottom rule
 
+	sendWith [2]control // Infrared and RF extender.
+	track    track
+	channel  picker
+
 	name           field
 	numbers        [len(axes)]field
 	move, extender picker
@@ -222,7 +227,7 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 // pickers returns every picker, also those that the selection does not show.
 func (v *form) pickers() []*picker {
 	s := &v.steps
-	all := []*picker{&v.move, &v.extender, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target}
+	all := []*picker{&v.move, &v.extender, &v.channel, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target}
 	for _, w := range v.settings {
 		all = append(all, &w.choice)
 	}
@@ -319,8 +324,14 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			v.buildImages(part.Control)
 		})
 	}
-	if sends := hasFacts(d, document.InSending) || d.Traits().HasExtender; sends && !device.IsZero() && !key && !d.IsTimer() {
-		v.group("Sending", "", func() { v.buildSending(device) })
+	radio, ok := d.Radio(device)
+	fixed := slices.ContainsFunc(d.Facts(), func(f document.Fact) bool { return f.In == document.InSending })
+	switch {
+	case key:
+	case ok:
+		v.group("Sending", "", func() { v.buildSending(device, radio) })
+	case fixed: // A remote without a radio.
+		v.group("Sending", "", func() { v.factsOf(d, document.InSending) })
 	}
 	v.steps.shown = false
 	if list := d.ShownActions(); !button.IsZero() || !device.IsZero() && !list.IsZero() {
@@ -356,10 +367,6 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&v.tip)
 	}
 	return nil
-}
-
-func hasFacts(d *document.Document, in document.Group) bool {
-	return slices.ContainsFunc(d.Facts(), func(f document.Fact) bool { return f.In == in })
 }
 
 // buildFirst shows the name of the selection and what belongs to it.
@@ -647,29 +654,79 @@ func (v *form) buildImage(control document.ID, name, text string, i int) {
 	})
 }
 
-// buildSending shows the number of the extender in the file, because no source from
-// Philips says which extender each one selects.
-func (v *form) buildSending(device document.ID) {
-	if v.doc.Traits().HasExtender {
-		const highest = 16
-		names := []string{"None"}
-		for i := 1; i <= highest; i++ {
-			names = append(names, strconv.Itoa(i))
+// buildSending shows how a device sends, and the radio channel of the file.
+func (v *form) buildSending(device document.ID, radio document.Radio) {
+	d, ways := v.doc, [...]string{"Infrared", "RF extender"}
+	way := min(radio.Extender, 1)
+	if locked := d.ReadOnly() != ""; locked || radio.Reason != "" {
+		if radio.Reason != "" {
+			v.fact("Send with", "Unknown", locked)
+		} else {
+			v.fact("Send with", ways[way], locked)
+			if way == 1 {
+				v.fact("Extender", radio.Extenders[radio.Extender], locked)
+			}
 		}
-		current := int(v.doc.Extender(device))
-		if current > highest {
-			names, current = append(names, strconv.Itoa(current)), len(names)
+		if radio.Channel >= 0 {
+			v.fact("Channel", radio.Channels[radio.Channel], locked)
 		}
-		v.extender.set(names, current, func(i int) {
-			if v.doc.Settled() {
-				v.doc.SetExtender(device, uint8(i)) //nolint:gosec // The list is short.
+		if radio.Reason != "" {
+			v.note(radio.Reason, theme.subtle)
+		}
+		v.factsOf(d, document.InSending)
+		return
+	}
+
+	v.a.AddWidget(&v.track)
+	for i, text := range ways {
+		w := &v.sendWith[i]
+		v.a.AddWidget(w)
+		v.stops = append(v.stops, w)
+		w.text, w.flat, w.ring = text, i != way, v.ring
+		w.act = func() {
+			if i != way && d.Settled() {
+				d.SetRadioExtender(device, i) // 1 is the extender with the ID 0.
+			}
+		}
+	}
+	v.row("Send with", nil, func(p *column, box image.Rectangle) {
+		p.put(&v.track, box)
+		gap := p.px(2)
+		box = box.Inset(gap)
+		left, right := box, box
+		// Both have the same space around the text, also in a narrow pane.
+		words := func(i int) int { return v.sendWith[i].label.Measure(p.c, guigui.Constraints{}).X }
+		left.Max.X = box.Min.X + (box.Dx()-gap+words(0)-words(1))/2
+		right.Min.X = left.Max.X + gap
+		p.put(&v.sendWith[0], left.Inset(-ringRoom(p.c)))
+		p.put(&v.sendWith[1], right.Inset(-ringRoom(p.c)))
+	})
+	if way == 1 {
+		v.extender.set(radio.Extenders[1:], radio.Extender-1, func(i int) {
+			if d.Settled() {
+				d.SetRadioExtender(device, i+1)
 			}
 		})
-		label := v.picker("Extender", &v.extender)
-		v.tips = append(v.tips, labelTip{label, "No source says which extender each number selects.\nNone sends infrared without an extender."})
-		v.note("The number is the one in the file.", theme.subtle)
+		v.picker("Extender", &v.extender)
 	}
-	v.factsOf(v.doc, document.InSending)
+	if way == 1 || radio.Channel >= 0 { // An infrared file can have no channel.
+		v.channel.other = "None"
+		v.channel.set(radio.Channels, radio.Channel, func(i int) {
+			if d.Settled() {
+				d.SetChannel(i)
+			}
+		})
+		v.picker("Channel", &v.channel)
+		v.note("All devices of this file use this channel.", theme.subtle)
+	}
+	v.factsOf(d, document.InSending)
+}
+
+// track is the ground of a choice of one.
+type track struct{ guigui.DefaultWidget }
+
+func (v *track) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	basicwidgetdraw.DrawRoundedRect(c, dst, b.Bounds(), theme.bar, 2*bw.UnitSize(c)/9)
 }
 
 // buildKeys shows the hard keys of a device. A click or Enter selects one.

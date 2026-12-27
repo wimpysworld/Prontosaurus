@@ -104,15 +104,10 @@ func (f *ng) sizeFixed(control ID) bool {
 
 func (f *ng) imageSized(control ID) bool { return f.sizeFixed(control) }
 
-// The form offers no extender or Pronto Hex for a Pronto NG file.
-
+// The form offers no Pronto Hex for a Pronto NG file.
 func (f *ng) setCommand(ID, int, Step, string) (changes, error) {
 	return nil, errors.ErrUnsupported
 }
-
-func (f *ng) extender(ID) uint8 { return 0 }
-
-func (f *ng) setExtender(ID, uint8) changes { return nil }
 
 func (f *ng) list(owner ID, index int) ID {
 	switch o := owner.record.(type) {
@@ -438,13 +433,11 @@ func (f *ng) facts(p Part) []Fact {
 			break
 		}
 		for _, v := range []struct{ name, value string }{
-			{"RF channel", s.Channel.Value},
-			{"RF extender", s.Extender.Value},
 			{"Device type", s.DeviceType.Value},
 			{"Code set", s.CodeSet.Value},
 			{"Brand", s.Brand.Value},
 		} {
-			facts = append(facts, Fact{InSending, v.name, cmp.Or(v.value, "None"), "Prontosaurus cannot change the settings of this model yet."})
+			facts = append(facts, Fact{InSending, v.name, cmp.Or(v.value, "None"), "Prontosaurus cannot change these values yet."})
 		}
 	case *pcf.Timer:
 		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {

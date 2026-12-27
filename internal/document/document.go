@@ -111,10 +111,6 @@ type format interface {
 	radioFormat
 	timerFormat
 
-	// Extender.
-	extender(device ID) uint8
-	setExtender(device ID, value uint8) changes
-
 	// Text for the window.
 	traits() Traits
 	facts(p Part) []Fact // What only this format knows about a control or a device.
@@ -131,9 +127,8 @@ type format interface {
 
 // Traits holds the fixed facts of a format that the window shows.
 type Traits struct {
-	PanelWord   string // The name of a screen: "panel" or "page".
-	MaxSize     int    // The largest width or height of a button.
-	HasExtender bool   // Each device has a radio setting.
+	PanelWord string // The name of a screen: "panel" or "page".
+	MaxSize   int    // The largest width or height of a button.
 	// A button cannot have a pressed image without a normal one.
 	PressedNeedsNormal bool
 }
@@ -739,15 +734,4 @@ func (d *Document) Outline() *panel.Outline {
 		return nil
 	}
 	return d.format.outline()
-}
-
-// Extender returns the stored radio setting of a device.
-func (d *Document) Extender(device ID) uint8 { return d.format.extender(device) }
-
-// SetExtender changes the radio setting of one device.
-func (d *Document) SetExtender(device ID, value uint8) {
-	if d.Extender(device) != value {
-		d.edited(d.Selection, d.Selection, d.format.setExtender(device, value))
-		d.Message = d.said("Changed the RF extender of", Part{Device: device})
-	}
 }

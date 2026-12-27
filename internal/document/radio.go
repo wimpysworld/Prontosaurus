@@ -192,7 +192,8 @@ func (f *ng) setChannel(index int) changes {
 	users := map[*pcf.Settings][]*pcf.Device{}
 	for _, d := range f.file.Devices {
 		s := d.Settings.Target
-		if !usesRadio(s) || hexIndex(s.Channel.Value, channelCount) == index {
+		// A device can have only one of the two values in a damaged file.
+		if s == nil || s.Extender.Value == "" && s.Channel.Value == "" || hexIndex(s.Channel.Value, channelCount) == index {
 			continue
 		}
 		if users[s] == nil {

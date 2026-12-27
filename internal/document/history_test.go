@@ -111,8 +111,8 @@ func TestUndoMixedEdits(t *testing.T) {
 					}
 				}
 				if device := d.ShownDevice(); !device.IsZero() {
-					if d.Traits().HasExtender {
-						step(func() { d.SetExtender(device, d.Extender(device)+1) })
+					if r, ok := d.Radio(device); ok {
+						step(func() { d.SetRadioExtender(device, r.Extender%16+1) })
 					}
 					for i := range 1 + len(d.HardKeys()) {
 						d.SelectList(i)

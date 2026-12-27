@@ -6,7 +6,6 @@ import (
 	"image/draw"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -21,9 +20,8 @@ type classic struct {
 
 func (f *classic) traits() Traits {
 	return Traits{
-		PanelWord:   "panel",
-		MaxSize:     math.MaxUint16,
-		HasExtender: f.file.HasColor(),
+		PanelWord: "panel",
+		MaxSize:   math.MaxUint16,
 	}
 }
 
@@ -387,23 +385,6 @@ func (f *classic) setImage(control ID, pressed bool, img ID) (changes, error) {
 	return undo, nil
 }
 
-func (f *classic) extender(device ID) uint8 {
-	if d, ok := device.record.(*ccf.Device); ok {
-		return d.RFExtender
-	}
-	return 0
-}
-
-func (f *classic) setExtender(device ID, value uint8) changes {
-	d, ok := device.record.(*ccf.Device)
-	if !ok {
-		return nil
-	}
-	undo := changes{keep(&d.RFExtender)}
-	d.RFExtender = value
-	return undo
-}
-
 func (f *classic) list(owner ID, index int) ID {
 	switch o := owner.record.(type) {
 	case *ccf.Button:
@@ -706,23 +687,10 @@ func (f *classic) kindWord(control ID) string {
 func (f *classic) facts(p Part) []Fact {
 	var facts []Fact
 	look := func(name, value string) { facts = append(facts, Fact{InLook, name, value, notYet}) }
-	switch r := p.Record().record.(type) {
-	case *ccf.Child:
-		if r.Button == nil {
-			break
-		}
+	if r, ok := p.Record().record.(*ccf.Child); ok && r.Button != nil {
 		if tag := textOf(r.Button.IDTag); tag != "" {
 			look("Tag", label(tag))
 		}
-	case *ccf.Device:
-		if !f.file.HasColor() {
-			break
-		}
-		channel := "Unknown"
-		if n, ok := f.file.RFChannel(); ok {
-			channel = strconv.Itoa(int(n))
-		}
-		facts = append(facts, Fact{InSending, "RF channel", channel, "Prontosaurus does not yet know how to change the channel safely."})
 	}
 	return facts
 }
