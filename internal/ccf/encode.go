@@ -116,7 +116,7 @@ func (f *File) encode() ([]byte, error) {
 	end := uint32(len(out)) //nolint:gosec // The size check in Validate limits offsets.
 	binary.BigEndian.PutUint32(out[firstCRCPos:], end)
 	binary.BigEndian.PutUint32(out[secondCRCPos:], end)
-	return binary.BigEndian.AppendUint16(out, crc16(out)), nil
+	return binary.BigEndian.AppendUint16(out, CRC16(out)), nil
 }
 
 // keepsLayout reports whether every record still fits its place in the file.

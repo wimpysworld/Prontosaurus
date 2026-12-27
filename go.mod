@@ -8,6 +8,7 @@ require (
 	github.com/guigui-gui/guigui v0.2.0-alpha.0.20261213083211-215086d5f85d
 	github.com/hajimehoshi/dialog v0.0.0-20260703050910-dfca0e7cf198
 	github.com/hajimehoshi/ebiten/v2 v2.11.0-alpha.0.20261105142445-ab7a373dc140
+	go.bug.st/serial v1.8.0
 	golang.org/x/image v0.47.0
 )
 

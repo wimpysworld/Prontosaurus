@@ -319,9 +319,10 @@ type Icon struct {
 }
 
 // ComputeCRC returns the CRC-16/XMODEM of the bytes before the stored CRC.
-func (f *File) ComputeCRC() uint16 { return crc16(f.data[:f.Header.CRCPos]) }
+func (f *File) ComputeCRC() uint16 { return CRC16(f.data[:f.Header.CRCPos]) }
 
-func crc16(data []byte) uint16 {
+// CRC16 returns the CRC-16/XMODEM of data. The serial protocol uses it too.
+func CRC16(data []byte) uint16 {
 	var crc uint16
 	for _, b := range data {
 		crc ^= uint16(b) << 8
