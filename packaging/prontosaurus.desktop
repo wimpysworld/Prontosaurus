@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Prontosaurus
+Comment=Edit Philips Pronto remote control configurations
+Exec=prontosaurus %f
+Icon=prontosaurus
+StartupWMClass=prontosaurus
+Categories=Utility;

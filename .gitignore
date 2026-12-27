@@ -1,3 +1,6 @@
 .direnv/
 result
 /bin/
+/artifacts/
+/build/
+/dist/

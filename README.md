@@ -15,3 +15,7 @@ just lint
 ```
 
 `just build` writes `bin/prontosaurus`. None of these commands needs a remote control or a display. Run `bin/prontosaurus` to open the window, which needs a display. To open a configuration at the start, add its path: `bin/prontosaurus file.ccf`. On Linux, the file chooser needs GTK 3.
+
+### Packages
+
+`bash packaging/build.sh 0.1.0` writes the packages for your computer to `artifacts/`. On Linux, it makes a `.deb`, a `.rpm`, a `.pkg.tar.zst`, a `.tar.gz` and a Flatpak bundle, and it needs `dpkg-deb`, `flatpak` and `appstreamcli` with its `compose` command. On macOS, it makes a `.zip` that holds the application. `nix build` makes the Nix package. A pushed tag such as `v0.1.0` builds and checks every package on GitHub, then publishes the release.

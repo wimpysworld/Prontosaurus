@@ -3,7 +3,7 @@ name: Go Builder 👷
 on:
   push:
     branches: ["main"]
-    tags: ["v*.*.*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   pull_request:
     branches: ["main"]
   schedule:
@@ -12,9 +12,13 @@ on:
 
 permissions: {}
 
+# Rehearse a release on every run. Only a pushed version tag can publish.
+env:
+  BUILD_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
+
 concurrency:
   group: tailor-build-go-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   lint-code:
@@ -174,45 +178,112 @@ jobs:
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
 
-  snapshot:
-    name: Snapshot 📦
+  build:
+    name: Build ${{ matrix.os }} ${{ matrix.arch }}
     needs: [sentinel]
-    if: >-
-      github.event_name == 'pull_request'
-      || (github.event_name == 'push'
-          && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            runner: ubuntu-24.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - os: macos
+            arch: amd64
+            runner: macos-15-intel
+          - os: macos
+            arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install the Flatpak and test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak appstream appstream-compose librsvg2-common dbus xauth xdotool xvfb
+      - name: Build the packages
+        run: |
+          [[ $BUILD_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bash packaging/build.sh "${BUILD_TAG#v}"
+      - name: Use the Flatpak in its sandbox
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a bash packaging/verify-flatpak.sh "${BUILD_TAG#v}"
+      - name: Upload the packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: prontosaurus-${{ matrix.os }}-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  verify:
+    name: Verify packages
+    needs: [build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-      - name: Run GoReleaser
+          path: artifacts
+          pattern: prontosaurus-*
+          merge-multiple: true
+      - name: Assemble a snapshot without publishing
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:
           version: "v2.18.0"
           args: release --snapshot --clean
-      - name: Upload snapshot
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: snapshot-${{ github.event.pull_request.number || github.sha }}
-          path: |
-            dist/*_linux_*/*
-            dist/*_darwin_*/*
-            dist/*.deb
-            dist/*.rpm
-            dist/*.apk
-            dist/*.pkg.tar.zst
-            dist/*_checksums.txt
-          if-no-files-found: error
+        env:
+          GORELEASER_CURRENT_TAG: ${{ env.BUILD_TAG }}
+      - name: Check the list of packages and the checksums
+        working-directory: artifacts
+        run: |
+          version=${BUILD_TAG#v}
+          packages=(
+            "prontosaurus_${version}"_{amd64,arm64}.deb
+            "prontosaurus-$version-1".{x86_64,aarch64}.rpm
+            "prontosaurus-$version-1"-{x86_64,aarch64}.pkg.tar.zst
+            "prontosaurus-$version"-{x86_64,aarch64}.flatpak
+            "prontosaurus-$version-linux"-{amd64,arm64}.tar.gz
+            "prontosaurus-$version-macos"-{amd64,arm64}.zip
+          )
+          for file in "${packages[@]}"; do
+            if [[ ! -s $file ]]; then
+              echo "::error::Missing or empty package: $file"
+              exit 1
+            fi
+          done
+          sums="../dist/prontosaurus_${version}_checksums.txt"
+          test "$(wc -l < "$sums")" -eq "${#packages[@]}"
+          sha256sum --check --strict "$sums"
+      - name: Install the Linux packages
+        run: |
+          check() {
+            docker run --rm -v "$PWD/artifacts:/packages:ro" "$1" sh -ec "$2 && prontosaurus --version"
+          }
+          check debian:trixie "apt-get update && apt-get install -y /packages/*_amd64.deb"
+          check fedora:latest "dnf install -y /packages/*.x86_64.rpm"
+          check opensuse/tumbleweed "zypper --non-interactive --no-gpg-checks install /packages/*.x86_64.rpm"
+          check archlinux:latest "pacman -Syu --noconfirm && pacman -U --noconfirm /packages/*-x86_64.pkg.tar.zst"
 
   release:
     name: Release 📦
-    needs: [sentinel]
+    needs: [verify]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -221,9 +292,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
+          path: artifacts
+          pattern: prontosaurus-*
+          merge-multiple: true
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:
@@ -232,7 +305,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Move latest tag
-        if: ${{ !contains(github.ref_name, '-') }}
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
