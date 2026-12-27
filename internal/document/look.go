@@ -1,6 +1,8 @@
 package document
 
 import (
+	"cmp"
+	"fmt"
 	"image/color"
 	"slices"
 
@@ -15,7 +17,7 @@ import (
 type looks interface {
 	states(control ID) []string // Nil when the look cannot change.
 	fonts() []string
-	font(control ID) int // An index in fonts, or -1.
+	font(control ID) (int, string) // An index in fonts, or -1, and the name.
 	setFont(control ID, i int) changes
 	palette() color.Palette
 	// colour also returns the index in the palette, or -1. An ink is the colour of
@@ -23,7 +25,7 @@ type looks interface {
 	colour(control ID, state int, ink bool) (int, color.Color)
 	setColour(control ID, state int, ink bool, i int) changes
 	alignments() []string // Nil when the format stores none.
-	alignment(control ID) int
+	alignment(control ID) (int, string)
 	setAlignment(control ID, i int) changes
 }
 
@@ -40,10 +42,11 @@ func (d *Document) States(control ID) []string {
 // Fonts returns the names of the fonts that a control can have.
 func (d *Document) Fonts() []string { return d.format.fonts() }
 
-// Font returns an index in Fonts, or -1 for a stored font that is not there.
-func (d *Document) Font(control ID) int {
+// Font returns the name of the font of a control, and its index in Fonts. The
+// index is -1 for a stored font that is not there.
+func (d *Document) Font(control ID) (int, string) {
 	if len(d.States(control)) == 0 {
-		return -1
+		return -1, ""
 	}
 	return d.format.font(control)
 }
@@ -57,6 +60,28 @@ func (d *Document) SetFont(control ID, i int) {
 
 // Palette returns the colours that a control can have. Do not modify it.
 func (d *Document) Palette() color.Palette { return d.format.palette() }
+
+// ColourNames returns the name of each colour in Palette.
+func (d *Document) ColourNames() []string {
+	names := make([]string, len(d.Palette()))
+	for i := range names {
+		switch {
+		case len(names) > 16:
+			names[i] = fmt.Sprintf("Colour %d", i)
+		case len(names) == len(greyNames):
+			names[i] = greyNames[i]
+		case i == 0:
+			names[i] = "Black"
+		case i == len(names)-1:
+			names[i] = "White"
+		default:
+			names[i] = fmt.Sprintf("Grey %d", i)
+		}
+	}
+	return names
+}
+
+var greyNames = [4]string{"Black", "Dark grey", "Light grey", "White"}
 
 // Colour returns the colour of the text or of the background in one of States.
 // The index in Palette is -1 for a stored colour that is not there. The colour is
@@ -84,11 +109,11 @@ func (d *Document) SetColour(control ID, state int, ink bool, i int) {
 // format stores none.
 func (d *Document) Alignments() []string { return d.format.alignments() }
 
-// Alignment returns an index in Alignments, or -1 for a stored value that is not
-// there.
-func (d *Document) Alignment(control ID) int {
+// Alignment returns the name of the alignment of a control, and its index in
+// Alignments. The index is -1 for a stored value that is not there.
+func (d *Document) Alignment(control ID) (int, string) {
 	if len(d.States(control)) == 0 {
-		return -1
+		return -1, ""
 	}
 	return d.format.alignment(control)
 }
@@ -126,7 +151,7 @@ func (f *classic) states(control ID) []string {
 	case c.Frame != nil:
 		return []string{""}
 	case panel.State(c.Button, false) == ccf.ActiveUnselected:
-		return []string{"Normal", "Pressed", "Normal, without actions", "Pressed, without actions"}
+		return []string{"Normal", "Pressed", "Normal, no actions", "Pressed, no actions"}
 	}
 	return []string{"Normal", "Pressed", "Normal, with actions", "Pressed, with actions"}
 }
@@ -143,11 +168,12 @@ func fontOf(control ID) *uint8 {
 	return &c.Button.Font
 }
 
-func (f *classic) font(control ID) int {
-	if i := int(*fontOf(control)); i < len(f.fonts()) {
-		return i
+func (f *classic) font(control ID) (int, string) {
+	names := f.fonts()
+	if i := int(*fontOf(control)); i < len(names) {
+		return i, names[i]
 	}
-	return -1
+	return -1, noFont
 }
 
 func (f *classic) setFont(control ID, i int) changes {
@@ -201,7 +227,7 @@ func (f *classic) setColour(control ID, state int, ink bool, i int) changes {
 
 func (f *classic) alignments() []string { return nil }
 
-func (f *classic) alignment(ID) int { return -1 }
+func (f *classic) alignment(ID) (int, string) { return -1, "" }
 
 func (f *classic) setAlignment(ID, int) changes { return nil }
 
@@ -231,16 +257,16 @@ func (f *ng) fonts() []string {
 	return []string{"None", "8 points", "10 points", "12 points", "14 points", "16 points"}
 }
 
-func (f *ng) font(control ID) int {
+func (f *ng) font(control ID) (int, string) {
 	font := control.record.(*pcf.Item).Font.Value
 	if font.Size == 0 { // The name can be absent.
-		return 0
+		return 0, "None"
 	}
-	return slices.Index(pageFonts, font)
+	return slices.Index(pageFonts, font), font.Name + ", " + count(font.Size, "point")
 }
 
 func (f *ng) setFont(control ID, i int) changes {
-	if f.font(control) == i {
+	if old, _ := f.font(control); old == i {
 		return nil
 	}
 	return replace(&control.record.(*pcf.Item).Font.Value, pageFonts[i])
@@ -301,8 +327,9 @@ func (f *ng) alignments() []string {
 	return names
 }
 
-func (f *ng) alignment(control ID) int {
-	return slices.Index(pageAlignments, control.record.(*pcf.Item).TextAlignment.Value)
+func (f *ng) alignment(control ID) (int, string) {
+	value := control.record.(*pcf.Item).TextAlignment.Value
+	return slices.Index(pageAlignments, value), cmp.Or(alignment(value), "Not set")
 }
 
 func (f *ng) setAlignment(control ID, i int) changes {

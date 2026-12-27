@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,6 +156,10 @@ type form struct {
 	numbers        [len(axes)]field
 	move, extender picker
 	hidden         check
+	font, state    picker
+	colours        [2]picker // Text and background.
+	alignment      picker
+	idle           int        // The index of a state that the canvas does not show, or 0.
 	images         [2]artwork // Normal and pressed.
 	steps          steps
 	keys           lines
@@ -209,7 +214,7 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 // pickers returns every picker, also those that the selection does not show.
 func (v *form) pickers() []*picker {
 	s := &v.steps
-	return []*picker{&v.move, &v.extender, &s.kind, &s.device, &s.panel, &s.target}
+	return []*picker{&v.move, &v.extender, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target}
 }
 
 // entries returns the entries in view, also those that cannot change.
@@ -291,6 +296,7 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	}
 	if !part.Control.IsZero() {
 		v.group("Appearance", "", func() {
+			v.buildLook(part.Control)
 			v.factsOf(d, document.InLook)
 			if !button.IsZero() && d.Traits().HasImages {
 				v.buildImages(button)
@@ -496,6 +502,61 @@ func (v *form) numberRow(name string, axis document.Axis) *bw.Text {
 	return label
 }
 
+// buildLook shows the font, the colours and the alignment of a control.
+func (v *form) buildLook(control document.ID) {
+	d := v.doc
+	states := d.States(control)
+	if len(states) == 0 {
+		return
+	}
+	add := func(name string, w *picker, names []string, current int, set func(control document.ID, i int)) {
+		w.set(names, current, func(i int) {
+			if d.Settled() {
+				set(control, i)
+			}
+		})
+		v.picker(name, w)
+	}
+	var current int
+	current, v.font.other = d.Font(control)
+	add("Font", &v.font, d.Fonts(), current, d.SetFont)
+
+	state := v.idle
+	if len(states) > 1 {
+		if state == 0 && d.Pressed {
+			state = 1
+		}
+		v.state.set(states, state, func(i int) {
+			if v.idle = i; i < 2 {
+				v.idle = 0
+				d.SetPressed(i == 1)
+			}
+		})
+		v.picker("State", &v.state)
+		if state >= 2 {
+			has := "has actions"
+			if len(d.Steps(d.ShownActions())) > 0 {
+				has = "has no actions"
+			}
+			v.note("The screen shows this state when the button "+has+".", theme.subtle)
+		}
+	}
+
+	names := d.ColourNames()
+	for i, name := range []string{"Text", "Background"} {
+		w, ink := &v.colours[i], i == 0
+		current, w.mark = d.Colour(control, state, ink)
+		stored := color.RGBAModel.Convert(w.mark).(color.RGBA)
+		w.other = fmt.Sprintf("R %d   G %d   B %d", stored.R, stored.G, stored.B)
+		w.grid.palette = d.Palette()
+		add(name, w, names, current, func(control document.ID, i int) { d.SetColour(control, state, ink, i) })
+	}
+	if places := d.Alignments(); places != nil {
+		current, v.alignment.other = d.Alignment(control)
+		add("Alignment", &v.alignment, places, current, d.SetAlignment)
+	}
+}
+
 // buildImages shows the two images of a button.
 func (v *form) buildImages(button document.ID) {
 	for i, state := range []string{"Normal", "Pressed"} {
@@ -636,7 +697,7 @@ func (v *form) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Child
 }
 
 // reset forgets what the last selection had in view.
-func (v *form) reset() { v.focused, v.key = nil, -1 }
+func (v *form) reset() { v.focused, v.key, v.idle = nil, -1, 0 }
 
 // Tick scrolls to a widget that gets the focus, because Tab can reach one that
 // is out of view. It does so again when that widget moves or gets an error.

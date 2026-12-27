@@ -460,18 +460,24 @@ func (f *ng) facts(p Part) []Fact {
 		if r.SystemObject.Value != "" {
 			look("System function", plainWords(r.SystemObject.Value))
 		}
-		if font := r.Font.Value; font.Size > 0 {
-			look("Font", font.Name+", "+count(font.Size, "point"))
-		} else {
-			look("Font", noFont)
+		// Else, the control has fields for these.
+		fixed := f.locked != "" || f.states(p.Control) == nil
+		if fixed {
+			if font := r.Font.Value; font.Size > 0 {
+				look("Font", font.Name+", "+count(font.Size, "point"))
+			} else {
+				look("Font", noFont)
+			}
+			if r.TextAlignment.Value != "" {
+				look("Alignment", alignment(r.TextAlignment.Value))
+			}
+			look("Colours", pageColours(r.TextColor.Value, r.BGColor.Value))
 		}
-		if r.TextAlignment.Value != "" {
-			look("Alignment", alignment(r.TextAlignment.Value))
-		}
-		look("Colours", pageColours(r.TextColor.Value, r.BGColor.Value))
 		if r.Kind == pcf.ItemButton {
 			look("Image", pageImage(r.BitmapNormal))
-			look("Colours, pressed", pageColours(r.TextColorPressed.Value, r.BGColorPressed.Value))
+			if fixed {
+				look("Colours, pressed", pageColours(r.TextColorPressed.Value, r.BGColorPressed.Value))
+			}
 			look("Image, pressed", pageImage(r.BitmapPressed))
 			break
 		}

@@ -694,8 +694,6 @@ func (f *classic) setCommand(list ID, i int, s Step, hex string) (changes, error
 	return setAction(list, i, old), nil
 }
 
-var greyNames = [4]string{"black", "dark grey", "light grey", "white"}
-
 func (f *classic) kindWord(control ID) string {
 	if control.record.(*ccf.Child).Frame != nil {
 		return "frame"
@@ -706,28 +704,15 @@ func (f *classic) kindWord(control ID) string {
 func (f *classic) facts(p Part) []Fact {
 	var facts []Fact
 	look := func(name, value string) { facts = append(facts, Fact{InLook, name, value, notYet}) }
-	font := func(font uint8) {
-		if points := panel.Points(font); points > 0 {
-			look("Font", count(points, "point"))
-		} else {
-			look("Font", noFont)
-		}
-	}
 	switch r := p.Record().record.(type) {
 	case *ccf.Child:
 		if frame := r.Frame; frame != nil {
-			font(frame.Font)
-			look("Colours", colours(frame.Colors))
 			look("Image", f.icon(frame.Icon))
 			break
 		}
-		button := idOf(r.Button)
-		font(r.Button.Font)
 		if tag := textOf(r.Button.IDTag); tag != "" {
 			look("Tag", label(tag))
 		}
-		look("Colours", colours(shownState(button, false).Colors))
-		look("Colours, pressed", colours(shownState(button, true).Colors))
 	case *ccf.Device:
 		if !f.file.HasColor() {
 			break
@@ -742,13 +727,6 @@ func (f *classic) facts(p Part) []Fact {
 }
 
 const noFont = "None, so the label is hidden"
-
-func colours(c ccf.Color) string {
-	if c.Indexed {
-		return fmt.Sprintf("Colour %d for the text on colour %d", c.Foreground(), c.Background())
-	}
-	return Capital(greyNames[c.Foreground()]) + " text on " + greyNames[c.Background()]
-}
 
 // icon describes an image.
 func (f *classic) icon(icon *ccf.Icon) string {

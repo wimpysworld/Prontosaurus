@@ -610,8 +610,8 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		}
 	}
 	for _, p := range form.pickers() {
-		if p.menu.shown() && !slices.Contains(w.stops(), guigui.Widget(p)) {
-			p.menu.hide() // It would open again with the picker.
+		if p.shown() && !slices.Contains(w.stops(), guigui.Widget(p)) {
+			p.hide() // It would open again with the picker.
 		}
 	}
 	select {
