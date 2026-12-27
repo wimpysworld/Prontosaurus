@@ -368,9 +368,9 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			}
 		}
 	}
-	bar := "F10"
+	bar, wheel := "F10", "Ctrl+wheel"
 	if c.KeyBindingMode() == guigui.KeyBindingModeCommand {
-		bar = "⌃F2"
+		bar, wheel = "⌃F2", "⌘wheel"
 	}
 	for _, k := range [][2]string{
 		{"Next control", "Tab"},
@@ -380,9 +380,10 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		{"Open the menu bar", bar},
 		{"Open the menu of the tree", "Shift+F10"},
 		{"Open, close a branch", "Right, Left"},
-		{"Next control on the canvas", "Page Down"},
-		{"Previous control on the canvas", "Page Up"},
+		{"Next control or hard key on the canvas", "Page Down"},
+		{"Previous control or hard key on the canvas", "Page Up"},
 		{"Move a control by 1 pixel", "Arrow keys"},
+		{"Zoom", wheel},
 		{"Keep an entry", "Enter"},
 		{"Put back the old entry", "Esc"},
 		{"New line in a label", "Shift+Enter"},

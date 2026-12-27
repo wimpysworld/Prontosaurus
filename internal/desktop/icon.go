@@ -23,6 +23,25 @@ var icons = map[string]func(line, solid *vector.Path){
 	"redo": func(l, _ *vector.Path) { sketch(l, "M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H9") },
 	"plus": func(l, _ *vector.Path) { sketch(l, "M8 3v10M3 8h10") },
 
+	"minus": func(l, _ *vector.Path) { sketch(l, "M3 8h10") },
+	"fit":   func(l, _ *vector.Path) { sketch(l, "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10") },
+	"key":   func(l, _ *vector.Path) { roundRect(l, 2.5, 2.5, 11, 11, 2.5); circle(l, 8, 8, 2.25) },
+
+	// The signs of the hard keys. The design draws the bar with a wider line.
+	"bar":     func(_, s *vector.Path) { roundRect(s, 2.75, 6.75, 10.5, 2.5, 1.25) },
+	"mute":    func(l, _ *vector.Path) { sketch(l, "M2.5 6.25h2.25L8 3.5v9L4.75 9.75H2.5zM10.5 6l3.5 4M14 6l-3.5 4") },
+	"pgup":    func(l, _ *vector.Path) { sketch(l, "M4 8l4-4 4 4M4 12.5l4-4 4 4") },
+	"pgdn":    func(l, _ *vector.Path) { sketch(l, "M4 3.5l4 4 4-4M4 8l4 4 4-4") },
+	"tup":     func(_, s *vector.Path) { sketch(s, "M8 4l5 7.5H3z") },
+	"tdown":   func(_, s *vector.Path) { sketch(s, "M8 12 3 4.5h10z") },
+	"tleft":   func(_, s *vector.Path) { sketch(s, "M4 8l7.5-5v10z") },
+	"tright":  func(_, s *vector.Path) { sketch(s, "M12 8 4.5 13V3z") },
+	"dotc":    func(_, s *vector.Path) { circle(s, 8, 8, 3) },
+	"restart": func(l, _ *vector.Path) { sketch(l, "M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3") },
+	"star": func(l, _ *vector.Path) {
+		sketch(l, "M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z")
+	},
+
 	"chevr":  func(l, _ *vector.Path) { sketch(l, "M6 3.5 10.5 8 6 12.5") },
 	"chevd":  func(l, _ *vector.Path) { sketch(l, "M3.5 6 8 10.5 12.5 6") },
 	"check":  func(l, _ *vector.Path) { sketch(l, "M3 8.5 6.5 12 13 4.5") },

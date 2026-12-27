@@ -33,7 +33,9 @@ const (
 	cmdPropertiesPane
 	cmdZoomIn
 	cmdZoomOut
+	cmdZoomFit
 	cmdActualSize
+	cmdRemoteOutline
 	cmdPressedImages
 	cmdThemeSystem
 	cmdThemeMocha
@@ -91,7 +93,9 @@ var commands = [commandCount]command{
 	cmdPropertiesPane: {text: "Properties Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit3}}},
 	cmdZoomIn:         {text: "Zoom In", keys: []chord{{primary: true, key: ebiten.KeyEqual}}},
 	cmdZoomOut:        {text: "Zoom Out", keys: []chord{{primary: true, key: ebiten.KeyMinus}}},
+	cmdZoomFit:        {text: "Zoom to Fit", keys: []chord{{primary: true, key: ebiten.KeyDigit0}}},
 	cmdActualSize:     {text: "Actual Size", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit0}}},
+	cmdRemoteOutline:  {text: "Remote Outline", keys: []chord{{primary: true, shift: true, key: ebiten.KeyR}}},
 	cmdPressedImages:  {text: "Pressed Images", keys: []chord{{primary: true, shift: true, key: ebiten.KeyP}}},
 	cmdThemeSystem:    {text: "Same as the System"},
 	cmdThemeMocha:     {text: "Mocha"},
@@ -143,8 +147,10 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdPropertiesPane},
 		{id: cmdZoomIn, rule: true},
 		{id: cmdZoomOut},
+		{id: cmdZoomFit},
 		{id: cmdActualSize},
-		{id: cmdPressedImages, rule: true},
+		{id: cmdRemoteOutline, rule: true},
+		{id: cmdPressedImages},
 		{heading: "Theme"},
 		{id: cmdThemeSystem},
 		{id: cmdThemeMocha},

@@ -25,7 +25,6 @@ const appName = "Prontosaurus"
 func Run(version, path string) error {
 	w := &window{left: leftWidth, right: rightWidth}
 	w.question.version = version
-	w.canvas.screen.zoom = 2
 	w.settings, w.noSettings = settings.Path()
 	if mode := colorModes[settings.Load(w.settings).Theme]; mode != ebiten.ColorModeUnknown {
 		ebiten.SetPreferredColorMode(mode)
@@ -140,9 +139,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	form.steps.settle = func() bool { return w.accept(w.commitFields()) }
 	form.command, w.structure.filter.command = w.command, w.command
 	w.canvas.screen.ring, form.ring = w.ring, w.ring
-	for _, v := range w.canvas.controls() {
-		v.ring = w.ring
-	}
+	w.canvas.strip.actions, w.canvas.strip.ring = &w.actions, w.ring
 	w.menu.back = w.back
 	w.buildQuestion(a)
 	return nil
@@ -190,10 +187,12 @@ func (w *window) buildBars(c *guigui.Context) {
 		if name := strings.Join(strings.Fields(w.doc.Name(control)), " "); name != "" {
 			s.selection = name + " · " + s.selection
 		}
+	} else if key, ok := w.doc.Key(); ok {
+		s.selection = strings.Join(strings.Fields(key.Text()+" of "+w.doc.Name(w.doc.Device)), " ")
 	}
-	if !w.doc.Panel.IsZero() {
+	if showsRemote(&w.doc) {
 		size := w.doc.Screen.Rect.Size()
-		s.zoom = fmt.Sprintf("%d%%", 100*w.canvas.screen.zoom)
+		s.zoom = zoomText(w.canvas.screen.zoom)
 		s.model = fmt.Sprintf("%d × %d", size.X, size.Y)
 	}
 }
@@ -241,11 +240,8 @@ func (w *window) panes() [3][]guigui.Widget {
 	if !w.leftOff {
 		panes[0] = w.structure.stops()
 	}
-	if !w.doc.Panel.IsZero() {
-		for _, v := range w.canvas.controls() {
-			panes[1] = append(panes[1], v)
-		}
-		panes[1] = append(panes[1], &w.canvas.screen)
+	if showsRemote(&w.doc) {
+		panes[1] = append(w.canvas.strip.stops(), &w.canvas.screen)
 	}
 	if !w.rightOff && w.properties.editable() {
 		panes[2] = w.properties.form.stops()
@@ -396,6 +392,7 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 		w.step(c, [][]guigui.Widget{w.stops()}, shift)
 	case pressed(ebiten.KeyF6):
 		panes := w.panes()
+		slices.Reverse(panes[1]) // Go to the remote, not to the tools above it.
 		w.step(c, panes[:], shift)
 	case pressed(ebiten.KeyF10) && shift:
 		if tree := &w.structure.tree; c.IsFocusedOrHasFocusedDescendant(tree) && w.doc.Part() != (document.Part{}) {
@@ -531,7 +528,7 @@ func (w *window) inActions() bool {
 // state returns what a command is now.
 func (w *window) state(c *guigui.Context, id commandID) commandState {
 	d := &w.doc
-	file, shown := !d.File().IsZero(), !d.Panel.IsZero()
+	file, shown := !d.File().IsZero(), showsRemote(d)
 	add := func(kind document.PartKind) commandState {
 		kinds, _ := d.Adds()
 		return commandState{off: !slices.Contains(kinds, kind)}
@@ -571,7 +568,8 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !d.Rights().Delete}
 	case cmdDeselect:
 		step, _ := w.unfinishedStep()
-		return commandState{off: d.Selected().IsZero() && step == nil}
+		_, key := d.Key()
+		return commandState{off: d.Selected().IsZero() && !key && step == nil}
 	case cmdRename:
 		return commandState{off: !d.Rights().Rename}
 	case cmdHide:
@@ -589,6 +587,10 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !shown || w.canvas.screen.zoom >= maxZoom}
 	case cmdZoomOut, cmdActualSize:
 		return commandState{off: !shown || w.canvas.screen.zoom <= 1}
+	case cmdZoomFit:
+		return commandState{off: !shown}
+	case cmdRemoteOutline:
+		return commandState{off: !shown, checked: !w.canvas.screen.plain}
 	case cmdPressedImages:
 		return commandState{off: !shown, checked: d.Pressed}
 	case cmdThemeSystem:
@@ -629,7 +631,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 			w.change(func() error { return w.doc.MovePart(part, slot) })
 		}
 	}
-	zoom := &w.canvas.screen.zoom
+	screen := &w.canvas.screen
 	switch id {
 	case cmdNew:
 		w.askModel(w.tools.boxes[toolNew])
@@ -661,6 +663,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 			form.steps.drop()
 		} else {
 			w.doc.SelectControl(-1)
+			w.structure.tree.reveal() // After a hard key, the panel can be in a closed branch.
 		}
 	case cmdRename:
 		w.rightOff, w.focus = false, &form.name.input
@@ -688,11 +691,15 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.rightOff = !w.rightOff
 		w.focus = w.back
 	case cmdZoomIn:
-		*zoom++
+		screen.setZoom(screen.zoom + 1)
 	case cmdZoomOut:
-		*zoom--
+		screen.setZoom(screen.zoom - 1)
+	case cmdZoomFit:
+		screen.fit = true
 	case cmdActualSize:
-		*zoom = 1
+		screen.setZoom(1)
+	case cmdRemoteOutline:
+		screen.plain = !screen.plain
 	case cmdPressedImages:
 		w.doc.SetPressed(!w.doc.Pressed)
 	case cmdThemeSystem:
