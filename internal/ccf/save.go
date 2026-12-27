@@ -30,6 +30,10 @@ func (f *File) Save(path string) error {
 // WriteChecked is the part of Save that every file format shares. The check
 // gets the data of the copy before the copy replaces the file.
 func WriteChecked(path string, data []byte, check func([]byte) error) (err error) {
+	// A rename over a symbolic link replaces the link and not its target.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	// The umask of the person limits a new file. A copy of an existing file is
 	// private until it gets the mode of that file.
 	existing, err := os.Stat(path)
