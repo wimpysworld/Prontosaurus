@@ -16,25 +16,22 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
-// noKey is the P2 of a draft that waits for a hard key.
-const noKey = math.MaxUint32
-
 // stepKinds holds the actions that the editor can make. The others stay in a
 // list as they are.
 var stepKinds = []struct {
 	name   string
 	action ccf.Action // Without its target.
 }{
-	{"Send an IR code", ccf.Action{Type: ccf.ActionIRCode}},
-	{"Wait", ccf.Action{Type: ccf.ActionDelay, P2: 100}},
-	{"Press a button", ccf.Action{Type: ccf.ActionButtonAlias}},
-	{"Press a hard key", ccf.Action{Type: ccf.ActionKeyAlias, P2: noKey}},
-	{"Run the actions of a device", ccf.Action{Type: ccf.ActionDeviceAlias}},
-	{"Go to a panel", ccf.Action{Type: ccf.ActionJump}},
-	{"Go forward", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpForward}},
-	{"Go back", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpBack}},
-	{"Scroll down", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpScrollDown}},
-	{"Scroll up", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpScrollUp}},
+	kindIRCode:  {"Send an IR code", ccf.Action{Type: ccf.ActionIRCode}},
+	kindWait:    {"Wait", ccf.Action{Type: ccf.ActionDelay}},
+	kindButton:  {"Press a button", ccf.Action{Type: ccf.ActionButtonAlias}},
+	kindKey:     {"Press a hard key", ccf.Action{Type: ccf.ActionKeyAlias}},
+	kindDevice:  {"Run the actions of a device", ccf.Action{Type: ccf.ActionDeviceAlias}},
+	kindPanel:   {"Go to a panel", ccf.Action{Type: ccf.ActionJump}},
+	kindForward: {"Go forward", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpForward}},
+	kindBack:    {"Go back", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpBack}},
+	kindDown:    {"Scroll down", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpScrollDown}},
+	kindUp:      {"Scroll up", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpScrollUp}},
 }
 
 // kindOf returns the index of an action in stepKinds, or -1.
@@ -48,8 +45,99 @@ func kindOf(a *ccf.Action) int {
 	return -1
 }
 
+// The indexes of stepKinds.
+const (
+	kindIRCode = iota
+	kindWait
+	kindButton
+	kindKey
+	kindDevice
+	kindPanel
+	kindForward
+	kindBack
+	kindDown
+	kindUp
+)
+
+// kinds returns the actions that the editor can make in the open file.
+func (d *document) kinds() (kinds []int, names []string) {
+	if d.ng != nil {
+		return []int{kindWait, kindButton, kindKey, kindPanel}, []string{"Wait", "Press a button", "Press a key", "Go to a page"}
+	}
+	for i, k := range stepKinds {
+		kinds, names = append(kinds, i), append(names, k.name)
+	}
+	return kinds, names
+}
+
+// step is an action of either format as the form shows it. The targets are
+// pointers to records, or nil.
+type step struct {
+	kind                  int // An index of stepKinds, or -1 for an action that cannot change here.
+	device, panel, button any
+	key                   int // The number that the action uses for the key, or -1.
+	delay                 int
+	code                  *ccf.IRCode
+}
+
+// newStep returns an action without its target.
+func newStep(kind int) step { return step{kind: kind, key: -1, delay: 100} }
+
+// target keeps a nil pointer from becoming an interface that is not nil.
+func target[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return p
+}
+
+// steps returns the actions of a list from document.actions.
+func (d *document) steps(list any) []step {
+	var all []step
+	switch list := list.(type) {
+	case **ccf.ActionList:
+		for _, a := range stepsIn(*list) {
+			s := newStep(kindOf(&a))
+			s.device, s.panel, s.button, s.code = target(a.Device), target(a.Panel), target(a.Button), a.IRCode
+			switch {
+			case a.Type == ccf.ActionDelay:
+				s.delay = int(a.P2)
+			case a.Type == ccf.ActionKeyAlias && int64(a.P2) < int64(len(d.file.KeyNames())):
+				s.key = int(a.P2)
+			}
+			all = append(all, s)
+		}
+	case *pageList:
+		for _, r := range pageSteps(list) {
+			all = append(all, pageStep(r.Target))
+		}
+	}
+	return all
+}
+
+// action returns the step for a CCF file. It keeps the unknown values of the
+// old action when the kind does not change.
+func (s step) action(old ccf.Action) ccf.Action {
+	a := stepKinds[s.kind].action
+	if s.kind == kindOf(&old) && (s.kind == kindIRCode || s.kind == kindWait) {
+		a = old
+	}
+	switch s.kind {
+	case kindWait:
+		a.P2 = uint32(s.delay) //nolint:gosec // The form limits it.
+	case kindKey:
+		a.P2 = uint32(s.key) //nolint:gosec // The form has a key from the list.
+	case kindIRCode:
+		a.IRCode = s.code
+	}
+	a.Device, _ = s.device.(*ccf.Device)
+	a.Panel, _ = s.panel.(*ccf.Panel)
+	a.Button, _ = s.button.(*ccf.Button)
+	return a
+}
+
 type stepPosition struct {
-	list  **ccf.ActionList
+	list  any
 	index int
 }
 
@@ -62,32 +150,29 @@ type steps struct {
 
 	kind, device, panel, target picker
 	time, name, code            field
+	fixed                       bool // The control cannot get actions.
 
 	// The draft is the selected step as the pickers show it. It goes in the
 	// document when it has every target, so an unfinished choice changes nothing.
-	draft  ccf.Action
-	loaded ccf.Action   // The draft before the person changed it.
+	draft  step
+	loaded step         // The draft before the person changed it.
 	at     stepPosition // The step that the draft belongs to.
 	entry  int          // Changes when the fields must drop what they hold.
 	// within is the panel of the target button.
-	within *ccf.Panel
+	within any
 }
 
 // all returns the actions of the list that the draft belongs to.
-func (s *steps) all() []ccf.Action {
-	if s.at.list == nil {
-		return nil
-	}
-	return stepsIn(*s.at.list)
-}
+func (s *steps) all() []step { return s.doc.steps(s.at.list) }
 
 // load makes the draft agree with the selected step.
 func (s *steps) load() {
 	s.entry++
-	s.draft, s.within = ccf.Action{}, nil
+	s.draft, s.within = newStep(-1), nil
 	if all := s.all(); len(all) > 0 {
 		s.draft = all[s.at.index]
-		s.within = s.doc.uses.buttons[s.draft.Button].panel
+		p, _ := s.doc.placeOf(s.draft.button, s.draft.device)
+		s.within = p.panel
 	}
 	s.prepare()
 	s.loaded = s.draft
@@ -95,8 +180,8 @@ func (s *steps) load() {
 
 // prepare gives a draft without a command an empty one, which can hold a name.
 func (s *steps) prepare() {
-	if s.draft.Type == ccf.ActionIRCode && s.draft.IRCode == nil {
-		s.draft.IRCode = &ccf.IRCode{}
+	if s.draft.kind == kindIRCode && s.draft.code == nil {
+		s.draft.code = &ccf.IRCode{}
 	}
 }
 
@@ -106,21 +191,21 @@ func (s *steps) missing() string {
 		return ""
 	}
 	a := &s.draft
-	switch a.Type {
-	case ccf.ActionIRCode:
-		if a.IRCode.Data == nil {
+	switch a.kind {
+	case kindIRCode:
+		if a.code.Data == nil {
 			return "Enter the Pronto Hex"
 		}
-	case ccf.ActionButtonAlias, ccf.ActionKeyAlias, ccf.ActionDeviceAlias, ccf.ActionJump:
+	case kindButton, kindKey, kindDevice, kindPanel:
+		ids, _ := s.doc.keysOf(a.device)
 		switch {
-		case a.IsSpecialJump():
-		case a.Device == nil:
+		case a.device == nil:
 			return "Choose a device"
-		case a.Type == ccf.ActionButtonAlias && a.Button == nil && s.within == nil, a.Type == ccf.ActionJump && a.Panel == nil:
-			return "Choose a panel"
-		case a.Type == ccf.ActionButtonAlias && a.Button == nil:
+		case a.kind == kindButton && a.button == nil && s.within == nil, a.kind == kindPanel && a.panel == nil:
+			return "Choose a " + s.doc.panelWord()
+		case a.kind == kindButton && a.button == nil:
 			return "Choose a button"
-		case a.Type == ccf.ActionKeyAlias && int64(a.P2) >= int64(len(s.doc.file.KeyNames())):
+		case a.kind == kindKey && !slices.Contains(ids, a.key):
 			return "Choose a key"
 		}
 	}
@@ -143,7 +228,7 @@ func (s *steps) unfinished() (guigui.Widget, string) {
 }
 
 // use replaces the draft.
-func (s *steps) use(a ccf.Action) {
+func (s *steps) use(a step) {
 	s.draft = a
 	if s.missing() == "" {
 		s.doc.setStep(s.at.list, s.at.index, a)
@@ -154,20 +239,18 @@ func (s *steps) controls() []*control { return []*control{&s.add, &s.remove, &s.
 
 // pickers returns the pickers for the draft.
 func (s *steps) pickers() []*picker {
-	if len(s.all()) == 0 || kindOf(&s.draft) < 0 {
+	if len(s.all()) == 0 || s.draft.kind < 0 {
 		return nil
 	}
-	switch s.draft.Type {
-	case ccf.ActionButtonAlias:
+	switch s.draft.kind {
+	case kindButton:
 		return []*picker{&s.kind, &s.device, &s.panel, &s.target}
-	case ccf.ActionKeyAlias:
+	case kindKey:
 		return []*picker{&s.kind, &s.device, &s.target}
-	case ccf.ActionDeviceAlias:
+	case kindDevice:
 		return []*picker{&s.kind, &s.device}
-	case ccf.ActionJump:
-		if !s.draft.IsSpecialJump() {
-			return []*picker{&s.kind, &s.device, &s.panel}
-		}
+	case kindPanel:
+		return []*picker{&s.kind, &s.device, &s.panel}
 	}
 	return []*picker{&s.kind}
 }
@@ -176,9 +259,9 @@ func (s *steps) pickers() []*picker {
 func (s *steps) fields() []*field {
 	switch {
 	case len(s.all()) == 0:
-	case s.draft.Type == ccf.ActionDelay:
+	case s.draft.kind == kindWait:
 		return []*field{&s.time}
-	case s.draft.Type == ccf.ActionIRCode:
+	case s.draft.kind == kindIRCode:
 		return []*field{&s.name, &s.code}
 	}
 	return nil
@@ -186,6 +269,9 @@ func (s *steps) fields() []*field {
 
 func (s *steps) stops() []guigui.Widget {
 	if len(s.all()) == 0 {
+		if s.fixed {
+			return nil
+		}
 		return []guigui.Widget{&s.add}
 	}
 	stops := []guigui.Widget{&s.list}
@@ -203,7 +289,7 @@ func (s *steps) stops() []guigui.Widget {
 
 func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	d, list := s.doc, s.doc.actions()
-	all := stepsIn(*list)
+	all := d.steps(list)
 	if at := (stepPosition{list, d.step}); s.at != at {
 		s.at = at
 		s.load()
@@ -214,7 +300,7 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	s.add.text, s.remove.text, s.up.text, s.down.text = "Add", "Remove", "Up", "Down"
 	s.add.act = func() {
 		to := min(d.step+1, len(all))
-		d.insertStep(list, to, stepKinds[1].action) // Waiting needs no target.
+		d.insertStep(list, to, newStep(kindWait)) // Waiting needs no target.
 		d.selectStep(to)
 		s.at = stepPosition{}
 	}
@@ -236,9 +322,14 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 		}
 	}
 	s.up.act, s.down.act = move(-1), move(1)
-	a.AddWidget(&s.add)
 	a.AddWidget(&s.note)
 	setNote(&s.note, "")
+	s.fixed = d.hasSystemFunction()
+	if len(all) == 0 && s.fixed {
+		setNote(&s.note, "The file gives this control a system function (GID), so it cannot have actions.")
+		return
+	}
+	a.AddWidget(&s.add)
 	if len(all) == 0 {
 		setNote(&s.note, "There are no actions.")
 		s.add.ring = ring
@@ -251,8 +342,7 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 		w.ring = ring
 	}
 
-	kind := kindOf(&s.draft)
-	if kind < 0 {
+	if s.draft.kind < 0 {
 		setNote(&s.note, "This action cannot change here. You can move it or remove it.")
 		return
 	}
@@ -260,42 +350,46 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 		setNote(&s.note, missing+" to finish this action. Until then, the list keeps the old one.")
 		setText(&s.note, s.note.Value(), theme.warning.text, 1, false)
 	}
-	s.buildPickers(kind)
+	s.buildPickers()
 	for _, p := range s.pickers() {
 		a.AddWidget(p)
 		p.ring = ring
 	}
-	switch s.draft.Type {
-	case ccf.ActionDelay:
-		s.time.build(a, "Milliseconds", s.entry, strconv.FormatUint(uint64(s.draft.P2), 10), func(text string) error {
+	switch s.draft.kind {
+	case kindWait:
+		unit := "Milliseconds"
+		if d.ng != nil {
+			unit = "Delay, stored value" // No source gives the unit.
+		}
+		s.time.build(a, unit, s.entry, strconv.Itoa(s.draft.delay), func(text string) error {
 			// The file has 32 bits, but Tonto reads them as a signed number.
 			n, err := wholeNumber(text, 0, math.MaxInt32)
 			if err == nil {
 				to := s.draft
-				to.P2 = uint32(n) //nolint:gosec // wholeNumber limits n.
+				to.delay = n
 				s.use(to)
 			}
 			return err
 		})
-	case ccf.ActionIRCode:
-		s.name.build(a, "Name of the IR code", s.entry, textOf(s.draft.IRCode.Name), func(text string) error {
-			if text == textOf(s.draft.IRCode.Name) {
+	case kindIRCode:
+		s.name.build(a, "Name of the IR code", s.entry, textOf(s.draft.code.Name), func(text string) error {
+			if text == textOf(s.draft.code.Name) {
 				return nil
 			}
 			name, err := newString(text)
 			if err == nil {
 				to := s.draft
-				to.IRCode = &ccf.IRCode{Name: name, Prefix: s.draft.IRCode.Prefix, Data: s.draft.IRCode.Data}
+				to.code = &ccf.IRCode{Name: name, Prefix: s.draft.code.Prefix, Data: s.draft.code.Data}
 				s.use(to)
 			}
 			return err
 		})
 		s.code.input.SetMultiline(true)
 		s.code.input.SetWrapMode(bw.WrapModeNormal)
-		s.code.build(a, "Pronto Hex", s.entry, ccf.FormatProntoHex(s.draft.IRCode.Data), func(text string) error {
-			err := d.setCommand(list, d.step, s.draft.IRCode.Name, text)
+		s.code.build(a, "Pronto Hex", s.entry, ccf.FormatProntoHex(s.draft.code.Data), func(text string) error {
+			err := d.setCommand(list.(**ccf.ActionList), d.step, s.draft.code.Name, text)
 			if err == nil {
-				s.draft = (*list).Actions[d.step]
+				s.draft = d.steps(list)[d.step]
 			}
 			return err
 		})
@@ -303,67 +397,65 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	}
 }
 
-func (s *steps) buildPickers(kind int) {
+func (s *steps) buildPickers() {
 	d, draft := s.doc, s.draft
-	kinds := make([]string, len(stepKinds))
-	for i, k := range stepKinds {
-		kinds[i] = k.name
-	}
-	s.kind.set("What the action does", kinds, kind, func(i int) {
+	kinds, names := d.kinds()
+	s.kind.set("What the action does", names, slices.Index(kinds, draft.kind), func(i int) {
 		s.entry++
 		s.within = nil
-		s.draft = stepKinds[i].action
+		s.draft = newStep(kinds[i])
 		s.prepare()
 		s.use(s.draft)
 	})
 
 	devices, names := d.devices()
-	s.device.set("Device", names, slices.Index(devices, draft.Device), func(i int) {
+	s.device.set("Device", names, slices.Index(devices, draft.device), func(i int) {
 		s.within = nil
-		to := ccf.Action{Type: draft.Type, Device: devices[i]}
-		if draft.Type == ccf.ActionKeyAlias {
-			to.P2 = draft.P2
-		}
+		to := newStep(draft.kind)
+		to.device, to.key = devices[i], draft.key
 		s.use(to)
 	})
-	if draft.Device == nil {
-		s.panel.set("Panel", nil, -1, nil)
+	if draft.device == nil {
+		s.panel.set(capital(d.panelWord()), nil, -1, nil)
 		s.target.set("Target", nil, -1, nil)
 		return
 	}
 
-	panels, names := d.panelsOf(draft.Device)
-	shown := draft.Panel
-	if draft.Type == ccf.ActionButtonAlias {
+	panels, names := d.panelsOf(draft.device)
+	shown := draft.panel
+	if draft.kind == kindButton {
 		shown = s.within
 	}
-	s.panel.set("Panel", names, slices.Index(panels, shown), func(i int) {
-		if draft.Type == ccf.ActionJump {
-			s.use(ccf.Action{Type: draft.Type, Device: draft.Device, Panel: panels[i]})
+	s.panel.set(capital(d.panelWord()), names, slices.Index(panels, shown), func(i int) {
+		to := newStep(draft.kind)
+		to.device = draft.device
+		if draft.kind == kindPanel {
+			to.panel = panels[i]
+			s.use(to)
 			return
 		}
 		s.within = panels[i]
-		s.draft = ccf.Action{Type: draft.Type, Device: draft.Device}
+		s.draft = to
 	})
 
-	if draft.Type == ccf.ActionKeyAlias {
-		key := -1
-		keys := d.keysOf(draft.Device)
-		if int64(draft.P2) < int64(len(keys)) {
-			key = int(draft.P2)
-		}
-		s.target.set("Key", keys, key, func(i int) {
-			s.use(ccf.Action{Type: draft.Type, Device: draft.Device, P2: uint32(i)}) //nolint:gosec // There are few keys.
+	if draft.kind == kindKey {
+		ids, keys := d.keysOf(draft.device)
+		s.target.set("Key", keys, slices.Index(ids, draft.key), func(i int) {
+			to := newStep(draft.kind)
+			to.device, to.key = draft.device, ids[i]
+			s.use(to)
 		})
 		return
 	}
-	var buttons []*ccf.Button
+	var buttons []any
 	names = nil
 	if s.within != nil {
 		buttons, names = buttonsOf(s.within)
 	}
-	s.target.set("Button", names, slices.Index(buttons, draft.Button), func(i int) {
-		s.use(ccf.Action{Type: draft.Type, Device: draft.Device, Button: buttons[i]})
+	s.target.set("Button", names, slices.Index(buttons, draft.button), func(i int) {
+		to := newStep(draft.kind)
+		to.device, to.button = draft.device, buttons[i]
+		s.use(to)
 	})
 }
 
@@ -371,7 +463,9 @@ func (s *steps) place(p *column) {
 	p.text(&s.heading)
 	if len(s.all()) == 0 {
 		p.text(&s.note)
-		p.pair(&s.add, nil)
+		if !s.fixed {
+			p.pair(&s.add, nil)
+		}
 		return
 	}
 	p.full(&s.list)
@@ -384,10 +478,10 @@ func (s *steps) place(p *column) {
 		p.full(w)
 	}
 	u := bw.UnitSize(p.c)
-	switch s.draft.Type {
-	case ccf.ActionDelay:
+	switch s.draft.kind {
+	case kindWait:
 		p.row(u, &s.time)
-	case ccf.ActionIRCode:
+	case kindIRCode:
 		p.row(u, &s.name)
 		p.row(6*u, &s.code)
 	}
@@ -408,12 +502,12 @@ func (v *stepList) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 }
 
 func (v *stepList) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	all := stepsIn(*v.doc.actions())
+	all := v.doc.stepTexts(v.doc.actions())
 	v.lines.SetLen(len(all))
 	for i, t := range v.lines.All() {
 		a.AddWidget(t)
 		c.SetPassthrough(t, true)
-		setNote(t, fmt.Sprintf("%d. %s", i+1, v.doc.action(&all[i])))
+		setNote(t, fmt.Sprintf("%d. %s", i+1, all[i]))
 		setText(t, t.Value(), theme.ink, 1, false)
 	}
 	return nil

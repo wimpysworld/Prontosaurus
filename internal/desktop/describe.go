@@ -19,11 +19,11 @@ var (
 )
 
 // label returns a name for a list, on one line.
-func label(s *ccf.String) string {
-	if s == nil || len(s.Raw) == 0 {
+func label(name string) string {
+	if name == "" {
 		return "(no name)"
 	}
-	return strings.ReplaceAll(s.Text(), "\n", " ")
+	return strings.ReplaceAll(name, "\n", " ")
 }
 
 func quoted(s *ccf.String) string {
@@ -33,9 +33,13 @@ func quoted(s *ccf.String) string {
 	return fmt.Sprintf("%q", s.Text())
 }
 
-// describe returns the properties of the selected control. The form shows the
-// name, the position, the stored size and the actions of a button.
+// describe returns the properties of the selected control, or of the selected
+// device in a Pronto NG file. The form shows the name, the position, the stored
+// size and the actions of a button.
 func (d *document) describe() string {
+	if d.ng != nil {
+		return d.describePage()
+	}
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	c := d.controls[d.control]
@@ -94,6 +98,22 @@ func (d *document) image(icon *ccf.Icon) string {
 	return text
 }
 
+// stepTexts returns the actions of a list from document.actions in words.
+func (d *document) stepTexts(list any) []string {
+	var texts []string
+	switch list := list.(type) {
+	case **ccf.ActionList:
+		for _, a := range stepsIn(*list) {
+			texts = append(texts, d.action(&a))
+		}
+	case *pageList:
+		for _, r := range pageSteps(list) {
+			texts = append(texts, d.pageActionText(r.Target))
+		}
+	}
+	return texts
+}
+
 // action returns one action in words. Validate reports a missing target.
 func (d *document) action(a *ccf.Action) string {
 	device := "a missing device"
@@ -114,8 +134,8 @@ func (d *document) action(a *ccf.Action) string {
 			return "Press a missing button of " + device
 		}
 		if textOf(a.Button.Name) == "" {
-			if p, ok := d.uses.buttons[a.Button]; ok {
-				return fmt.Sprintf("Press the button at %d, %d on the panel %s of %s", p.at.X, p.at.Y, quoted(p.panel.Name), device)
+			if p, ok := d.placeOf(a.Button, a.Device); ok {
+				return fmt.Sprintf("Press the button at %d, %d on the panel %q of %s", p.at.X, p.at.Y, nameOf(p.panel), device)
 			}
 		}
 		return fmt.Sprintf("Press the button %s of %s", quoted(a.Button.Name), device)

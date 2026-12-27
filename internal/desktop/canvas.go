@@ -12,7 +12,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
-	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
@@ -42,19 +41,23 @@ func (v *canvas) controls() []*control {
 }
 
 func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
-	if v.failure != "" {
+	text, clr := v.failure, theme.failure.text
+	if text == "" && v.doc.locked != "" {
+		text, clr = "You cannot edit this file, because "+v.doc.locked+".", theme.warning.text
+	}
+	setNote(&v.message, text)
+	if text != "" {
 		a.AddWidget(&v.message)
-		setNote(&v.message, v.failure)
-		setText(&v.message, v.failure, theme.failure.text, 1, true)
+		setText(&v.message, text, clr, 1, true)
 	}
 	if v.doc.panel == nil {
 		a.AddWidget(&v.note)
 		setNote(&v.note, "Open a configuration to see its panels.")
-		if v.doc.file != nil {
-			setNote(&v.note, "This configuration has no panels.")
+		if v.doc.source() != nil {
+			setNote(&v.note, "This configuration has no "+v.doc.panelWord()+"s.")
 		}
 		if v.doc.device != nil {
-			setNote(&v.note, "Select a panel to see its controls.")
+			setNote(&v.note, "Select a "+v.doc.panelWord()+" to see its controls.")
 		}
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
@@ -89,7 +92,7 @@ func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	u := bw.UnitSize(c)
 	r := b.Bounds().Inset(u / 2)
-	if v.failure != "" {
+	if v.message.Value() != "" {
 		m := r
 		m.Max.Y = r.Min.Y + v.message.Measure(c, guigui.FixedWidthConstraints(r.Dx())).Y
 		l.LayoutWidget(&v.message, m)
@@ -129,7 +132,7 @@ type screen struct {
 	drawn uint64 // The revision in image.
 	ring  bool
 
-	held  *ccf.Child  // The button that the pointer holds, or nil.
+	held  any         // The button that the pointer holds, or nil.
 	from  image.Point // The device pixel where the hold started.
 	grip  image.Point // The native pixel of the pointer, from the position of held.
 	moves bool        // The pointer went far enough for a drag.
@@ -151,7 +154,7 @@ func margin(c *guigui.Context) int { return int(math.Ceil(4 * c.DeviceScale())) 
 
 func (v *screen) Measure(c *guigui.Context, _ guigui.Constraints) image.Point {
 	m := 2 * margin(c)
-	return panel.Bounds.Size().Mul(v.pixel(c)).Add(image.Pt(m, m))
+	return v.doc.screen.Rect.Size().Mul(v.pixel(c)).Add(image.Pt(m, m))
 }
 
 func (v *screen) origin(c *guigui.Context, b *guigui.WidgetBounds) image.Point {
@@ -161,11 +164,8 @@ func (v *screen) origin(c *guigui.Context, b *guigui.WidgetBounds) image.Point {
 // controlAt returns the index of the control at a position on the canvas, or
 // -1. The panel starts at origin, and pixel is the side of a native pixel.
 func controlAt(controls []panel.Control, position, origin image.Point, pixel int) int {
-	p := position.Sub(origin)
-	if !p.In(image.Rectangle{Max: panel.Bounds.Size().Mul(pixel)}) {
-		return -1
-	}
-	return panel.At(controls, p.Div(pixel))
+	// No control is visible outside the panel.
+	return panel.At(controls, nativePixel(position, origin, pixel))
 }
 
 func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
@@ -174,9 +174,10 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 		c.SetFocused(v, true) // This commits an entry, so it comes before the selection.
 		v.doc.selectControl(controlAt(v.doc.controls, at, origin, pixel))
 		v.held = nil
-		if child := v.doc.selected(); child != nil && child.Button != nil {
-			v.held, v.from, v.moves = child, at, false
-			v.grip = nativePixel(at, origin, pixel).Sub(image.Pt(int(child.X), int(child.Y)))
+		if v.doc.movable() {
+			v.held, v.from, v.moves = v.doc.selected(), at, false
+			stored, _ := boundsOf(v.held)
+			v.grip = nativePixel(at, origin, pixel).Sub(stored)
 		}
 		return guigui.HandleInputByWidget(v)
 	}
@@ -223,15 +224,15 @@ func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui
 			return guigui.HandleInputByWidget(v)
 		}
 	}
-	child := v.doc.selected()
-	if child == nil || child.Button == nil {
+	if !v.doc.movable() {
 		return guigui.HandleInputResult{}
 	}
 	for key, by := range map[ebiten.Key]image.Point{
 		ebiten.KeyLeft: {X: -1}, ebiten.KeyRight: {X: 1}, ebiten.KeyUp: {Y: -1}, ebiten.KeyDown: {Y: 1},
 	} {
 		if repeats(key) {
-			v.doc.moveTo(child, image.Pt(int(child.X), int(child.Y)).Add(by))
+			at, _ := boundsOf(v.doc.selected())
+			v.doc.moveTo(v.doc.selected(), at.Add(by))
 			return guigui.HandleInputByWidget(v)
 		}
 	}
@@ -239,17 +240,13 @@ func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui
 }
 
 func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
-	if v.image == nil {
-		v.image = ebiten.NewImage(panel.Bounds.Dx(), panel.Bounds.Dy())
+	size := v.doc.screen.Rect.Size()
+	if v.image == nil || v.image.Bounds().Size() != size {
+		v.image, v.drawn = ebiten.NewImage(size.X, size.Y), 0
 	}
 	if v.drawn != v.doc.revision {
 		v.drawn = v.doc.revision
-		pixels := make([]byte, 0, 4*len(v.doc.screen.Pix))
-		for _, i := range v.doc.screen.Pix {
-			r, g, b, _ := v.doc.screen.Palette[i].RGBA()
-			pixels = append(pixels, byte(r>>8), byte(g>>8), byte(b>>8), 255) //nolint:gosec // Each has 16 bits.
-		}
-		v.image.WritePixels(pixels)
+		v.image.WritePixels(v.doc.screen.Pix)
 	}
 	origin, pixel := v.origin(c, b), v.pixel(c)
 	var op ebiten.DrawImageOptions
@@ -258,7 +255,7 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	dst.DrawImage(v.image, &op)
 
 	line := margin(c) / 4
-	whole := image.Rectangle{Min: origin, Max: origin.Add(panel.Bounds.Size().Mul(pixel))}
+	whole := image.Rectangle{Min: origin, Max: origin.Add(size.Mul(pixel))}
 	outline(dst, whole.Inset(-line), theme.line, line) // White on Latte has no edge.
 	if v.ring && c.IsFocused(v) {
 		outline(dst, whole.Inset(-3*line), theme.selection.fill, 2*line)

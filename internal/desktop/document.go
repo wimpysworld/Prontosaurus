@@ -3,9 +3,11 @@ package desktop
 import (
 	"fmt"
 	"image"
+	"image/draw"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
 const (
@@ -20,40 +22,58 @@ const (
 // document is the open configuration and the selection. The widgets hold no
 // configuration data. Only the goroutine of the window uses it.
 type document struct {
-	file        *ccf.File // Nil before the first open.
+	file        *ccf.File // Nil for a Pronto NG file, and before the first open.
+	ng          *pcf.File // Nil for any other file.
+	locked      string    // Why the file cannot change, or empty.
 	path        string
 	changed     bool
 	edits       uint64 // Grows with each change to the configuration.
 	diagnostics []ccf.Diagnostic
 	revision    uint64 // Grows with each change that a widget can show.
 
-	device  *ccf.Device // Nil for the panels of the macro editor.
-	panel   *ccf.Panel  // Nil when the selection is the device itself.
-	list    int         // The action list of the device: 0 for its own, or a hard key plus 1.
-	step    int         // An index in the action list of the selection.
-	control int         // An index in controls, or -1. It names one placed control.
+	// The records are pointers to the types of the open format.
+	device  any // Nil for the panels of the macro editor.
+	panel   any // A panel or a page. Nil when the selection is the device itself.
+	list    int // The action list of the device: 0 for its own, or a key plus 1.
+	step    int // An index in the action list of the selection.
+	control int // An index in controls, or -1. It names one placed control.
 	pressed bool
 
 	// The rest follows from the fields above.
 	rows     []row
 	controls []panel.Control
-	screen   *image.Paletted
-	uses     uses
+	screen   *image.RGBA
+	images   panel.Images // Only for a Pronto NG file.
+	uses     uses         // Only for the other files.
+}
+
+// source returns the open file, or nil.
+func (d *document) source() any {
+	switch {
+	case d.ng != nil:
+		return d.ng
+	case d.file != nil:
+		return d.file
+	}
+	return nil
 }
 
 // row is a line of the navigation. A row without a panel and a device is a
 // heading.
 type row struct {
 	text   string
-	device *ccf.Device
-	panel  *ccf.Panel
+	device any
+	panel  any
+	hidden bool
 }
 
 func (r row) selectable() bool { return r.panel != nil || r.device != nil }
 
 // configuration is a file that loaded without a fault in its structure.
 type configuration struct {
-	file        *ccf.File
+	file        *ccf.File // Nil when ng is not.
+	ng          *pcf.File
+	locked      string
 	path        string
 	diagnostics []ccf.Diagnostic
 	uses        uses
@@ -62,18 +82,23 @@ type configuration struct {
 // uses holds what the records do not tell about their place in the file.
 type uses struct {
 	icons   map[*ccf.Icon]int // The number of frames and buttons with the icon.
-	buttons map[*ccf.Button]place
+	buttons map[any]place
 }
 
 // place is the first place of a button.
 type place struct {
-	panel *ccf.Panel
+	panel any
 	at    image.Point
 }
 
 // open replaces the document and shows its first panel.
 func (d *document) open(c configuration) {
-	*d = document{file: c.file, path: c.path, diagnostics: c.diagnostics, uses: c.uses, revision: d.revision, rows: rows(c.file)}
+	*d = document{file: c.file, ng: c.ng, locked: c.locked, path: c.path, diagnostics: c.diagnostics, uses: c.uses, revision: d.revision}
+	if c.ng != nil {
+		d.rows = pageRows(c.ng)
+	} else {
+		d.rows = rows(c.file)
+	}
 	for _, r := range d.rows {
 		if r.panel != nil {
 			d.show(r.device, r.panel)
@@ -83,14 +108,22 @@ func (d *document) open(c configuration) {
 	d.show(nil, nil)
 }
 
-func (d *document) show(device *ccf.Device, p *ccf.Panel) {
+func (d *document) show(device, p any) {
 	d.device, d.panel, d.control = device, p, -1
 	d.list, d.step = 0, 0
-	d.controls = nil
-	if p != nil {
-		d.controls = panel.Place(p)
-	}
+	d.controls = placed(p)
+	d.images = panel.Images{}
 	d.draw()
+}
+
+func placed(p any) []panel.Control {
+	switch p := p.(type) {
+	case *ccf.Panel:
+		return panel.Place(p)
+	case *pcf.Page:
+		return panel.PlacePage(p)
+	}
+	return nil
 }
 
 func (d *document) setPressed(pressed bool) {
@@ -99,17 +132,49 @@ func (d *document) setPressed(pressed bool) {
 }
 
 func (d *document) draw() {
-	d.screen = panel.Draw(d.controls, d.pressed, d.file != nil && d.file.HasColor())
+	if d.ng != nil {
+		d.screen = panel.DrawPage(d.controls, d.pressed, d.images)
+	} else {
+		screen := panel.Draw(d.controls, d.pressed, d.file != nil && d.file.HasColor())
+		d.screen = image.NewRGBA(screen.Rect)
+		draw.Draw(d.screen, screen.Rect, screen, screen.Rect.Min, draw.Src)
+	}
 	d.revision++
 }
 
-// selected returns the selected control, or nil.
-func (d *document) selected() *ccf.Child {
+// selected returns the *ccf.Child or the *pcf.Item that is selected, or nil.
+func (d *document) selected() any {
 	if d.control < 0 || d.control >= len(d.controls) {
 		return nil
 	}
-	return d.controls[d.control].Child
+	return recordOf(d.controls[d.control])
 }
+
+func recordOf(c panel.Control) any {
+	if c.Item != nil {
+		return c.Item
+	}
+	return c.Child
+}
+
+// buttonOf returns the *ccf.Button or the *pcf.Item of a button, or nil.
+func buttonOf(control any) any {
+	switch c := control.(type) {
+	case *ccf.Child:
+		if c.Button != nil {
+			return c.Button
+		}
+	case *pcf.Item:
+		if c.Kind == pcf.ItemButton {
+			return c
+		}
+	}
+	return nil
+}
+
+func (d *document) button() any { return buttonOf(d.selected()) }
+
+func (d *document) movable() bool { return d.locked == "" && d.button() != nil }
 
 func (d *document) selectControl(i int) {
 	if i != d.control {
@@ -125,7 +190,7 @@ func (d *document) saved(path string, edits uint64) {
 	d.revision++
 }
 
-// reveal selects the device, panel, frame or button that a diagnostic names.
+// reveal selects the device, key, panel or control that a diagnostic names.
 // It returns the row of the navigation that shows it, or -1.
 func (d *document) reveal(object any) int {
 	for i, r := range d.rows {
@@ -134,14 +199,23 @@ func (d *document) reveal(object any) int {
 				d.show(r.device, nil)
 				return i
 			}
+			if device, ok := r.device.(*pcf.Device); ok {
+				for j, k := range keysIn(device) {
+					if object == k {
+						d.show(r.device, nil)
+						d.selectList(j + 1)
+						return i
+					}
+				}
+			}
 			continue
 		}
 		if object == r.panel {
 			d.show(r.device, r.panel)
 			return i
 		}
-		for j, c := range panel.Place(r.panel) {
-			if c.Child.Frame != nil && object == c.Child.Frame || c.Child.Button != nil && object == c.Child.Button {
+		for j, c := range placed(r.panel) {
+			if c.Child != nil && c.Child.Frame != nil && object == c.Child.Frame || object == buttonOf(recordOf(c)) || c.Item != nil && object == c.Item {
 				d.show(r.device, r.panel)
 				d.selectControl(j)
 				return i
@@ -153,9 +227,9 @@ func (d *document) reveal(object any) int {
 
 func rows(f *ccf.File) []row {
 	var out []row
-	panels := func(device *ccf.Device, p *ccf.Panel) {
+	panels := func(device any, p *ccf.Panel) {
 		for ; p != nil && len(out) < maxRows; p = p.Next {
-			out = append(out, row{text: label(p.Name), device: device, panel: p})
+			out = append(out, row{text: label(textOf(p.Name)), device: device, panel: p, hidden: p.Hidden})
 		}
 	}
 	section := func(title string, d *ccf.Device) {
@@ -163,7 +237,7 @@ func rows(f *ccf.File) []row {
 			out = append(out, row{text: title})
 		}
 		for ; d != nil && len(out) < maxRows; d = d.Next {
-			out = append(out, row{text: label(d.Name), device: d})
+			out = append(out, row{text: label(textOf(d.Name)), device: d})
 			panels(d, d.FirstPanel)
 		}
 	}
@@ -182,7 +256,7 @@ func rows(f *ccf.File) []row {
 
 // survey visits each frame and button once.
 func survey(f *ccf.File) (uses, error) {
-	found := uses{map[*ccf.Icon]int{}, map[*ccf.Button]place{}}
+	found := uses{map[*ccf.Icon]int{}, map[any]place{}}
 	seen := map[any]bool{}
 	var walk func(children []ccf.Child, in place, depth int) error
 	walk = func(children []ccf.Child, in place, depth int) error {

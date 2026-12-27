@@ -12,7 +12,7 @@ import (
 // diagnostic has the control that refers to the target as its Object, or nil
 // for the whole file.
 func (f *File) Validate() []ccf.Diagnostic {
-	c := &checker{images: map[*Bitmap]error{}, placed: map[any]bool{}}
+	c := &checker{placed: map[any]bool{}}
 	c.file(f)
 	return c.diagnostics
 }
@@ -41,7 +41,6 @@ func (o owner) child(object any, kind string, name Ref[String], id int) owner {
 
 type checker struct {
 	diagnostics []ccf.Diagnostic
-	images      map[*Bitmap]error // The result for each bitmap in use.
 	// placed holds each record that the walk has checked, so a shared record
 	// has the path of its first owner.
 	placed map[any]bool
@@ -76,6 +75,9 @@ func (c *checker) file(f *File) {
 	}
 	link(c, file, "template device", f.TemplateDevice)
 	link(c, file, "timer", f.FirstTimer)
+	if f.CFReadOnly.Value {
+		c.report(ccf.Warning, file, "It has a read-only mark (CFReadOnly). You can edit it here, and a save keeps the mark.")
+	}
 
 	for _, d := range f.Devices {
 		c.device(d)
@@ -107,7 +109,7 @@ func (c *checker) file(f *File) {
 	used := map[*Member]bool{}
 	for _, b := range f.Bitmaps {
 		used[b.Member] = true
-		if _, ok := c.images[b]; !ok {
+		if !c.placed[b] {
 			c.bitmap(owner{b, fmt.Sprintf("bitmap %d", b.ID)}, Ref[Bitmap]{Target: b})
 		}
 	}
@@ -210,13 +212,14 @@ func (c *checker) bitmap(o owner, r Ref[Bitmap]) {
 	if r.Target == nil {
 		return
 	}
-	err, ok := c.images[r.Target]
-	if !ok {
-		_, err = r.Target.Image()
-		c.images[r.Target] = err
+	b := r.Target
+	c.placed[b] = true
+	if !b.checked { // An edit cannot change an image, and it is slow to decode.
+		_, b.problem = b.Image()
+		b.checked = true
 	}
-	if err != nil {
-		c.report(ccf.Fault, o, "Bitmap %d: %v. Choose another image.", r.Target.ID, err)
+	if b.problem != nil {
+		c.report(ccf.Fault, o, "Bitmap %d: %v. Choose another image.", b.ID, b.problem)
 	}
 }
 

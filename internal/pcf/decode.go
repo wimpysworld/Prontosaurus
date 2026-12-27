@@ -74,7 +74,19 @@ func Decode(data []byte) (*File, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
+	f.findForeign(f.Root)
 	return f, nil
+}
+
+func (f *File) findForeign(e *Element) {
+	if !e.known {
+		if id, err := strconv.ParseUint(e.id(), 10, 31); err == nil {
+			f.foreign = append(f.foreign, int(id)) // #nosec G115 -- ParseUint limits it to 31 bits.
+		}
+	}
+	for _, c := range e.Children {
+		f.findForeign(c)
+	}
 }
 
 func (d *decoder) file(f *File, members map[string]*Member) {
@@ -172,9 +184,10 @@ func readTable[T any, P interface {
 }
 
 func (d *decoder) id(e *Element) int {
-	id, err := strconv.ParseUint(e.attr("id"), 10, 31)
+	e.known = true
+	id, err := strconv.ParseUint(e.id(), 10, 31)
 	if err != nil {
-		d.fail(e, "the id %q is not a decimal number", e.attr("id"))
+		d.fail(e, "the id %q is not a decimal number", e.id())
 	}
 	return int(id) // #nosec G115 -- ParseUint limits it to 31 bits.
 }
@@ -269,31 +282,40 @@ func (d *decoder) bitmap(b *Bitmap, members map[string]*Member) {
 }
 
 func (d *decoder) string(s *String) {
-	e := s.Element.child("Value")
-	if e == nil {
-		return
+	if e := s.Element.child("Value"); e != nil {
+		s.Raw.Span = e.Content
 	}
-	s.Raw.Span = e.Content
+	var err error
+	if s.Raw.Value, err = unescape(s.Element); err != nil {
+		d.fail(s.Element, "%v", err)
+	}
+}
+
+// unescape returns the value of a STRING.
+func unescape(record *Element) ([]byte, error) {
+	e := record.child("Value")
+	if e == nil {
+		return nil, nil
+	}
+	var raw []byte
 	for i := 0; i < len(e.Text); i++ {
 		c := e.Text[i]
 		if c == '\\' {
 			if i+4 > len(e.Text) || e.Text[i+1] != 'x' {
-				d.fail(e, `a backslash must start an escape such as \x2d`)
-				return
+				return nil, errors.New(`a backslash must start an escape such as \x2d`)
 			}
 			n, err := strconv.ParseUint(e.Text[i+2:i+4], 16, 8)
 			if err != nil {
-				d.fail(e, "the escape %q is not valid", e.Text[i:i+4])
-				return
+				return nil, fmt.Errorf("the escape %q is not valid", e.Text[i:i+4])
 			}
 			c = byte(n)
 			i += 3
 		} else if c >= 0x80 {
-			d.fail(e, "a character that is not ASCII has no escape")
-			return
+			return nil, errors.New("a character that is not ASCII has no escape")
 		}
-		s.Raw.Value = append(s.Raw.Value, c)
+		raw = append(raw, c)
 	}
+	return raw, nil
 }
 
 func (d *decoder) item(i *Item) {
@@ -319,6 +341,7 @@ func (d *decoder) item(i *Item) {
 		i.Label = ref(d, e, "Label", d.strings)
 		i.ActionList = ref(d, e, "ActionList", d.lists)
 		i.Items = refs(d, e, "Item", d.items)
+		i.System = e.child("GID") != nil
 		for _, s := range e.Children {
 			if i.Kind == ItemStatus && strings.HasSuffix(s.Name, "STATUS") {
 				i.Status = s.Name
@@ -335,6 +358,7 @@ func (d *decoder) key(k *Key) {
 			k.Kind = e.Name
 			k.Label = ref(d, e, "Label", d.strings)
 			k.ActionList = ref(d, e, "KeyActionList", d.lists)
+			k.System = e.child("GID") != nil
 			return
 		}
 	}
@@ -361,6 +385,9 @@ func (d *decoder) action(a *Action) {
 			a.Button = ref(d, e, "ButtonRef", d.items)
 			a.Page = ref(d, e, "PageRef", d.pages)
 			a.KeyID = value(d, e, "KeyId", strconv.Atoi)
+			if a.KeyID.Span == (Span{}) {
+				a.KeyID.Value = -1 // No key has it.
+			}
 			a.KeyRef = ref[Key](d, e, "KeyRef", nil)
 		case ActionDelay:
 			a.Delay = value(d, parent, ActionDelay, strconv.Atoi)
@@ -389,6 +416,9 @@ func (d *decoder) roots(f *File) {
 	f.FirstDevice = ref(d, e, "Device", d.devices)
 	f.TemplateDevice = ref(d, e, "TemplateModule", d.devices)
 	f.FirstTimer = ref(d, e, "UserTimer", d.timers)
+	if settings := e.child("SETTINGS"); settings != nil {
+		f.CFReadOnly = value(d, settings, "CFReadOnly", strconv.ParseBool)
+	}
 }
 
 // checkCycles refuses links that a caller cannot follow to an end.

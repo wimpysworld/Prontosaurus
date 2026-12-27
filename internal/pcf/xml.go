@@ -35,9 +35,9 @@ func (e *Element) child(name string) *Element {
 	return nil
 }
 
-func (e *Element) attr(name string) string {
+func (e *Element) id() string {
 	for _, a := range e.Attrs {
-		if a.Name.Space == "" && a.Name.Local == name {
+		if a.Name.Space == "" && a.Name.Local == "id" {
 			return a.Value
 		}
 	}

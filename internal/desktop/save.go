@@ -13,12 +13,13 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
 // saveFile saves the document, as another file when the person asks for one.
 // It runs then only when the file is safe on the disk.
 func (w *window) saveFile(another bool, then func()) {
-	if w.doc.file == nil || w.busy() {
+	if w.doc.source() == nil || w.busy() {
 		return
 	}
 	name := filepath.Base(w.doc.path)
@@ -28,7 +29,7 @@ func (w *window) saveFile(another bool, then func()) {
 		return
 	}
 	// The person can edit the document during the save, so the save gets a copy.
-	data, err := w.doc.file.Encode()
+	data, err := w.doc.encode()
 	if err != nil {
 		w.failure = fmt.Sprintf("Cannot save %s. %s", name, w.showFault(err))
 		return
@@ -43,11 +44,7 @@ func (w *window) saveFile(another bool, then func()) {
 		find = choose(chooser.Save)
 	}
 	w.load("save", find, func(path string) (func(), error) {
-		file, err := ccf.Decode(data)
-		if err == nil {
-			err = file.Save(path)
-		}
-		if err != nil {
+		if err := save(data, path); err != nil {
 			return nil, fmt.Errorf("%w. The changes are still open here, but they are not saved", reason(err))
 		}
 		return func() {
@@ -55,6 +52,28 @@ func (w *window) saveFile(another bool, then func()) {
 			then()
 		}, nil
 	})
+}
+
+func (d *document) encode() ([]byte, error) {
+	if d.ng != nil {
+		return d.ng.Encode()
+	}
+	return d.file.Encode()
+}
+
+func save(data []byte, path string) error {
+	if isNG(data) {
+		file, err := pcf.Decode(data)
+		if err != nil {
+			return err
+		}
+		return file.Save(path)
+	}
+	file, err := ccf.Decode(data)
+	if err != nil {
+		return err
+	}
+	return file.Save(path)
 }
 
 // showFault selects the control with the first fault and returns the message.

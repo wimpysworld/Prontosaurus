@@ -69,9 +69,11 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.name.SetVerticalAlign(bw.VerticalAlignMiddle)
 
 	a.AddWidget(&w.file)
-	if w.doc.file != nil {
+	if w.doc.source() != nil {
 		// The mark comes first, because a narrow window cuts a long name.
-		if name := filepath.Base(w.doc.path); w.doc.changed {
+		if name := filepath.Base(w.doc.path); w.doc.locked != "" {
+			setText(&w.file, "Read-only: "+name, theme.subtle, 1, false)
+		} else if w.doc.changed {
 			setText(&w.file, "Changed: "+name, theme.ink, 1, true)
 		} else {
 			setText(&w.file, name, theme.subtle, 1, false)
@@ -110,7 +112,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 
 // controls returns the controls of the top bar.
 func (w *window) controls() []*control {
-	if w.doc.file == nil {
+	if w.doc.source() == nil {
 		return []*control{&w.open, &w.mocha, &w.latte}
 	}
 	return []*control{&w.open, &w.save, &w.copy, &w.mocha, &w.latte}

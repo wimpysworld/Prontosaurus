@@ -1,4 +1,4 @@
-// Package pcf reads and checks Pronto NG (PCF) configurations.
+// Package pcf reads, checks and writes Pronto NG (PCF) configurations.
 //
 // A PCF file is a ZIP archive with one XML file and its images. The archive
 // comment selects the variant. The XML holds tables of records that refer to
@@ -8,6 +8,10 @@
 // share its pointer. File keeps the original archive and XML, and each value
 // has a Span in that XML. A change to one value therefore needs no other change
 // to the text. Byte slices in the model must not be modified.
+//
+// To edit a configuration, change the value of Item.Position or Item.Size, or
+// call SetLabel, SetActions or SetAction. Encode writes no other change. A new
+// record has no Element and no ID until then.
 package pcf
 
 import "encoding/xml"
@@ -29,6 +33,8 @@ type Element struct {
 	// Content is the range between the tags. For an element without an end tag,
 	// such as <Name/>, it is empty and follows the element.
 	Content Span
+
+	known bool // The model has a record or a reference for the id.
 }
 
 // Value is a value with the range of its text. An absent value has a zero Span.
@@ -46,7 +52,8 @@ type Record struct {
 func (r *Record) base() *Record { return r }
 
 // Ref is a reference to a record. Element is nil when the file has no such
-// reference. Target is nil when no record has the ID.
+// reference. Target is nil when no record has the ID. After an edit, only
+// Target is correct.
 type Ref[T any] struct {
 	ID      int
 	Element *Element
@@ -73,6 +80,7 @@ type File struct {
 	FirstDevice    Ref[Device]
 	TemplateDevice Ref[Device]
 	FirstTimer     Ref[Timer]
+	CFReadOnly     Value[bool] // Its effect on a remote is not known.
 
 	// The tables hold each record in file order, used or not.
 	Bitmaps     []*Bitmap
@@ -87,6 +95,7 @@ type File struct {
 	Timers      []*Timer
 
 	damaged []*Member
+	foreign []int // The ids in elements that the model does not know.
 }
 
 // Member is a file in the archive.
@@ -105,6 +114,9 @@ type Bitmap struct {
 	// AlphaTransparency, or empty. Image does not apply it.
 	Transparency          string
 	TransparentColorIndex Value[int]
+
+	checked bool // Validate has decoded the image, and problem is the result.
+	problem error
 }
 
 // Settings holds the database and RF settings of a device. The database values
@@ -180,6 +192,7 @@ type Item struct {
 	Label            Ref[String]
 	ActionList       Ref[ActionList]
 	Items            []Ref[Item] // The items of a frame.
+	System           bool        // A system function (GID) takes the place of the actions.
 }
 
 // Key kinds, which are the names of the elements.
@@ -196,6 +209,7 @@ type Key struct {
 	KeyID      Value[int]
 	Label      Ref[String]
 	ActionList Ref[ActionList]
+	System     bool // As for an item.
 }
 
 // Page is one screen of a device.
@@ -254,11 +268,13 @@ type Action struct {
 	KeyRef Ref[Key]
 	Delay  Value[int] // The unit is not documented.
 	Beep   Value[string]
+
+	edited bool // SetAction changed the record in its place.
 }
 
 // Key returns the key that a key alias selects with KeyID, or nil.
 func (a *Action) Key() *Key {
-	if a.Device.Target == nil || a.KeyID.Span == (Span{}) {
+	if a.Device.Target == nil || a.Kind != ActionKeyAlias || a.KeyRef.Element != nil {
 		return nil
 	}
 	return a.Device.Target.key(a.KeyID.Value)
@@ -266,7 +282,7 @@ func (a *Action) Key() *Key {
 
 func (d *Device) key(id int) *Key {
 	for _, k := range d.Keys {
-		if k.Target != nil && k.Target.KeyID.Value == id {
+		if k.Target != nil && k.Target.KeyID.Span != (Span{}) && k.Target.KeyID.Value == id {
 			return k.Target
 		}
 	}

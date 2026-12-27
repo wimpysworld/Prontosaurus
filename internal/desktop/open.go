@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,11 +13,16 @@ import (
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
-// A TSU6000 holds the most, 5952 KiB. So a larger file is not a configuration
-// for any supported remote, nor an image for its screen.
-const maxFile = 8 << 20
+// A TSU6000 holds the most of a CCF file, 5952 KiB. So a larger file is not one,
+// nor an image for its screen. A Pronto NG file can be larger, and package pcf
+// limits what it expands to.
+const (
+	maxFile = 8 << 20
+	maxNG   = 64 << 20
+)
 
 // loaded is the result of an attempt to load or save a file. Both fields are empty
 // when the person cancels the file chooser.
@@ -80,7 +86,7 @@ func (w *window) load(verb string, find func() (string, error), use func(path st
 }
 
 func configurations(title string) *dialog.FileBuilder {
-	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf)", "ccf", "CCF").Filter("All files", "*")
+	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf)", "ccf", "CCF", "pcf", "PCF").Filter("All files", "*")
 }
 
 // choose returns a function that runs show, which shows the file chooser.
@@ -101,6 +107,13 @@ func load(path string) (configuration, error) {
 	if err != nil {
 		return configuration{}, err
 	}
+	if isNG(data) {
+		file, err := pcf.Decode(data)
+		if err != nil {
+			return configuration{}, err
+		}
+		return configuration{ng: file, locked: file.ReadOnly(), path: path, diagnostics: file.Validate()}, nil
+	}
 	file, err := ccf.Decode(data)
 	if err != nil {
 		return configuration{}, err
@@ -109,8 +122,11 @@ func load(path string) (configuration, error) {
 	if err != nil {
 		return configuration{}, err
 	}
-	return configuration{file, path, file.Validate(), found}, nil
+	return configuration{file: file, path: path, diagnostics: file.Validate(), uses: found}, nil
 }
+
+// isNG reports whether the data is a ZIP archive, as a Pronto NG file is.
+func isNG(data []byte) bool { return bytes.HasPrefix(data, []byte("PK\x03\x04")) }
 
 func read(path string) ([]byte, error) {
 	f, err := os.Open(path) //nolint:gosec // The person chose the path.
@@ -118,12 +134,16 @@ func read(path string) ([]byte, error) {
 		return nil, reason(err)
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxNG+1))
 	if err != nil {
 		return nil, reason(err)
 	}
-	if len(data) > maxFile {
-		return nil, fmt.Errorf("it is larger than %d MiB", maxFile>>20)
+	limit := maxFile
+	if isNG(data) {
+		limit = maxNG
+	}
+	if len(data) > limit {
+		return nil, fmt.Errorf("it is larger than %d MiB", limit>>20)
 	}
 	return data, nil
 }

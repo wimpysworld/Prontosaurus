@@ -8,8 +8,6 @@ import (
 	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-
-	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
 // navigation is the area on the left. It lists the devices and their panels.
@@ -19,7 +17,7 @@ type navigation struct {
 	doc           *document
 	heading, note bw.Text
 	lines         guigui.WidgetSlice[*bw.Text] // Only the rows in view.
-	file          *ccf.File                    // The file that top belongs to.
+	file          any                          // The file that top belongs to.
 	top, visible  int                          // The first row in view, and how many fit.
 	scrolled      float64                      // The part of a row that is left to scroll.
 	ring          bool
@@ -33,15 +31,15 @@ func (v *navigation) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) 
 }
 
 func (v *navigation) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	if v.doc.file == nil {
+	if v.doc.source() == nil {
 		a.AddWidget(&v.heading)
 		a.AddWidget(&v.note)
 		setText(&v.heading, "Devices", theme.ink, 1, true)
 		setNote(&v.note, "Open a configuration to see its devices.")
 		return nil
 	}
-	if v.file != v.doc.file {
-		v.file, v.top, v.scrolled = v.doc.file, 0, 0
+	if v.file != v.doc.source() {
+		v.file, v.top, v.scrolled = v.doc.source(), 0, 0
 	}
 	v.lines.SetLen(max(0, min(v.visible, len(v.doc.rows)-v.top)))
 	for i, t := range v.lines.All() {
@@ -53,7 +51,7 @@ func (v *navigation) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			setText(t, r.text, theme.selection.text, 1, true)
 		case r.panel == nil:
 			setText(t, r.text, theme.ink, 1, true)
-		case r.panel.Hidden:
+		case r.hidden:
 			setText(t, "(hidden) "+r.text, theme.subtle, 1, false)
 		default:
 			setText(t, r.text, theme.ink, 1, false)
@@ -78,7 +76,7 @@ func (v *navigation) list(c *guigui.Context, b *guigui.WidgetBounds) (image.Rect
 }
 
 func (v *navigation) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	if v.doc.file == nil {
+	if v.doc.source() == nil {
 		layoutArea(c, b.Bounds(), l, &v.heading, &v.note)
 		return
 	}
@@ -96,7 +94,7 @@ func (v *navigation) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui
 }
 
 func (v *navigation) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
-	if v.doc.file == nil || !b.IsHitAtCursor() {
+	if v.doc.source() == nil || !b.IsHitAtCursor() {
 		return guigui.HandleInputResult{}
 	}
 	if _, delta := ebiten.ScrollDelta(); delta != 0 {
@@ -129,7 +127,7 @@ func (v *navigation) rowAtCursor(c *guigui.Context, b *guigui.WidgetBounds) int 
 }
 
 func (v *navigation) CursorShape(c *guigui.Context, b *guigui.WidgetBounds) (ebiten.CursorShapeType, bool) {
-	return ebiten.CursorShapePointer, v.doc.file != nil && v.rowAtCursor(c, b) >= 0
+	return ebiten.CursorShapePointer, v.doc.source() != nil && v.rowAtCursor(c, b) >= 0
 }
 
 func (v *navigation) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {

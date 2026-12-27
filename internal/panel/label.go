@@ -3,6 +3,7 @@ package panel
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"strings"
 	"sync"
 
@@ -47,18 +48,19 @@ func (l labels) face(points int) font.Face {
 	return l[points]
 }
 
-// draw centres each line. A long line is cut and never wraps.
-func (l labels) draw(dst *image.Paletted, bounds image.Rectangle, label string, points int, ink color.Color) {
+// draw places each line. The part of the free space before the text is in
+// halves, so 1 is the centre. A long line is cut and never wraps.
+func (l labels) draw(dst draw.Image, bounds image.Rectangle, label string, points int, ink color.Color, horizontal, vertical int) {
 	face := l.face(points)
 	m := face.Metrics()
 	height := (m.Ascent + m.Descent).Ceil()
 	lines := strings.Split(strings.Map(symbol, label), "\n")
-	y := bounds.Min.Y + (bounds.Dy()-height*len(lines))/2 + m.Ascent.Ceil()
-	// The palette of dst turns soft edges into its nearest colour.
+	y := bounds.Min.Y + (bounds.Dy()-height*len(lines))*vertical/2 + m.Ascent.Ceil()
+	// A palette in dst turns soft edges into its nearest colour.
 	d := font.Drawer{Dst: dst, Src: image.NewUniform(ink), Face: face}
 	for _, line := range lines {
 		width := d.MeasureString(line).Ceil()
-		d.Dot = fixed.P(bounds.Min.X+(bounds.Dx()-width)/2, y)
+		d.Dot = fixed.P(bounds.Min.X+(bounds.Dx()-width)*horizontal/2, y)
 		d.DrawString(line)
 		y += height
 	}

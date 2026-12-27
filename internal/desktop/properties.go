@@ -3,8 +3,6 @@ package desktop
 import (
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
-
-	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
 // properties is the area on the right. It shows the selected control above
@@ -13,7 +11,7 @@ type properties struct {
 	guigui.DefaultWidget
 	doc             *document
 	shown           any // The control or device that the scroll position belongs to.
-	file            *ccf.File
+	file            any
 	heading, detail bw.Text
 	checks, list    bw.Text
 	details, lists  bw.Panel
@@ -39,22 +37,23 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 		v.details.SetContent(&v.form)
 	}
 	v.details.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
-	var shown any
-	if child := v.doc.selected(); child != nil {
-		shown = child
-	} else if device := v.doc.shownDevice(); device != nil {
-		shown = device
+	shown := v.doc.selected()
+	if shown == nil {
+		shown = v.doc.shownDevice()
 	}
 	if v.shown != shown {
 		v.shown = shown
 		v.details.ForceSetScrollOffset(0, 0)
 	}
 	switch {
-	case v.doc.file == nil:
+	case v.doc.source() == nil:
 		setNote(&v.detail, "Open a configuration to see the properties of an item.")
 		return nil
 	case shown == nil:
 		setNote(&v.detail, "Select a frame or a button on the panel to see its properties.")
+		if v.doc.ng != nil {
+			setNote(&v.detail, "Select a control on the page to see its properties.")
+		}
 	case !v.editable():
 		setNote(&v.detail, "")
 		setText(&v.detail, v.doc.describe(), theme.ink, 1, false)
@@ -67,15 +66,15 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	setNote(&v.list, list)
 	v.lists.SetContent(&v.list)
 	v.lists.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
-	if v.file != v.doc.file {
-		v.file = v.doc.file
+	if v.file != v.doc.source() {
+		v.file = v.doc.source()
 		v.lists.ForceSetScrollOffset(0, 0)
 	}
 	return nil
 }
 
 func (v *properties) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	if v.doc.file == nil {
+	if v.doc.source() == nil {
 		layoutArea(c, b.Bounds(), l, &v.heading, &v.details)
 		return
 	}

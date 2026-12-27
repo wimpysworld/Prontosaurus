@@ -5,6 +5,7 @@ import (
 	"image"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
 // Limit is the number of controls that Place returns at most. A frame can have
@@ -12,13 +13,14 @@ import (
 // times.
 const Limit = 2048
 
-// Bounds is the screen of every supported remote.
+// Bounds is the screen of every remote with a CCF file.
 var Bounds = image.Rect(0, 0, ccf.PanelWidth, ccf.PanelHeight)
 
 // Control is one appearance of a frame or a button. The same Child appears
 // more than once when its frame has several parents.
 type Control struct {
-	Child   *ccf.Child
+	Child   *ccf.Child      // Nil in a Pronto NG file.
+	Item    *pcf.Item       // Nil in any other file.
 	Bounds  image.Rectangle // In panel coordinates.
 	Visible image.Rectangle // The part of Bounds inside every container.
 }
@@ -40,7 +42,7 @@ func Place(p *ccf.Panel) []Control {
 			at := origin.Add(image.Pt(int(child.X), int(child.Y)))
 			bounds := image.Rectangle{Min: at, Max: at.Add(size(child))}
 			visible := bounds.Intersect(clip)
-			placed = append(placed, Control{child, bounds, visible})
+			placed = append(placed, Control{Child: child, Bounds: bounds, Visible: visible})
 			if child.Frame != nil {
 				walk(child.Frame.Children, at, visible)
 			}
@@ -142,7 +144,7 @@ func (d *drawer) control(c Control, icon *ccf.Icon, colors ccf.Color, name *ccf.
 	}
 	if points := Points(font); name != nil && points > 0 {
 		clip := d.screen.SubImage(c.Visible).(*image.Paletted)
-		d.labels.draw(clip, c.Bounds, name.Text(), points, d.screen.Palette[colors.Foreground()])
+		d.labels.draw(clip, c.Bounds, name.Text(), points, d.screen.Palette[colors.Foreground()], 1, 1)
 	}
 }
 
