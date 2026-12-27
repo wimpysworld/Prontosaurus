@@ -12,6 +12,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
@@ -20,7 +21,7 @@ const maxZoom = 8
 // canvas is the area in the middle.
 type canvas struct {
 	guigui.DefaultWidget
-	doc             *document
+	doc             *document.Document
 	failure         string // Why the last file did not open.
 	note, level     bw.Text
 	message         bw.Text
@@ -31,7 +32,7 @@ type canvas struct {
 }
 
 func (v *canvas) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteUint64(v.doc.revision)
+	k.WriteUint64(v.doc.Revision)
 	k.WriteString(v.failure)
 	k.WriteInt(v.screen.zoom)
 }
@@ -42,22 +43,22 @@ func (v *canvas) controls() []*control {
 
 func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	text, clr := v.failure, theme.failure.text
-	if text == "" && v.doc.locked != "" {
-		text, clr = "You cannot edit this file, because "+v.doc.locked+".", theme.warning.text
+	if locked := v.doc.ReadOnly(); text == "" && locked != "" {
+		text, clr = "You cannot edit this file, because "+locked+".", theme.warning.text
 	}
 	setNote(&v.message, text)
 	if text != "" {
 		a.AddWidget(&v.message)
 		setText(&v.message, text, clr, 1, true)
 	}
-	if v.doc.panel == nil {
+	if v.doc.Panel.IsZero() {
 		a.AddWidget(&v.note)
 		setNote(&v.note, "Open a configuration to see its panels.")
-		if v.doc.source() != nil {
-			setNote(&v.note, "This configuration has no "+v.doc.panelWord()+"s.")
+		if !v.doc.File().IsZero() {
+			setNote(&v.note, "This configuration has no "+v.doc.Traits().PanelWord+"s.")
 		}
-		if v.doc.device != nil {
-			setNote(&v.note, "Select a "+v.doc.panelWord()+" to see its controls.")
+		if !v.doc.Device.IsZero() {
+			setNote(&v.note, "Select a "+v.doc.Traits().PanelWord+" to see its controls.")
 		}
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
@@ -72,9 +73,9 @@ func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	v.out.act = func() { *zoom = max(1, *zoom-1) }
 	v.in.act = func() { *zoom = min(maxZoom, *zoom+1) }
 	v.normal.text, v.pressed.text = "Normal", "Pressed"
-	v.normal.selected, v.pressed.selected = !v.doc.pressed, v.doc.pressed
-	v.normal.act = func() { v.doc.setPressed(false) }
-	v.pressed.act = func() { v.doc.setPressed(true) }
+	v.normal.selected, v.pressed.selected = !v.doc.Pressed, v.doc.Pressed
+	v.normal.act = func() { v.doc.SetPressed(false) }
+	v.pressed.act = func() { v.doc.SetPressed(true) }
 	for _, w := range v.controls() {
 		a.AddWidget(w)
 	}
@@ -98,7 +99,7 @@ func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		l.LayoutWidget(&v.message, m)
 		r.Min.Y = m.Max.Y + u/2
 	}
-	if v.doc.panel == nil {
+	if v.doc.Panel.IsZero() {
 		l.LayoutWidget(&v.note, r)
 		return
 	}
@@ -126,20 +127,20 @@ func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 // screen shows the panel with whole device pixels for each native pixel.
 type screen struct {
 	guigui.DefaultWidget
-	doc   *document
+	doc   *document.Document
 	zoom  int
 	image *ebiten.Image
 	drawn uint64 // The revision in image.
 	ring  bool
 
-	held  any         // The button that the pointer holds, or nil.
+	held  document.ID // The button that the pointer holds, or zero.
 	from  image.Point // The device pixel where the hold started.
 	grip  image.Point // The native pixel of the pointer, from the position of held.
 	moves bool        // The pointer went far enough for a drag.
 }
 
 func (v *screen) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteUint64(v.doc.revision)
+	k.WriteUint64(v.doc.Revision)
 	k.WriteInt(v.zoom)
 	k.WriteBool(v.ring)
 }
@@ -154,7 +155,7 @@ func margin(c *guigui.Context) int { return int(math.Ceil(4 * c.DeviceScale())) 
 
 func (v *screen) Measure(c *guigui.Context, _ guigui.Constraints) image.Point {
 	m := 2 * margin(c)
-	return v.doc.screen.Rect.Size().Mul(v.pixel(c)).Add(image.Pt(m, m))
+	return v.doc.Screen.Rect.Size().Mul(v.pixel(c)).Add(image.Pt(m, m))
 }
 
 func (v *screen) origin(c *guigui.Context, b *guigui.WidgetBounds) image.Point {
@@ -172,20 +173,20 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 	at, origin, pixel := image.Pt(ebiten.CursorPosition()), v.origin(c, b), v.pixel(c)
 	if b.IsHitAtCursor() && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		c.SetFocused(v, true) // This commits an entry, so it comes before the selection.
-		v.doc.selectControl(controlAt(v.doc.controls, at, origin, pixel))
-		v.held = nil
-		if v.doc.movable() {
-			v.held, v.from, v.moves = v.doc.selected(), at, false
-			stored, _ := boundsOf(v.held)
+		v.doc.SelectControl(controlAt(v.doc.Controls, at, origin, pixel))
+		v.held = document.ID{}
+		if v.doc.Movable() {
+			v.held, v.from, v.moves = v.doc.Selected(), at, false
+			stored, _ := v.doc.Bounds(v.held)
 			v.grip = nativePixel(at, origin, pixel).Sub(stored)
 		}
 		return guigui.HandleInputByWidget(v)
 	}
-	if v.held == nil {
+	if v.held.IsZero() {
 		return guigui.HandleInputResult{}
 	}
-	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || v.held != v.doc.selected() {
-		v.held = nil
+	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || v.held != v.doc.Selected() {
+		v.held = document.ID{}
 		return guigui.HandleInputResult{}
 	}
 	// A click that is not quite still must not move the button.
@@ -194,7 +195,7 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 		v.moves = true
 	}
 	if v.moves {
-		v.doc.moveTo(v.held, nativePixel(at, origin, pixel).Sub(v.grip))
+		v.doc.MoveTo(v.held, nativePixel(at, origin, pixel).Sub(v.grip))
 	}
 	return guigui.HandleInputByWidget(v)
 }
@@ -214,25 +215,25 @@ func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui
 		d := inpututil.KeyPressDuration(key)
 		return d == 1 || d >= 24 && d%3 == 0
 	}
-	if n := len(v.doc.controls); n > 0 {
+	if n := len(v.doc.Controls); n > 0 {
 		switch {
 		case repeats(ebiten.KeyPageDown):
-			v.doc.selectControl((v.doc.control + 1) % n)
+			v.doc.SelectControl((v.doc.Control + 1) % n)
 			return guigui.HandleInputByWidget(v)
 		case repeats(ebiten.KeyPageUp):
-			v.doc.selectControl((max(v.doc.control, 0) + n - 1) % n)
+			v.doc.SelectControl((max(v.doc.Control, 0) + n - 1) % n)
 			return guigui.HandleInputByWidget(v)
 		}
 	}
-	if !v.doc.movable() {
+	if !v.doc.Movable() {
 		return guigui.HandleInputResult{}
 	}
 	for key, by := range map[ebiten.Key]image.Point{
 		ebiten.KeyLeft: {X: -1}, ebiten.KeyRight: {X: 1}, ebiten.KeyUp: {Y: -1}, ebiten.KeyDown: {Y: 1},
 	} {
 		if repeats(key) {
-			at, _ := boundsOf(v.doc.selected())
-			v.doc.moveTo(v.doc.selected(), at.Add(by))
+			at, _ := v.doc.Bounds(v.doc.Selected())
+			v.doc.MoveTo(v.doc.Selected(), at.Add(by))
 			return guigui.HandleInputByWidget(v)
 		}
 	}
@@ -240,13 +241,13 @@ func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui
 }
 
 func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
-	size := v.doc.screen.Rect.Size()
+	size := v.doc.Screen.Rect.Size()
 	if v.image == nil || v.image.Bounds().Size() != size {
 		v.image, v.drawn = ebiten.NewImage(size.X, size.Y), 0
 	}
-	if v.drawn != v.doc.revision {
-		v.drawn = v.doc.revision
-		v.image.WritePixels(v.doc.screen.Pix)
+	if v.drawn != v.doc.Revision {
+		v.drawn = v.doc.Revision
+		v.image.WritePixels(v.doc.Screen.Pix)
 	}
 	origin, pixel := v.origin(c, b), v.pixel(c)
 	var op ebiten.DrawImageOptions
@@ -260,12 +261,12 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	if v.ring && c.IsFocused(v) {
 		outline(dst, whole.Inset(-3*line), theme.selection.fill, 2*line)
 	}
-	if v.doc.selected() == nil || v.doc.controls[v.doc.control].Visible.Empty() {
+	if v.doc.Selected().IsZero() || v.doc.Controls[v.doc.Control].Visible.Empty() {
 		return
 	}
 	// The outline is outside the control, so it hides none of its pixels. Two
 	// tones show on every colour.
-	r := v.doc.controls[v.doc.control].Visible
+	r := v.doc.Controls[v.doc.Control].Visible
 	r = image.Rectangle{Min: origin.Add(r.Min.Mul(pixel)), Max: origin.Add(r.Max.Mul(pixel))}
 	outline(dst, r.Inset(-line), theme.paper, line)
 	outline(dst, r.Inset(-3*line), theme.selection.fill, 2*line)

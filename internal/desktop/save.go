@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"path/filepath"
@@ -12,29 +11,32 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
-	"github.com/wimpysworld/Prontosaurus/internal/ccf"
-	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
 // saveFile saves the document, as another file when the person asks for one.
 // It runs then only when the file is safe on the disk.
 func (w *window) saveFile(another bool, then func()) {
-	if w.doc.source() == nil || w.busy() {
+	if w.doc.File().IsZero() || w.busy() {
 		return
 	}
-	name := filepath.Base(w.doc.path)
+	name := filepath.Base(w.doc.Path)
 	if at, problem := w.commitEntries(); at != nil {
 		w.failure = fmt.Sprintf("Cannot save %s. %s", name, problem)
 		w.focus = at
 		return
 	}
 	// The person can edit the document during the save, so the save gets a copy.
-	data, err := w.doc.encode()
+	data, err := w.doc.Encode()
 	if err != nil {
-		w.failure = fmt.Sprintf("Cannot save %s. %s", name, w.showFault(err))
+		row, problem := w.doc.ShowFault(err)
+		if row >= 0 {
+			w.navigation.bringIntoView(row)
+		}
+		w.failure = fmt.Sprintf("Cannot save %s. %s", name, problem)
 		return
 	}
-	edits, path := w.doc.edits, w.doc.path
+	edits, path := w.doc.Edits, w.doc.Path
 	find := func() (string, error) { return path, nil }
 	if another {
 		chooser := configurations("Save a copy of the configuration").SetStartFile(name)
@@ -44,62 +46,24 @@ func (w *window) saveFile(another bool, then func()) {
 		find = choose(chooser.Save)
 	}
 	w.load("save", find, func(path string) (func(), error) {
-		if err := save(data, path); err != nil {
-			return nil, fmt.Errorf("%w. The changes are still open here, but they are not saved", reason(err))
+		if err := document.Save(data, path); err != nil {
+			return nil, fmt.Errorf("%w. The changes are still open here, but they are not saved", err)
 		}
 		return func() {
-			w.doc.saved(path, edits)
+			w.doc.Saved(path, edits)
 			then()
 		}, nil
 	})
 }
 
-func (d *document) encode() ([]byte, error) {
-	if d.ng != nil {
-		return d.ng.Encode()
-	}
-	return d.file.Encode()
-}
-
-func save(data []byte, path string) error {
-	if isNG(data) {
-		file, err := pcf.Decode(data)
-		if err != nil {
-			return err
-		}
-		return file.Save(path)
-	}
-	file, err := ccf.Decode(data)
-	if err != nil {
-		return err
-	}
-	return file.Save(path)
-}
-
-// showFault selects the control with the first fault and returns the message.
-func (w *window) showFault(err error) string {
-	var invalid *ccf.ValidationError
-	if !errors.As(err, &invalid) {
-		return capital(err.Error())
-	}
-	fault := invalid.Faults[0]
-	if fault.Object == nil {
-		return capital(fault.Message)
-	}
-	if i := w.doc.reveal(fault.Object); i >= 0 {
-		w.navigation.bringIntoView(i)
-	}
-	return "Correct this first: " + fault.String()
-}
-
 // leave runs discard when the document has nothing to lose. If not, it asks.
 // After a save, it runs again, because the person can edit during the save.
 func (w *window) leave(discard, again func()) {
-	if at, _ := w.commitEntries(); at == nil && !w.doc.changed {
+	if at, _ := w.commitEntries(); at == nil && !w.doc.Changed {
 		discard()
 		return
 	}
-	w.question.name = filepath.Base(w.doc.path)
+	w.question.name = filepath.Base(w.doc.Path)
 	w.question.discarded, w.question.again = discard, again
 }
 

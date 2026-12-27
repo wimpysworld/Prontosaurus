@@ -1,4 +1,4 @@
-package desktop
+package document
 
 import (
 	"reflect"
@@ -7,14 +7,14 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
-func openExample(t *testing.T) *document {
+func openExample(t *testing.T) *Document {
 	t.Helper()
-	c, err := load("../ccf/testdata/ru940-example.ccf")
+	c, err := Load("../ccf/testdata/ru940-example.ccf")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var d document
-	d.open(c)
+	var d Document
+	d.Open(c)
 	return &d
 }
 
@@ -22,11 +22,11 @@ func openExample(t *testing.T) *document {
 // presses Power, waits 2000 ms and presses Play, and Power presses Play too.
 func TestReorderActionsWithSharedTarget(t *testing.T) {
 	d := openExample(t)
-	watch := &d.file.Header.FirstMacro.FirstPanel.Children[0].Button.Actions
-	d.moveStep(watch, 2, 0)
-	d.moveStep(watch, 1, 2)
+	watch := &d.format.(*classic).file.Header.FirstMacro.FirstPanel.Children[0].Button.Actions
+	d.MoveStep(idOf(watch), 2, 0)
+	d.MoveStep(idOf(watch), 1, 2)
 
-	data, err := d.file.Encode()
+	data, err := d.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,17 +58,17 @@ func TestReorderActionsWithSharedTarget(t *testing.T) {
 // Reject truncated Pronto Hex to catch replacement of a working command.
 func TestRejectTruncatedProntoHex(t *testing.T) {
 	d := openExample(t)
-	power := &d.file.Header.FirstDevice.FirstPanel.Children[0].Button.Actions
-	list, before, revision := *power, (*power).Actions[0], d.revision
+	power := &d.format.(*classic).file.Header.FirstDevice.FirstPanel.Children[0].Button.Actions
+	list, before, revision := *power, (*power).Actions[0], d.Revision
 	hex := ccf.FormatProntoHex(before.IRCode.Data)
 
-	if err := d.setCommand(power, 0, before.IRCode.Name, hex[:len(hex)-len(" 0016 0E6C")]); err == nil {
+	if err := d.SetCommand(idOf(power), 0, d.Steps(idOf(power))[0], hex[:len(hex)-len(" 0016 0E6C")]); err == nil {
 		t.Error("a command without its last burst pair was accepted")
 	}
 	if *power != list || !reflect.DeepEqual((*power).Actions[0], before) || ccf.FormatProntoHex(before.IRCode.Data) != hex {
 		t.Error("the previous command changed")
 	}
-	if d.changed || d.revision != revision {
+	if d.Changed || d.Revision != revision {
 		t.Error("the document changed")
 	}
 }

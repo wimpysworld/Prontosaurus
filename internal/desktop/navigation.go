@@ -8,53 +8,55 @@ import (
 	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
 // navigation is the area on the left. It lists the devices and their panels.
 // Guigui's own list stops at a heading when a person uses the arrow keys.
 type navigation struct {
 	guigui.DefaultWidget
-	doc           *document
+	doc           *document.Document
 	heading, note bw.Text
 	lines         guigui.WidgetSlice[*bw.Text] // Only the rows in view.
-	file          any                          // The file that top belongs to.
+	file          document.ID                  // The file that top belongs to.
 	top, visible  int                          // The first row in view, and how many fit.
 	scrolled      float64                      // The part of a row that is left to scroll.
 	ring          bool
 }
 
 func (v *navigation) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteUint64(v.doc.revision)
+	k.WriteUint64(v.doc.Revision)
 	k.WriteInt(v.top)
 	k.WriteInt(v.visible)
 	k.WriteBool(v.ring)
 }
 
 func (v *navigation) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	if v.doc.source() == nil {
+	if v.doc.File().IsZero() {
 		a.AddWidget(&v.heading)
 		a.AddWidget(&v.note)
 		setText(&v.heading, "Devices", theme.ink, 1, true)
 		setNote(&v.note, "Open a configuration to see its devices.")
 		return nil
 	}
-	if v.file != v.doc.source() {
-		v.file, v.top, v.scrolled = v.doc.source(), 0, 0
+	if v.file != v.doc.File() {
+		v.file, v.top, v.scrolled = v.doc.File(), 0, 0
 	}
-	v.lines.SetLen(max(0, min(v.visible, len(v.doc.rows)-v.top)))
+	v.lines.SetLen(max(0, min(v.visible, len(v.doc.Rows)-v.top)))
 	for i, t := range v.lines.All() {
 		a.AddWidget(t)
 		c.SetPassthrough(t, true)
-		r := v.doc.rows[v.top+i]
+		r := v.doc.Rows[v.top+i]
 		switch {
-		case r.panel == nil && r.device == nil:
-			setText(t, r.text, theme.selection.text, 1, true)
-		case r.hidden:
-			setText(t, "(hidden) "+r.text, theme.subtle, 1, r.panel == nil)
-		case r.panel == nil:
-			setText(t, r.text, theme.ink, 1, true)
+		case !r.Selectable():
+			setText(t, r.Text, theme.selection.text, 1, true)
+		case r.Hidden:
+			setText(t, "(hidden) "+r.Text, theme.subtle, 1, r.Panel.IsZero())
+		case r.Panel.IsZero():
+			setText(t, r.Text, theme.ink, 1, true)
 		default:
-			setText(t, r.text, theme.ink, 1, false)
+			setText(t, r.Text, theme.ink, 1, false)
 		}
 		if v.isShown(r) { // Subtle ink is too weak on the wash.
 			setText(t, t.Value(), theme.ink, 1, true)
@@ -65,8 +67,8 @@ func (v *navigation) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	return nil
 }
 
-func (v *navigation) isShown(r row) bool {
-	return r.selectable() && r.panel == v.doc.panel && r.device == v.doc.device
+func (v *navigation) isShown(r document.Row) bool {
+	return r.Selectable() && r.Panel == v.doc.Panel && r.Device == v.doc.Device
 }
 
 // list returns the space for the rows and the height of a row.
@@ -76,17 +78,17 @@ func (v *navigation) list(c *guigui.Context, b *guigui.WidgetBounds) (image.Rect
 }
 
 func (v *navigation) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	if v.doc.source() == nil {
+	if v.doc.File().IsZero() {
 		layoutArea(c, b.Bounds(), l, &v.heading, &v.note)
 		return
 	}
 	r, height := v.list(c, b)
 	v.visible = r.Dy() / height
-	v.top = max(0, min(v.top, len(v.doc.rows)-v.visible))
+	v.top = max(0, min(v.top, len(v.doc.Rows)-v.visible))
 	for i, t := range v.lines.All() {
 		line := image.Rect(r.Min.X, r.Min.Y+i*height, r.Max.X-height/2, r.Min.Y+(i+1)*height)
 		line.Min.X += height / 3
-		if v.top+i < len(v.doc.rows) && v.doc.rows[v.top+i].panel != nil {
+		if v.top+i < len(v.doc.Rows) && !v.doc.Rows[v.top+i].Panel.IsZero() {
 			line.Min.X += height / 2
 		}
 		l.LayoutWidget(t, line)
@@ -94,7 +96,7 @@ func (v *navigation) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui
 }
 
 func (v *navigation) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
-	if v.doc.source() == nil || !b.IsHitAtCursor() {
+	if v.doc.File().IsZero() || !b.IsHitAtCursor() {
 		return guigui.HandleInputResult{}
 	}
 	if _, delta := ebiten.ScrollDelta(); delta != 0 {
@@ -102,7 +104,7 @@ func (v *navigation) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBoun
 		v.scrolled -= delta * c.DeviceScale() / float64(height)
 		rows := int(v.scrolled)
 		v.scrolled -= float64(rows)
-		v.top = max(0, min(v.top+rows, len(v.doc.rows)-v.visible))
+		v.top = max(0, min(v.top+rows, len(v.doc.Rows)-v.visible))
 		return guigui.HandleInputByWidget(v)
 	}
 	if !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
@@ -110,7 +112,7 @@ func (v *navigation) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBoun
 	}
 	c.SetFocused(v, true)
 	if i := v.rowAtCursor(c, b); i >= 0 {
-		v.doc.show(v.doc.rows[i].device, v.doc.rows[i].panel)
+		v.doc.Show(v.doc.Rows[i].Device, v.doc.Rows[i].Panel)
 	}
 	return guigui.HandleInputByWidget(v)
 }
@@ -120,18 +122,18 @@ func (v *navigation) rowAtCursor(c *guigui.Context, b *guigui.WidgetBounds) int 
 	r, height := v.list(c, b)
 	p := image.Pt(ebiten.CursorPosition())
 	i := v.top + (p.Y-r.Min.Y)/height
-	if !p.In(r) || i >= min(len(v.doc.rows), v.top+v.visible) || !v.doc.rows[i].selectable() {
+	if !p.In(r) || i >= min(len(v.doc.Rows), v.top+v.visible) || !v.doc.Rows[i].Selectable() {
 		return -1
 	}
 	return i
 }
 
 func (v *navigation) CursorShape(c *guigui.Context, b *guigui.WidgetBounds) (ebiten.CursorShapeType, bool) {
-	return ebiten.CursorShapePointer, v.doc.source() != nil && v.rowAtCursor(c, b) >= 0
+	return ebiten.CursorShapePointer, !v.doc.File().IsZero() && v.rowAtCursor(c, b) >= 0
 }
 
 func (v *navigation) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {
-	last := len(v.doc.rows)
+	last := len(v.doc.Rows)
 	for key, move := range map[ebiten.Key]int{
 		ebiten.KeyUp: -1, ebiten.KeyDown: 1, ebiten.KeyPageUp: -v.visible, ebiten.KeyPageDown: v.visible,
 		ebiten.KeyHome: -last, ebiten.KeyEnd: last,
@@ -147,7 +149,7 @@ func (v *navigation) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) gu
 // move shows the panel or device that is some rows away, and passes over
 // headings.
 func (v *navigation) move(by int) {
-	rows := v.doc.rows
+	rows := v.doc.Rows
 	at := 0
 	for i, r := range rows {
 		if v.isShown(r) {
@@ -160,7 +162,7 @@ func (v *navigation) move(by int) {
 	}
 	to := -1
 	for i := at + step; i >= 0 && i < len(rows); i += step {
-		if rows[i].selectable() {
+		if rows[i].Selectable() {
 			to = i
 			if (i-at)*step >= by*step {
 				break
@@ -170,7 +172,7 @@ func (v *navigation) move(by int) {
 	if to < 0 {
 		return
 	}
-	v.doc.show(rows[to].device, rows[to].panel)
+	v.doc.Show(rows[to].Device, rows[to].Panel)
 	v.bringIntoView(to)
 }
 
@@ -184,7 +186,7 @@ func (v *navigation) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten
 	if v.ring && c.IsFocused(v) {
 		border(c, dst, b.Bounds().Inset(ringRoom(c)/2), theme.selection.fill, height/4, 2)
 	}
-	rows := v.doc.rows
+	rows := v.doc.Rows
 	for i := v.top; i < min(len(rows), v.top+v.visible); i++ {
 		if v.isShown(rows[i]) {
 			y := r.Min.Y + (i-v.top)*height

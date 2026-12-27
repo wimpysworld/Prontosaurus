@@ -14,6 +14,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
 const appName = "Prontosaurus"
@@ -35,7 +37,7 @@ func Run(path string) error {
 
 type window struct {
 	guigui.DefaultWidget
-	doc              document
+	doc              document.Document
 	loading          <-chan loaded // Nil when no file is on its way.
 	failure          string
 	name, file       bw.Text
@@ -55,8 +57,8 @@ type window struct {
 
 func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.ring)
-	k.WriteUint64(w.doc.revision)
-	k.WriteBool(w.doc.changed)
+	k.WriteUint64(w.doc.Revision)
+	k.WriteBool(w.doc.Changed)
 	k.WriteString(w.failure)
 }
 
@@ -69,11 +71,11 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.name.SetVerticalAlign(bw.VerticalAlignMiddle)
 
 	a.AddWidget(&w.file)
-	if w.doc.source() != nil {
+	if !w.doc.File().IsZero() {
 		// The mark comes first, because a narrow window cuts a long name.
-		if name := filepath.Base(w.doc.path); w.doc.locked != "" {
+		if name := filepath.Base(w.doc.Path); w.doc.ReadOnly() != "" {
 			setText(&w.file, "Read-only: "+name, theme.subtle, 1, false)
-		} else if w.doc.changed {
+		} else if w.doc.Changed {
 			setText(&w.file, "Changed: "+name, theme.ink, 1, true)
 		} else {
 			setText(&w.file, name, theme.subtle, 1, false)
@@ -112,7 +114,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 
 // controls returns the controls of the top bar.
 func (w *window) controls() []*control {
-	if w.doc.source() == nil {
+	if w.doc.File().IsZero() {
 		return []*control{&w.open, &w.mocha, &w.latte}
 	}
 	return []*control{&w.open, &w.save, &w.copy, &w.mocha, &w.latte}
@@ -124,10 +126,10 @@ func (w *window) stops() []guigui.Widget {
 	for _, v := range w.controls() {
 		stops = append(stops, v)
 	}
-	if w.doc.device != nil || w.doc.panel != nil {
+	if !w.doc.Device.IsZero() || !w.doc.Panel.IsZero() {
 		stops = append(stops, &w.navigation)
 	}
-	if w.doc.panel != nil {
+	if !w.doc.Panel.IsZero() {
 		for _, v := range w.canvas.controls() {
 			stops = append(stops, v)
 		}
@@ -142,7 +144,7 @@ func (w *window) stops() []guigui.Widget {
 // commitEntries puts an unfinished entry in the document. When one is not
 // valid, it returns the first widget to correct and what to do there.
 func (w *window) commitEntries() (guigui.Widget, string) {
-	if w.doc.actions() == nil {
+	if w.doc.Actions().IsZero() {
 		return nil, ""
 	}
 	form := &w.properties.form
@@ -218,7 +220,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 func (w *window) finish(o loaded) {
 	w.loading = nil
 	if o.err != nil {
-		w.failure = capital(strings.TrimSuffix(o.err.Error(), ".")) + "."
+		w.failure = document.Capital(strings.TrimSuffix(o.err.Error(), ".")) + "."
 	} else if o.use != nil {
 		w.failure = ""
 		o.use()
@@ -274,5 +276,3 @@ func (w *window) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	fill(image.Rect(left.Max.X-line, left.Min.Y, left.Max.X, left.Max.Y), theme.line)
 	fill(image.Rect(right.Min.X, right.Min.Y, right.Min.X+line, right.Max.Y), theme.line)
 }
-
-func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

@@ -1,0 +1,594 @@
+package document
+
+import (
+	"fmt"
+	"image"
+	"image/draw"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/panel"
+)
+
+// classic is a CCF file, for a remote with or without colour.
+type classic struct {
+	file *ccf.File
+	uses uses
+}
+
+func (f *classic) traits() Traits {
+	return Traits{
+		PanelWord:   "panel",
+		SelectHint:  "Select a frame or a button on the panel to see its properties.",
+		DelayLabel:  "Milliseconds",
+		MaxSize:     math.MaxUint16,
+		HasImages:   true,
+		HasExtender: f.file.HasColor(),
+	}
+}
+
+func (f *classic) readOnly() string { return "" }
+
+func (f *classic) validate() []ccf.Diagnostic {
+	f.uses, _ = survey(f.file) // It fails only for a file that Load refuses.
+	return f.file.Validate()
+}
+
+func (f *classic) encode() ([]byte, error) { return f.file.Encode() }
+
+func (f *classic) rows() []Row {
+	var out []Row
+	panels := func(device ID, p *ccf.Panel) {
+		for ; p != nil && len(out) < maxRows; p = p.Next {
+			out = append(out, Row{Text: label(textOf(p.Name)), Device: device, Panel: idOf(p), Hidden: p.Hidden})
+		}
+	}
+	section := func(title string, d *ccf.Device) {
+		if d != nil {
+			out = append(out, Row{Text: title})
+		}
+		for ; d != nil && len(out) < maxRows; d = d.Next {
+			out = append(out, Row{Text: label(textOf(d.Name)), Device: idOf(d)})
+			panels(idOf(d), d.FirstPanel)
+		}
+	}
+	section("Homes", f.file.Header.FirstHome)
+	section("Devices", f.file.Header.FirstDevice)
+	section("Macro groups", f.file.Header.FirstMacro)
+	if f.file.Header.MacroPanel != nil {
+		out = append(out, Row{Text: "Macro editor"})
+		panels(ID{}, f.file.Header.MacroPanel)
+	}
+	if len(out) >= maxRows {
+		out = append(out, Row{Text: "The list is too long to show in full."})
+	}
+	return out
+}
+
+// uses holds what the records do not tell about their place in the file.
+type uses struct {
+	icons   map[*ccf.Icon]int // The number of frames and buttons with the icon.
+	buttons map[ID]place
+}
+
+// survey visits each frame and button once.
+func survey(f *ccf.File) (uses, error) {
+	found := uses{map[*ccf.Icon]int{}, map[ID]place{}}
+	seen := map[any]bool{}
+	var walk func(children []ccf.Child, in place, depth int) error
+	walk = func(children []ccf.Child, in place, depth int) error {
+		if depth > maxNesting {
+			return fmt.Errorf("its frames nest more than %d deep", maxNesting)
+		}
+		for i := range children {
+			at := place{in.panel, in.at.Add(image.Pt(int(children[i].X), int(children[i].Y)))}
+			switch frame, button := children[i].Frame, children[i].Button; {
+			case frame != nil && !seen[frame]:
+				seen[frame] = true
+				if frame.Icon != nil {
+					found.icons[frame.Icon]++
+				}
+				if err := walk(frame.Children, at, depth+1); err != nil {
+					return err
+				}
+			case button != nil && !seen[button]:
+				seen[button] = true
+				found.buttons[idOf(button)] = at
+				for icon := range iconsOf(button) {
+					found.icons[icon]++
+				}
+			}
+		}
+		return nil
+	}
+	panels := func(p *ccf.Panel) error {
+		for ; p != nil && !seen[p]; p = p.Next {
+			seen[p] = true
+			if err := walk(p.Children, place{panel: idOf(p)}, 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, list := range []*ccf.Device{f.Header.FirstHome, f.Header.FirstDevice, f.Header.FirstMacro} {
+		for d := list; d != nil && !seen[d]; d = d.Next {
+			seen[d] = true
+			if err := panels(d.FirstPanel); err != nil {
+				return uses{}, err
+			}
+		}
+	}
+	return found, panels(f.Header.MacroPanel)
+}
+
+func iconsOf(b *ccf.Button) map[*ccf.Icon]bool {
+	icons := map[*ccf.Icon]bool{}
+	for _, s := range b.States {
+		if s.Icon != nil {
+			icons[s.Icon] = true
+		}
+	}
+	return icons
+}
+
+func (f *classic) place(p ID) []panel.Control {
+	if p, ok := p.record.(*ccf.Panel); ok {
+		return panel.Place(p)
+	}
+	return nil
+}
+
+func (f *classic) draw(_ ID, controls []panel.Control, pressed bool) *image.RGBA {
+	screen := panel.Draw(controls, pressed, f.file.HasColor())
+	out := image.NewRGBA(screen.Rect)
+	draw.Draw(out, screen.Rect, screen, screen.Rect.Min, draw.Src)
+	return out
+}
+
+func (f *classic) name(record ID) string {
+	switch r := record.record.(type) {
+	case *ccf.Button:
+		return textOf(r.Name)
+	case *ccf.Device:
+		return textOf(r.Name)
+	case *ccf.Panel:
+		return textOf(r.Name)
+	}
+	return ""
+}
+
+func (f *classic) button(control ID) ID {
+	if c, ok := control.record.(*ccf.Child); ok {
+		return idOf(c.Button)
+	}
+	return ID{}
+}
+
+func (f *classic) bounds(control ID) (at, size image.Point) {
+	if c, ok := control.record.(*ccf.Child); ok {
+		return image.Pt(int(c.X), int(c.Y)), image.Pt(int(c.Button.Width), int(c.Button.Height))
+	}
+	return at, size
+}
+
+func (f *classic) placeOf(button, _ ID) (place, bool) {
+	p, ok := f.uses.buttons[button]
+	return p, ok
+}
+
+func (f *classic) rename(button ID, name string) error {
+	s, err := newString(name)
+	if err != nil {
+		return err
+	}
+	button.record.(*ccf.Button).Name = s
+	return nil
+}
+
+func (f *classic) move(control ID, to image.Point) {
+	c := control.record.(*ccf.Child)
+	c.X, c.Y = int16(to.X), int16(to.Y) //nolint:gosec // MoveTo limits it.
+}
+
+func (f *classic) resize(control ID, size image.Point) {
+	b := control.record.(*ccf.Child).Button
+	b.Width, b.Height = uint16(size.X), uint16(size.Y) //nolint:gosec // The form limits it.
+}
+
+func (f *classic) sizeNote(button ID) string {
+	icon := shownState(button, false).Icon
+	if icon == nil {
+		return ""
+	}
+	return fmt.Sprintf("The normal image sets the size on the screen, %d x %d. The width and height above have no visible effect until you remove it.", icon.Width, icon.Height)
+}
+
+// shownState returns the state that a button shows now.
+func shownState(button ID, pressed bool) *ccf.ButtonState {
+	b := button.record.(*ccf.Button)
+	return &b.States[panel.State(b, pressed)]
+}
+
+func (f *classic) image(button ID, pressed bool) ID { return idOf(shownState(button, pressed).Icon) }
+
+func (f *classic) imageText(button ID, pressed bool) string {
+	return f.icon(shownState(button, pressed).Icon)
+}
+
+func (f *classic) imageReader(button ID, pressed bool) func(path string) (ID, error) {
+	background, inColor := shownState(button, pressed).Colors.Background(), f.file.HasColor()
+	return func(path string) (ID, error) {
+		icon, err := readImage(path, background, inColor)
+		return idOf(icon), err
+	}
+}
+
+func (f *classic) setImage(button ID, pressed bool, image ID) {
+	shownState(button, pressed).Icon, _ = image.record.(*ccf.Icon)
+}
+
+func (f *classic) extender(device ID) uint8 { return device.record.(*ccf.Device).RFExtender }
+
+func (f *classic) setExtender(device ID, value uint8) {
+	device.record.(*ccf.Device).RFExtender = value
+}
+
+// route shows the stored values, because no source from Philips says which
+// extender or channel each one selects.
+func (f *classic) route(ID) string {
+	if !f.file.HasColor() {
+		return ""
+	}
+	channel := "unknown"
+	if n, ok := f.file.RFChannel(); ok {
+		channel = strconv.Itoa(int(n))
+	}
+	return "The value 0 sends infrared with no extender.\n\nRF channel of the file, stored value: " + channel + ". You cannot change it here."
+}
+
+func (f *classic) list(owner ID, index int) ID {
+	switch o := owner.record.(type) {
+	case *ccf.Button:
+		return idOf(&o.Actions)
+	case *ccf.Device:
+		if index == 0 {
+			return idOf(&o.Actions)
+		}
+		return idOf(&o.Keys[index-1])
+	}
+	return ID{}
+}
+
+func (f *classic) hasSystemFunction(ID, int) bool { return false }
+
+func (f *classic) keys(device ID) (ids []int, names []string) {
+	d, ok := device.record.(*ccf.Device)
+	if !ok {
+		return nil, nil
+	}
+	for i, name := range f.file.KeyNames() {
+		name = Capital(name) + " key"
+		own := map[int]*ccf.String{
+			ccf.KeyLeft: d.LeftKeyName, ccf.KeyRight: d.RightKeyName,
+			ccf.KeyFarLeft: d.FarLeftKeyName, ccf.KeyFarRight: d.FarRightKeyName,
+		}[i]
+		if textOf(own) != "" {
+			name += " " + quoted(own)
+		}
+		ids, names = append(ids, i), append(names, name)
+	}
+	return ids, names
+}
+
+// keyList returns 0, because a key of a CCF file is not a record.
+func (f *classic) keyList(ID, any) int { return 0 }
+
+// stepKinds holds the actions that the editor can make, by their Kind.
+var stepKinds = []struct {
+	name   string
+	action ccf.Action // Without its target.
+}{
+	KindIRCode:  {"Send an IR code", ccf.Action{Type: ccf.ActionIRCode}},
+	KindWait:    {"Wait", ccf.Action{Type: ccf.ActionDelay}},
+	KindButton:  {"Press a button", ccf.Action{Type: ccf.ActionButtonAlias}},
+	KindKey:     {"Press a hard key", ccf.Action{Type: ccf.ActionKeyAlias}},
+	KindDevice:  {"Run the actions of a device", ccf.Action{Type: ccf.ActionDeviceAlias}},
+	KindPanel:   {"Go to a panel", ccf.Action{Type: ccf.ActionJump}},
+	KindForward: {"Go forward", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpForward}},
+	KindBack:    {"Go back", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpBack}},
+	KindDown:    {"Scroll down", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpScrollDown}},
+	KindUp:      {"Scroll up", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpScrollUp}},
+}
+
+// kindOf returns the index of an action in stepKinds, or -1.
+func kindOf(a *ccf.Action) Kind {
+	for i := range stepKinds {
+		k := &stepKinds[i].action
+		if k.Type == a.Type && k.IsSpecialJump() == a.IsSpecialJump() && (!a.IsSpecialJump() || k.P2 == a.P2) {
+			return Kind(i)
+		}
+	}
+	return -1
+}
+
+func (f *classic) kinds() (kinds []Kind, names []string) {
+	for i, k := range stepKinds {
+		kinds, names = append(kinds, Kind(i)), append(names, k.name)
+	}
+	return kinds, names
+}
+
+// actionsIn returns the actions of a list, which can be empty.
+func actionsIn(list ID) []ccf.Action {
+	if l, ok := list.record.(**ccf.ActionList); ok && *l != nil {
+		return (*l).Actions
+	}
+	return nil
+}
+
+func (f *classic) steps(list ID) []Step {
+	var all []Step
+	for _, a := range actionsIn(list) {
+		s := NewStep(kindOf(&a))
+		s.Device, s.Panel, s.Button = idOf(a.Device), idOf(a.Panel), idOf(a.Button)
+		if a.IRCode != nil {
+			s.code = a.IRCode
+		}
+		switch {
+		case a.Type == ccf.ActionDelay:
+			s.Delay = int(a.P2)
+		case a.Type == ccf.ActionKeyAlias && int64(a.P2) < int64(len(f.file.KeyNames())):
+			s.Key = int(a.P2)
+		}
+		all = append(all, s)
+	}
+	return all
+}
+
+// action returns the step for a CCF file. It keeps the unknown values of the
+// old action when the kind does not change.
+func (s Step) action(old ccf.Action) ccf.Action {
+	a := stepKinds[s.Kind].action
+	if s.Kind == kindOf(&old) && (s.Kind == KindIRCode || s.Kind == KindWait) {
+		a = old
+	}
+	switch s.Kind {
+	case KindWait:
+		a.P2 = uint32(s.Delay) //nolint:gosec // The form limits it.
+	case KindKey:
+		a.P2 = uint32(s.Key) //nolint:gosec // The form has a key from the list.
+	case KindIRCode:
+		a.IRCode = s.code
+	}
+	a.Device, _ = s.Device.record.(*ccf.Device)
+	a.Panel, _ = s.Panel.record.(*ccf.Panel)
+	a.Button, _ = s.Button.record.(*ccf.Button)
+	return a
+}
+
+func (f *classic) stepTexts(list ID) []string {
+	var texts []string
+	for _, a := range actionsIn(list) {
+		texts = append(texts, f.actionText(&a))
+	}
+	return texts
+}
+
+// setActions gives one control its own list, because another control can use the
+// old one.
+func setActions(list ID, actions []ccf.Action) {
+	l := list.record.(**ccf.ActionList)
+	*l = nil
+	if len(actions) > 0 {
+		*l = &ccf.ActionList{Actions: actions}
+	}
+}
+
+func (f *classic) insertStep(list ID, i int, s Step) {
+	setActions(list, slices.Insert(slices.Clone(actionsIn(list)), i, s.action(ccf.Action{})))
+}
+
+func (f *classic) removeStep(list ID, i int) {
+	setActions(list, slices.Delete(slices.Clone(actionsIn(list)), i, i+1))
+}
+
+func (f *classic) moveStep(list ID, from, to int) {
+	setActions(list, moved(actionsIn(list), from, to))
+}
+
+func (f *classic) setStep(list ID, i int, s Step) (changed bool) {
+	actions := actionsIn(list)
+	return len(actions) > 0 && setAction(list, i, s.action(actions[i]))
+}
+
+func setAction(list ID, i int, a ccf.Action) (changed bool) {
+	actions := slices.Clone(actionsIn(list))
+	old := actions[i]
+	old.Span, a.Span = ccf.Span{}, ccf.Span{}
+	if a == old {
+		return false
+	}
+	actions[i] = a
+	setActions(list, actions)
+	return true
+}
+
+// setCommand gives the action its own IR code, because other actions can use
+// the old one. In a colour file, that code gets an empty prefix, because the old
+// prefix can name the old command.
+func (f *classic) setCommand(list ID, i int, s Step, hex string) (changed bool, err error) {
+	old := actionsIn(list)[i]
+	if old.Type != ccf.ActionIRCode {
+		old = ccf.Action{Type: ccf.ActionIRCode}
+	}
+	// This also keeps a code that the parser refuses.
+	if old.IRCode != nil && strings.EqualFold(strings.Join(strings.Fields(hex), " "), ccf.FormatProntoHex(old.IRCode.Data)) {
+		return false, nil
+	}
+	data, err := ccf.ParseProntoHex(hex)
+	if err != nil {
+		return false, err
+	}
+	old.IRCode = &ccf.IRCode{Name: s.code.Name, Data: data}
+	return setAction(list, i, old), nil
+}
+
+var (
+	greyNames  = [4]string{"black", "dark grey", "light grey", "white"}
+	stateNames = [4]string{
+		ccf.InactiveUnselected: "Without actions",
+		ccf.InactiveSelected:   "Without actions, pressed",
+		ccf.ActiveUnselected:   "With actions",
+		ccf.ActiveSelected:     "With actions, pressed",
+	}
+)
+
+func quoted(s *ccf.String) string {
+	if s == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%q", s.Text())
+}
+
+func (f *classic) describe(c *panel.Control, _ ID) string {
+	var b strings.Builder
+	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	common := func(font uint8) {
+		line("On the panel: %d, %d", c.Bounds.Min.X, c.Bounds.Min.Y)
+		line("Size on the panel: %d x %d", c.Bounds.Dx(), c.Bounds.Dy())
+		if points := panel.Points(font); points > 0 {
+			line("Font: %d pt", points)
+		} else {
+			line("Font: none, so the name is hidden")
+		}
+	}
+	if frame := c.Child.Frame; frame != nil {
+		line("Kind: frame")
+		line("Name: %s", quoted(frame.Name))
+		line("Position: %d, %d", c.Child.X, c.Child.Y)
+		common(frame.Font)
+		line("Colours: %s", colours(frame.Colors))
+		line("Image: %s", f.icon(frame.Icon))
+		line("Controls inside: %d", len(frame.Children))
+		return b.String()
+	}
+	button := c.Child.Button
+	line("Kind: button")
+	common(button.Font)
+	line("ID tag: %s", quoted(button.IDTag))
+	for i, s := range button.States {
+		line("\n%s", stateNames[i])
+		line("Colours: %s", colours(s.Colors))
+		line("Image: %s", f.icon(s.Icon))
+	}
+	return b.String()
+}
+
+func colours(c ccf.Color) string {
+	if c.Indexed {
+		return fmt.Sprintf("number %d for the text, on number %d", c.Foreground(), c.Background())
+	}
+	return greyNames[c.Foreground()] + " text on " + greyNames[c.Background()]
+}
+
+// icon describes an image.
+func (f *classic) icon(icon *ccf.Icon) string {
+	if icon == nil {
+		return "none"
+	}
+	text := fmt.Sprintf("%d x %d", icon.Width, icon.Height)
+	switch others := f.uses.icons[icon] - 1; {
+	case others == 1:
+		text += ", shared with 1 other control"
+	case others > 1:
+		text += fmt.Sprintf(", shared with %d other controls", others)
+	}
+	if _, err := panel.Pixels(icon, f.file.HasColor()); err != nil {
+		text += fmt.Sprintf(", not readable (%v)", err)
+	}
+	return text
+}
+
+// actionText returns one action in words. Validate reports a missing target.
+func (f *classic) actionText(a *ccf.Action) string {
+	device := "a missing device"
+	if a.Device != nil {
+		device = quoted(a.Device.Name)
+	}
+	switch a.Type {
+	case ccf.ActionIRCode:
+		if a.IRCode == nil {
+			return "Send a missing IR code"
+		}
+		if textOf(a.IRCode.Name) == "" {
+			return "Send an IR code without a name"
+		}
+		return "Send the IR code " + quoted(a.IRCode.Name)
+	case ccf.ActionButtonAlias:
+		if a.Button == nil {
+			return "Press a missing button of " + device
+		}
+		if textOf(a.Button.Name) == "" {
+			if p, ok := f.placeOf(idOf(a.Button), idOf(a.Device)); ok {
+				return fmt.Sprintf("Press the button at %d, %d on the panel %q of %s", p.at.X, p.at.Y, f.name(p.panel), device)
+			}
+		}
+		return fmt.Sprintf("Press the button %s of %s", quoted(a.Button.Name), device)
+	case ccf.ActionJump, ccf.ActionMarantzJump:
+		if a.IsSpecialJump() {
+			return map[uint32]string{
+				ccf.JumpForward: "Go forward", ccf.JumpBack: "Go back",
+				ccf.JumpScrollDown: "Scroll down", ccf.JumpScrollUp: "Scroll up", ccf.JumpMouseMode: "Start mouse mode",
+			}[a.P2]
+		}
+		if a.Panel == nil {
+			return "Go to a missing panel of " + device
+		}
+		return fmt.Sprintf("Go to the panel %s of %s", quoted(a.Panel.Name), device)
+	case ccf.ActionDelay:
+		return fmt.Sprintf("Wait %d ms", a.P2)
+	case ccf.ActionKeyAlias:
+		keys := f.file.KeyNames()
+		if int64(a.P2) >= int64(len(keys)) {
+			return "Press a missing key of " + device
+		}
+		return fmt.Sprintf("Press the %s key of %s", keys[a.P2], device)
+	case ccf.ActionDeviceAlias:
+		return "Run the actions of " + device
+	case ccf.ActionTimer:
+		if a.Timer == nil {
+			return "Use a missing timer"
+		}
+		start, end := a.Timer.StartTime, a.Timer.EndTime
+		return fmt.Sprintf("Use the timer from %02d:%02d to %02d:%02d", start/60, start%60, end/60, end%60)
+	case ccf.ActionBeep:
+		return fmt.Sprintf("Beep at %d Hz for %d ms with a duty cycle of %d%%", a.P2>>8&0xffff, a.P2>>24*10, a.P2&0xff)
+	}
+	return fmt.Sprintf("Unknown action type %d", a.Type)
+}
+
+func textOf(s *ccf.String) string {
+	if s == nil {
+		return ""
+	}
+	return s.Text()
+}
+
+// newString returns nil for an empty text, as ProntoEdit stores it.
+func newString(text string) (*ccf.String, error) {
+	const limit = 255 // The length has one byte.
+	raw, err := latin1(text)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > limit {
+		return nil, fmt.Errorf("this has %d characters, and the limit is %d. Shorten it", len(raw), limit)
+	}
+	if raw == nil {
+		return nil, nil
+	}
+	return &ccf.String{Raw: raw}, nil
+}

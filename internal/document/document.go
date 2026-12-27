@@ -1,0 +1,599 @@
+// Package document holds the open configuration, the selection and every edit,
+// for each kind of configuration file.
+package document
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/panel"
+)
+
+const (
+	// A real file has a few hundred rows. A hostile one can share a long list
+	// of panels between thousands of devices.
+	maxRows = 10000
+	// A real file nests about five deep. The names of all the parents are in
+	// each path that Validate reports.
+	maxNesting = 32
+)
+
+// ID names a record of the open file. The zero ID names none. IDs of the same
+// record are equal.
+type ID struct{ record any }
+
+// IsZero reports whether the ID names no record.
+func (id ID) IsZero() bool { return id == ID{} }
+
+// idOf keeps a nil pointer from becoming an ID that is not zero.
+func idOf[T any](p *T) ID {
+	if p == nil {
+		return ID{}
+	}
+	return ID{p}
+}
+
+// format is what differs between the kinds of configuration file. The methods
+// name, bounds, keys, steps and setStep accept an ID that is zero or from another
+// file, because a widget can hold one until its next build.
+type format interface {
+	// Navigation and drawing.
+	rows() []Row
+	place(p ID) []panel.Control
+	draw(p ID, controls []panel.Control, pressed bool) *image.RGBA
+
+	// Labels, position and size.
+	name(record ID) string
+	button(control ID) ID // Zero when the control is not a button.
+	bounds(control ID) (at, size image.Point)
+	placeOf(button, device ID) (place, bool)
+	rename(button ID, name string) error
+	move(control ID, to image.Point)
+	resize(control ID, size image.Point)
+
+	// Images. An image is an ID too, and zero means none.
+	image(button ID, pressed bool) ID
+	imageText(button ID, pressed bool) string
+	imageReader(button ID, pressed bool) func(path string) (ID, error)
+	setImage(button ID, pressed bool, image ID)
+
+	// Actions. The owner is a button or a device. The index is 0 for its own
+	// list, or a key plus 1.
+	list(owner ID, index int) ID
+	hasSystemFunction(owner ID, index int) bool
+	keys(device ID) (ids []int, names []string)
+	keyList(device ID, object any) int // The index of the list of a key, or 0.
+	kinds() (kinds []Kind, names []string)
+	steps(list ID) []Step
+	stepTexts(list ID) []string
+	insertStep(list ID, i int, s Step)
+	removeStep(list ID, i int)
+	moveStep(list ID, from, to int)
+	setStep(list ID, i int, s Step) (changed bool)
+	setCommand(list ID, i int, s Step, hex string) (changed bool, err error)
+
+	// Extender and route.
+	extender(device ID) uint8
+	setExtender(device ID, value uint8)
+	route(device ID) string // Empty when the form shows none.
+
+	// Text for the window.
+	traits() Traits
+	describe(c *panel.Control, device ID) string // c is nil for a device.
+	sizeNote(button ID) string
+
+	// Validation and saving.
+	readOnly() string
+	validate() []ccf.Diagnostic
+	encode() ([]byte, error)
+}
+
+// Traits holds the fixed facts of a format that the window shows.
+type Traits struct {
+	PanelWord   string // The name of a screen: "panel" or "page".
+	SelectHint  string // The note when nothing is selected.
+	DelayLabel  string
+	MaxSize     int  // The largest width or height of a button.
+	HasImages   bool // The images of a button can change.
+	HasExtender bool // Each device has a radio setting.
+}
+
+// Row is a line of the navigation. A row without a panel and a device is a
+// heading.
+type Row struct {
+	Text          string
+	Device, Panel ID
+	Hidden        bool
+}
+
+// Selectable reports whether the row is not a heading.
+func (r Row) Selectable() bool { return !r.Panel.IsZero() || !r.Device.IsZero() }
+
+// place is the first place of a button.
+type place struct {
+	panel ID
+	at    image.Point
+}
+
+// Document is the open configuration and the selection. The widgets hold no
+// configuration data. They read the exported fields, and change them only
+// through the methods. Only the goroutine of the window uses it.
+type Document struct {
+	Path     string
+	Changed  bool
+	Edits    uint64 // Grows with each change to the configuration.
+	Revision uint64 // Grows with each change that a widget can show.
+
+	Device  ID  // Zero for the panels of the macro editor.
+	Panel   ID  // A panel or a page. Zero when the selection is the device itself.
+	List    int // The action list of the device: 0 for its own, or a key plus 1.
+	Step    int // An index in the action list of the selection.
+	Control int // An index in Controls, or -1. It names one placed control.
+	Pressed bool
+
+	// The rest follows from the fields above.
+	Rows     []Row
+	Controls []panel.Control
+	Screen   *image.RGBA
+
+	format      format // Nil before the first open.
+	diagnostics []ccf.Diagnostic
+}
+
+// Open replaces the document and shows its first panel.
+func (d *Document) Open(c Configuration) {
+	*d = Document{format: c.format, Path: c.path, diagnostics: c.diagnostics, Rows: c.format.rows(), Revision: d.Revision}
+	for _, r := range d.Rows {
+		if !r.Panel.IsZero() {
+			d.Show(r.Device, r.Panel)
+			return
+		}
+	}
+	d.Show(ID{}, ID{})
+}
+
+// File returns the open file, or zero. Each load makes another one.
+func (d *Document) File() ID { return ID{d.format} }
+
+// ReadOnly returns why the file cannot change, or an empty string.
+func (d *Document) ReadOnly() string {
+	if d.format == nil {
+		return ""
+	}
+	return d.format.readOnly()
+}
+
+// Traits returns the facts of the format of the open file.
+func (d *Document) Traits() Traits {
+	if d.format == nil {
+		return Traits{}
+	}
+	return d.format.traits()
+}
+
+// Encode returns the bytes of the file with its edits.
+func (d *Document) Encode() ([]byte, error) { return d.format.encode() }
+
+// Saved takes the path of the file on the disk. The document stays changed when
+// it has edits that the save did not hold.
+func (d *Document) Saved(path string, edits uint64) {
+	d.Path, d.Changed = path, d.Edits != edits
+	d.Revision++
+}
+
+// Show selects a panel, or the device itself when p is zero.
+func (d *Document) Show(device, p ID) {
+	d.Device, d.Panel, d.Control = device, p, -1
+	d.List, d.Step = 0, 0
+	d.Controls = d.format.place(p)
+	d.draw()
+}
+
+// SetPressed shows the buttons as pressed or not.
+func (d *Document) SetPressed(pressed bool) {
+	d.Pressed = pressed
+	d.draw()
+}
+
+func (d *Document) draw() {
+	d.Screen = d.format.draw(d.Panel, d.Controls, d.Pressed)
+	d.Revision++
+}
+
+// SelectControl selects a control by its index in Controls, or none with -1.
+func (d *Document) SelectControl(i int) {
+	if i != d.Control {
+		d.Control, d.Step = i, 0
+	}
+	d.Revision++
+}
+
+// SelectList selects an action list of the device.
+func (d *Document) SelectList(i int) {
+	d.List, d.Step = i, 0
+	d.Revision++
+}
+
+// SelectStep selects an action of the list.
+func (d *Document) SelectStep(i int) {
+	d.Step = i
+	d.Revision++
+}
+
+// placed returns the control that is selected, or nil.
+func (d *Document) placed() *panel.Control {
+	if d.Control < 0 || d.Control >= len(d.Controls) {
+		return nil
+	}
+	return &d.Controls[d.Control]
+}
+
+// Selected returns the control that is selected, or zero.
+func (d *Document) Selected() ID {
+	c := d.placed()
+	if c == nil {
+		return ID{}
+	}
+	return recordOf(*c)
+}
+
+func recordOf(c panel.Control) ID {
+	if c.Item != nil {
+		return idOf(c.Item)
+	}
+	return idOf(c.Child)
+}
+
+// Button returns the button of the selected control, or zero.
+func (d *Document) Button() ID {
+	control := d.Selected()
+	if control.IsZero() {
+		return ID{}
+	}
+	return d.format.button(control)
+}
+
+// ShownDevice returns the device that the selection shows in place of a panel,
+// or zero.
+func (d *Document) ShownDevice() ID {
+	if !d.Panel.IsZero() {
+		return ID{}
+	}
+	return d.Device
+}
+
+// Movable reports whether the selected control can move.
+func (d *Document) Movable() bool { return d.ReadOnly() == "" && !d.Button().IsZero() }
+
+// Every edit replaces records and never changes their bytes, because other
+// controls can use the same record. An edit that changes nothing leaves the
+// document unmarked.
+
+// edited brings up to date what follows from the configuration.
+func (d *Document) edited() {
+	d.Changed = true
+	d.Edits++
+	d.diagnostics = d.format.validate()
+	d.Controls = d.format.place(d.Panel)
+	d.draw()
+}
+
+// Name returns the name of a button, a device or a panel.
+func (d *Document) Name(record ID) string { return d.format.name(record) }
+
+// Bounds returns the stored position and size of a button.
+func (d *Document) Bounds(control ID) (at, size image.Point) { return d.format.bounds(control) }
+
+// SizeNote returns what else the size of a button depends on or changes, or an
+// empty string.
+func (d *Document) SizeNote(button ID) string { return d.format.sizeNote(button) }
+
+// Rename changes the label of a button.
+func (d *Document) Rename(button ID, name string) error {
+	if name == d.Name(button) {
+		return nil
+	}
+	if err := d.format.rename(button, name); err != nil {
+		return err
+	}
+	d.edited()
+	return nil
+}
+
+// MoveTo places a control in its container. The position can be too far away to
+// store.
+func (d *Document) MoveTo(control ID, to image.Point) {
+	limit := func(n int) int { return max(math.MinInt16, min(n, math.MaxInt16)) }
+	to = image.Pt(limit(to.X), limit(to.Y))
+	if at, _ := d.Bounds(control); at != to {
+		d.format.move(control, to)
+		d.edited()
+	}
+}
+
+// Resize changes the stored size of a button. The form limits it to MaxSize.
+func (d *Document) Resize(control ID, size image.Point) {
+	if _, old := d.Bounds(control); old != size {
+		d.format.resize(control, size)
+		d.edited()
+	}
+}
+
+// HasImage reports whether a button shows an image now.
+func (d *Document) HasImage(button ID, pressed bool) bool {
+	return !d.format.image(button, pressed).IsZero()
+}
+
+// ImageText describes the image that a button shows now.
+func (d *Document) ImageText(button ID, pressed bool) string {
+	return d.format.imageText(button, pressed)
+}
+
+// ImportImage returns a function that reads an image for a button. That
+// function can run on another goroutine, so it does not use the document. The
+// function that it returns puts the image in the document.
+func (d *Document) ImportImage(button ID, pressed bool) func(path string) (func(), error) {
+	file, read := d.format, d.format.imageReader(button, pressed)
+	return func(path string) (func(), error) {
+		image, err := read(path)
+		return func() {
+			if d.format == file { // Another file can open first.
+				d.setImage(button, pressed, image)
+			}
+		}, err
+	}
+}
+
+// RemoveImage removes the image that a button shows now.
+func (d *Document) RemoveImage(button ID, pressed bool) { d.setImage(button, pressed, ID{}) }
+
+func (d *Document) setImage(button ID, pressed bool, image ID) {
+	if d.format.image(button, pressed) != image {
+		d.format.setImage(button, pressed, image)
+		d.edited()
+	}
+}
+
+// owner returns what the action list of the selection belongs to, and the index
+// of the list there.
+func (d *Document) owner() (owner ID, index int) {
+	if button := d.Button(); !button.IsZero() {
+		return button, 0
+	}
+	return d.ShownDevice(), d.List
+}
+
+// Actions returns the action list of the selection, or zero when the selection
+// cannot have one that changes.
+func (d *Document) Actions() ID {
+	owner, index := d.owner()
+	if owner.IsZero() || d.ReadOnly() != "" {
+		return ID{}
+	}
+	return d.format.list(owner, index)
+}
+
+// HasSystemFunction reports whether the selection cannot have actions.
+func (d *Document) HasSystemFunction() bool { return d.format.hasSystemFunction(d.owner()) }
+
+// Steps returns the actions of a list.
+func (d *Document) Steps(list ID) []Step { return d.format.steps(list) }
+
+// StepTexts returns the actions of a list in words.
+func (d *Document) StepTexts(list ID) []string { return d.format.stepTexts(list) }
+
+// InsertStep puts an action before the one at an index.
+func (d *Document) InsertStep(list ID, i int, s Step) {
+	d.format.insertStep(list, i, s)
+	d.edited()
+}
+
+// RemoveStep removes an action.
+func (d *Document) RemoveStep(list ID, i int) {
+	d.format.removeStep(list, i)
+	d.edited()
+}
+
+// MoveStep gives an action another index.
+func (d *Document) MoveStep(list ID, from, to int) {
+	d.format.moveStep(list, from, to)
+	d.edited()
+}
+
+// SetStep replaces an action.
+func (d *Document) SetStep(list ID, i int, s Step) {
+	if d.format.setStep(list, i, s) {
+		d.edited()
+	}
+}
+
+// SetCommand makes an action send a command in Pronto Hex, with the name of the
+// IR code in s.
+func (d *Document) SetCommand(list ID, i int, s Step, hex string) error {
+	changed, err := d.format.setCommand(list, i, s, hex)
+	if changed {
+		d.edited()
+	}
+	return err
+}
+
+// Kinds returns the actions that the editor can make in the open file.
+func (d *Document) Kinds() (kinds []Kind, names []string) { return d.format.kinds() }
+
+// Devices returns every device that an action can name, with a label for each.
+func (d *Document) Devices() (devices []ID, names []string) {
+	section := ""
+	for _, r := range d.Rows {
+		switch {
+		case !r.Panel.IsZero():
+		case r.Device.IsZero():
+			section = r.Text
+		default:
+			name := r.Text
+			if section != "Devices" {
+				name += " (" + section + ")"
+			}
+			devices, names = append(devices, r.Device), append(names, name)
+		}
+	}
+	return devices, names
+}
+
+// Panels returns the panels of a device. The number tells panels with the same
+// name apart.
+func (d *Document) Panels(device ID) (panels []ID, names []string) {
+	for _, r := range d.Rows {
+		if !r.Panel.IsZero() && r.Device == device {
+			panels = append(panels, r.Panel)
+			names = append(names, fmt.Sprintf("%d. %s", len(panels), r.Text))
+		}
+	}
+	return panels, names
+}
+
+// Buttons returns the buttons of a panel. The position tells buttons with the
+// same name apart, and many have only an image.
+func (d *Document) Buttons(p ID) (buttons []ID, names []string) {
+	for _, c := range d.format.place(p) {
+		if b := d.format.button(recordOf(c)); !b.IsZero() && !slices.Contains(buttons, b) {
+			buttons = append(buttons, b)
+			names = append(names, fmt.Sprintf("%s at %d, %d", label(d.Name(b)), c.Bounds.Min.X, c.Bounds.Min.Y))
+		}
+	}
+	return buttons, names
+}
+
+// PanelOf returns the first panel with a button, or zero. A button of a Pronto
+// NG file can be on several devices, so this looks at the one that an action
+// names.
+func (d *Document) PanelOf(button, device ID) ID {
+	p, _ := d.format.placeOf(button, device)
+	return p.panel
+}
+
+// Keys returns the numbers that an action uses for the keys of a device, and
+// their names.
+func (d *Document) Keys(device ID) (ids []int, names []string) { return d.format.keys(device) }
+
+// Lists returns the names of the action lists of a device, in the order of
+// Document.List.
+func (d *Document) Lists(device ID) []string {
+	_, keys := d.Keys(device)
+	names := append([]string{"The device itself"}, keys...)
+	for i := range names {
+		if n := len(d.Steps(d.format.list(device, i))); n > 0 {
+			names[i] += ", " + count(n, "action")
+		}
+	}
+	return names
+}
+
+// Extender returns the stored radio setting of a device.
+func (d *Document) Extender(device ID) uint8 { return d.format.extender(device) }
+
+// SetExtender changes the radio setting of one device.
+func (d *Document) SetExtender(device ID, value uint8) {
+	if d.Extender(device) != value {
+		d.format.setExtender(device, value)
+		d.edited()
+	}
+}
+
+// Route describes the stored radio settings of a device. It is empty when there
+// is nothing to show.
+func (d *Document) Route(device ID) string { return d.format.route(device) }
+
+// Describe returns the properties of the selected control, or of the selected
+// device in a Pronto NG file. The form shows the name, the position, the stored
+// size and the actions of a button.
+func (d *Document) Describe() string { return d.format.describe(d.placed(), d.Device) }
+
+// HasProblems reports whether Validate found something.
+func (d *Document) HasProblems() bool { return len(d.diagnostics) > 0 }
+
+// Problems returns a heading and a list of what Validate found.
+func (d *Document) Problems() (heading, list string) {
+	if len(d.diagnostics) == 0 {
+		return "No problems found", ""
+	}
+	const shown = 100
+	var b strings.Builder
+	faults := 0
+	for i, p := range d.diagnostics {
+		kind := "Warning"
+		if p.Severity == ccf.Fault {
+			kind = "Fault"
+			faults++
+		}
+		if i < shown {
+			fmt.Fprintf(&b, "%s: %s\n\n", kind, p)
+		}
+	}
+	if more := len(d.diagnostics) - shown; more > 0 {
+		fmt.Fprintf(&b, "And %d more.", more)
+	}
+	return count(faults, "fault") + ", " + count(len(d.diagnostics)-faults, "warning"), b.String()
+}
+
+// ProblemsOf returns what Validate found in one button or device, and whether a
+// fault is there.
+func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
+	var lines []string
+	for _, p := range d.diagnostics {
+		if p.Object == object.record {
+			lines = append(lines, p.Message)
+			fault = fault || p.Severity == ccf.Fault
+		}
+	}
+	return strings.Join(lines, "\n"), fault
+}
+
+// ShowFault selects the control with the first fault that Encode found. It
+// returns the row of the navigation that shows it, or -1, and the message.
+func (d *Document) ShowFault(err error) (row int, message string) {
+	var invalid *ccf.ValidationError
+	if !errors.As(err, &invalid) {
+		return -1, Capital(err.Error())
+	}
+	fault := invalid.Faults[0]
+	if fault.Object == nil {
+		return -1, Capital(fault.Message)
+	}
+	return d.reveal(fault.Object), "Correct this first: " + fault.String()
+}
+
+// reveal selects the device, key, panel or control that a diagnostic names.
+// It returns the row of the navigation that shows it, or -1.
+func (d *Document) reveal(object any) int {
+	for i, r := range d.Rows {
+		if r.Panel.IsZero() {
+			if object == r.Device.record {
+				d.Show(r.Device, ID{})
+				return i
+			}
+			if list := d.format.keyList(r.Device, object); list > 0 {
+				d.Show(r.Device, ID{})
+				d.SelectList(list)
+				return i
+			}
+			continue
+		}
+		if object == r.Panel.record {
+			d.Show(r.Device, r.Panel)
+			return i
+		}
+		for j, c := range d.format.place(r.Panel) {
+			if c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == c.Item {
+				d.Show(r.Device, r.Panel)
+				d.SelectControl(j)
+				return i
+			}
+		}
+	}
+	return -1
+}
