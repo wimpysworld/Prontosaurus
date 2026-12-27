@@ -104,6 +104,10 @@ func parseXML(data []byte) (*Element, error) {
 	case err == nil:
 		return root, nil
 	case errors.As(err, &syntax):
+		// A script of the vendor editor can hold such a character.
+		if strings.HasPrefix(syntax.Msg, "illegal character code") {
+			return nil, fmt.Errorf("xcf: ConfigEdit.xml has a character that XML does not permit, such as a control character, at line %d", syntax.Line)
+		}
 		return nil, fmt.Errorf("xcf: ConfigEdit.xml is not correct XML at line %d", syntax.Line)
 	case errors.As(err, &format):
 		return nil, fmt.Errorf("xcf: %w", &FormatError{Offset: format.Offset, Element: "document", Reason: format.Reason})
@@ -311,9 +315,16 @@ func (d *decoder) activity(a *Activity) {
 
 func (d *decoder) script(parent *Element) Script {
 	s := Script{Name: value(d, parent, "ScriptName", parseText)}
-	if e := parent.Child("Script"); e != nil {
-		text, ok := readScript(d.file.XML[e.Content.Offset:][:e.Content.Length])
-		s.Body, s.Plain = Value[string]{e.Content, text}, !ok
+	found := false
+	for _, e := range parent.Children {
+		switch {
+		case e.Name != "Script":
+		case found:
+			s.Repeated = true
+		default:
+			text, ok := readScript(d.file.XML[e.Content.Offset:][:e.Content.Length])
+			s.Body, s.Plain, found = Value[string]{e.Content, text}, !ok, true
+		}
 	}
 	return s
 }
@@ -422,7 +433,7 @@ func (d *decoder) action(e *Element) *Action {
 		a.OverlayMode = value(d, e, "OverlayDisplayMode", parseText)
 		a.TransitionMode = value(d, e, "TransitionMode", parseText)
 	case ActionChannelMacro:
-		a.Channel = value(d, e, "Channel", strconv.Atoi)
+		a.Channel = value(d, e, "Channel", parseText)
 		a.Device = ref(e, "DeviceId", d.devices)
 		a.Start = d.within(e, "Start")
 		a.End = d.within(e, "End")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
@@ -169,6 +170,9 @@ func (c *checker) script(o owner, s Script) {
 	if s.Plain {
 		c.report(o, "Prontosaurus cannot read the script.", keeps, "The script is not in CDATA sections, so the vendor editors ignore it.")
 	}
+	if s.Repeated {
+		c.report(o, "Prontosaurus reads only the first of several scripts.", keeps, "The record has more than one Script element.")
+	}
 }
 
 func (c *checker) actions(o owner, actions []*Action) {
@@ -188,6 +192,9 @@ func (c *checker) action(o owner, a *Action) {
 		link(c, o, "page", a.Page)
 	}
 	link(c, o, "extender", a.Extender)
+	if a.Channel.Span != (Span{}) && (a.Channel.Value == "" || strings.Trim(a.Channel.Value, "0123456789") != "") {
+		c.report(o, "The channel is not a number.", keeps, "The channel %.*q does not have only digits.", maxText, a.Channel.Value)
+	}
 	for _, f := range []*Action{a.Start, a.End} {
 		if f != nil {
 			c.action(o, f)

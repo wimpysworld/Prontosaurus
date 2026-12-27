@@ -113,6 +113,8 @@ type Script struct {
 	// Plain means that the body is not in CDATA sections. Body is then empty,
 	// and the vendor editors ignore the text.
 	Plain bool
+	// Repeated means that the record has more scripts. Body holds the first.
+	Repeated bool
 }
 
 // Activity is an activity with its pages and keys. The reusable macros are the
@@ -241,8 +243,8 @@ type Action struct {
 	OverlayMode    Value[string] // Such as "Toggle".
 	TransitionMode Value[string]
 
-	Channel Value[int]
-	Start   *Action // A function, or nil. So is End.
+	Channel Value[string] // Digits, also with a zero at the start.
+	Start   *Action       // A function, or nil. So is End.
 	End     *Action
 
 	Extender Ref[Extender] // Of a relay.
