@@ -42,15 +42,22 @@ func (f *File) KeyNames() []string {
 	return keyNames[:KeyFarLeft]
 }
 
-// RFChannel returns the radio channel that the file stores. It returns false
-// when the place of the channel is not known. The sources disagree about which
-// channel each value selects.
+// RFChannel returns the stored radio channel of all devices, or false for a
+// remote without radio. The value 0 is infrared, and 1 to 4 are the channels 0
+// to 3.
 func (f *File) RFChannel() (uint8, bool) {
-	h := &f.Header
-	if !f.HasColor() || h.attrPos != timerHeaderAttrPos {
+	if !f.HasColor() {
 		return 0, false
 	}
-	return h.ReservedTail[len(h.ReservedTail)-1], true
+	return f.Header.ReservedTail[len(f.Header.ReservedTail)-1], true
+}
+
+// SetRFChannel changes the value of RFChannel in a colour file. It replaces
+// Header.ReservedTail, because the old bytes belong to the decoded file.
+func (f *File) SetRFChannel(value uint8) {
+	tail := slices.Clone(f.Header.ReservedTail)
+	tail[len(tail)-1] = value
+	f.Header.ReservedTail = tail
 }
 
 // Header is the record at the start of the file.
@@ -154,7 +161,7 @@ type Device struct {
 	// Only a colour file has these fields.
 	FarLeftKeyName  *String
 	FarRightKeyName *String
-	RFExtender      uint8 // 0 sends infrared without an extender.
+	RFExtender      uint8 // 0 sends infrared, and 1 to 16 are the extender IDs 0 to F.
 	Reserved2       uint32
 }
 

@@ -107,6 +107,8 @@ type format interface {
 	removeStep(list ID, i int) changes
 	setCommand(list ID, i int, s Step, hex string) (changes, error)
 
+	radioFormat
+
 	// Extender.
 	extender(device ID) uint8
 	setExtender(device ID, value uint8) changes

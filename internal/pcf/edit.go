@@ -141,6 +141,35 @@ func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) {
 	}
 }
 
+// SetRadio changes the channel and the extender of devices that have the same
+// settings, or removes both when they are empty. When anything else uses those
+// settings, the devices get their own. It returns the functions of an operation.
+func (f *File) SetRadio(channel, extender string, devices ...*Device) []func() {
+	var refs []*Ref[Settings]
+	for _, d := range f.Devices {
+		if !slices.Contains(devices[1:], d) { // The devices count as one user.
+			refs = append(refs, &d.Settings)
+		}
+	}
+	for _, a := range f.actions() {
+		refs = append(refs, &a.Settings)
+	}
+	var undo []func()
+	if !owned(f, refs, devices[0].Settings.Target) {
+		c := &copier{made: map[any]any{}}
+		for _, d := range devices {
+			change(&undo, &d.Settings)
+			dup(c, &d.Settings, c.settings)
+		}
+		f.include(&undo, &c.added)
+	}
+	s := devices[0].Settings.Target
+	change(&undo, &s.Channel)
+	change(&undo, &s.Extender)
+	s.Channel.Value, s.Extender.Value = channel, extender
+	return undo
+}
+
 // SetAction replaces one action of a control with a delay, a jump or an alias.
 // It changes the record in its place when nothing else uses it. An action that
 // it cannot write again in full stays in the file without a user.

@@ -301,6 +301,9 @@ func (w *writer) record(r any, e *Element) {
 		setRef(w, e, "ModuleExtData", r.Settings, "ModuleExtDatas")
 		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
 		setRefs(w, e, "Key", r.Keys, "Keys")
+	case *Settings:
+		w.optional(e, "ChannelID", r.Channel.Value)
+		w.optional(e, "ExtenderID", r.Extender.Value)
 	case *String:
 		if old, _ := unescape(e); !bytes.Equal(old, r.Raw.Value) {
 			w.value(e, "Value", escape(r.Raw.Value))
@@ -363,11 +366,12 @@ func (w *writer) insert(e *Element, at int, text string) {
 	w.patch(Span{Offset: at}, text)
 }
 
-// order holds the elements of a control in the order of real files.
+// order holds the elements of a control or of settings in the order of real files.
 var order = []string{
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
 	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "BitmapNormal", "BitmapPressed",
 	"Label", "UDP_FunctionID", "ActionList", "KeyActionList", "Key",
+	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
 }
 
 // place returns the offset of a new element in a control.
@@ -398,6 +402,17 @@ func (w *writer) cut(e *Element, lowest int) {
 func (w *writer) hidden(e *Element, hidden bool) {
 	if old, _ := strconv.ParseBool(strings.TrimSpace(w.file.oldText(e, "Hidden"))); old != hidden {
 		w.value(e, "Hidden", strconv.FormatBool(hidden))
+	}
+}
+
+// optional writes a value that is absent when it is empty.
+func (w *writer) optional(parent *Element, name, text string) {
+	switch old := strings.TrimSpace(w.file.oldText(parent, name)); {
+	case old == text:
+	case text == "":
+		w.cut(parent.child(name), parent.Content.Offset)
+	default:
+		w.value(parent, name, text)
 	}
 }
 

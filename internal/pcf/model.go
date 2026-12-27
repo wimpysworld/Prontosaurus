@@ -135,8 +135,8 @@ type Bitmap struct {
 }
 
 // Settings holds the database and RF settings of a device. The database values
-// are hexadecimal. Real files show only 0 for Channel and Extender, so their
-// number form is unknown.
+// are hexadecimal. So are Channel, from 0 to 3, and Extender, from 0 to f. A
+// device without the two sends infrared, and a device with 0 and 0 uses radio.
 type Settings struct {
 	Record
 	DeviceType Value[string]
