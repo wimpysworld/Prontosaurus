@@ -184,8 +184,19 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	c.devices("device", f.Header.FirstDevice)
 	c.devices("macro group", f.Header.FirstMacro)
 	c.panels(owner{path: "macro editor", place: "Macro editor"}, f.Header.MacroPanel)
+	named := map[*Timer]bool{}
+	for _, owned := range c.actions {
+		for _, a := range owned.actions {
+			named[a.Timer] = true
+		}
+	}
 	for t, n := f.Header.FirstTimer, 1; t != nil && !c.placed[t]; t, n = t.Next, n+1 {
 		c.placed[t] = true
+		if !named[t] {
+			c.report(Warning, owner{}.child(t, "timer", n, nil), "No button uses this timer, so ProntoEdit drops it when it saves the file.",
+				"To keep it for ProntoEdit, add a new timer with the same settings, and delete this one.",
+				"No action names it. ProntoEdit drops such a timer when it saves the file.")
+		}
 		c.actions = append(c.actions, ownedActions{owner{}.child(t, "timer", n, nil), []Action{t.StartAction, t.EndAction}})
 	}
 	// An action can point to a control that the walk finds later.
@@ -358,6 +369,9 @@ func (c *checker) checkActions(owned ownedActions) {
 	for i := range owned.actions {
 		a, o := &owned.actions[i], owned.owner
 		o.action = i + 1
+		if _, ok := o.object.(*Timer); ok && a.Type == 0 && a.P1 == 0 && a.P2 == 0 {
+			continue // A timer always has two actions, and this one is empty.
+		}
 		missing := func(target string) {
 			c.report(Fault, o, fmt.Sprintf("The %s of action %d is not in the file.", plain(target), i+1), fmt.Sprintf("Choose another %s, or delete the action.", plain(target)),
 				"Action %d points to a %s that does not exist. Choose another %s or remove the action.", i+1, target, target)

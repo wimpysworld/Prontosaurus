@@ -41,7 +41,7 @@ func (f *ng) validate() []ccf.Diagnostic { return f.file.Validate() }
 func (f *ng) encode() ([]byte, error) { return f.file.Encode() }
 
 func (f *ng) rows() []Row {
-	f.pages = pageRows(f.file)
+	f.pages = timerRows(pageRows(f.file), f.file.Timers, f.name)
 	return f.pages
 }
 
@@ -123,6 +123,8 @@ func (f *ng) list(owner ID, index int) ID {
 			return idOf(&o.ActionList)
 		}
 		return idOf(&keysIn(o)[index-1].ActionList)
+	case *pcf.Timer:
+		return idOf([]*pageList{&o.Start, &o.Stop}[index])
 	}
 	return ID{}
 }
@@ -443,6 +445,10 @@ func (f *ng) facts(p Part) []Fact {
 			{"Brand", s.Brand.Value},
 		} {
 			facts = append(facts, Fact{InSending, v.name, cmp.Or(v.value, "None"), "Prontosaurus cannot change the settings of this model yet."})
+		}
+	case *pcf.Timer:
+		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {
+			note("You cannot delete this timer, because " + why + ".")
 		}
 	case *pcf.Item:
 		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {

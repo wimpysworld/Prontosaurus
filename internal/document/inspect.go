@@ -59,7 +59,7 @@ func (d *Document) Subject() Subject {
 		if i := slices.IndexFunc(d.Rows, func(r Row) bool { return r.Device == d.Device && r.Panel.IsZero() }); i >= 0 {
 			s.Kind = d.Rows[i].Kind
 		}
-		s.Place = map[NodeKind]string{NodeHome: "Home", NodeDevice: "Device", NodeMacroGroup: "Macro group"}[s.Kind]
+		s.Place = map[NodeKind]string{NodeHome: "Home", NodeDevice: "Device", NodeMacroGroup: "Macro group", NodeTimer: "Timer"}[s.Kind]
 	}
 	return s
 }
@@ -110,7 +110,7 @@ func (d *Document) Facts() []Fact {
 			add(InFirst, "Name", "None", "This model shows no name for this key.")
 		}
 	default:
-		if !locked && !d.CanRename() {
+		if !locked && !d.CanRename() && !isTimer(part.Device) { // A Classic timer has no name.
 			name := "Name"
 			if !part.Control.IsZero() {
 				name = "Label"

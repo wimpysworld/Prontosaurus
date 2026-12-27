@@ -60,6 +60,7 @@ func (f *classic) rows() []Row {
 		out = append(out, Row{Kind: NodeHeading, Text: "Macro editor"})
 		panels(ID{}, f.file.Header.MacroPanel)
 	}
+	out = timerRows(out, f.timers(), f.name)
 	if len(out) >= maxRows {
 		out = append(out, Row{Kind: NodeHeading, Text: tooLong})
 	}
@@ -70,8 +71,8 @@ func (f *classic) rows() []Row {
 type uses struct {
 	icons   map[*ccf.Icon]int // The number of frames and buttons with the icon.
 	buttons map[ID]place
-	// home holds the device of each device, panel, frame and button in the file. It
-	// is nil in the macro editor.
+	// home holds the device of each device, panel, frame, button and timer in the
+	// file. It is nil in the macro editor and for a timer.
 	home  map[any]*ccf.Device
 	lists []ownedList
 	// shared tells that two lists end in the same devices or panels. An edit of
@@ -163,6 +164,7 @@ func survey(f *ccf.File) (uses, error) {
 	device = nil
 	err := panels(f.Header.MacroPanel)
 	for t := f.Header.FirstTimer; t != nil; t = t.Next {
+		found.home[t] = nil
 		found.lists = append(found.lists, ownedList{timer: t})
 	}
 	return found, err
@@ -222,6 +224,9 @@ func nameOf(record ID) **ccf.String {
 func (f *classic) name(record ID) string {
 	if name := nameOf(record); name != nil {
 		return textOf(*name)
+	}
+	if t, ok := record.record.(*ccf.Timer); ok { // It has no name, so its times tell it apart.
+		return Capital(hours(t))
 	}
 	return ""
 }
@@ -383,10 +388,18 @@ func (f *classic) setImage(control ID, pressed bool, img ID) (changes, error) {
 	return undo, nil
 }
 
-func (f *classic) extender(device ID) uint8 { return device.record.(*ccf.Device).RFExtender }
+func (f *classic) extender(device ID) uint8 {
+	if d, ok := device.record.(*ccf.Device); ok {
+		return d.RFExtender
+	}
+	return 0
+}
 
 func (f *classic) setExtender(device ID, value uint8) changes {
-	d := device.record.(*ccf.Device)
+	d, ok := device.record.(*ccf.Device)
+	if !ok {
+		return nil
+	}
 	undo := changes{keep(&d.RFExtender)}
 	d.RFExtender = value
 	return undo
@@ -401,6 +414,8 @@ func (f *classic) list(owner ID, index int) ID {
 			return idOf(&o.Actions)
 		}
 		return idOf(&o.Keys[index-1])
+	case *ccf.Timer:
+		return idOf([]*ccf.Action{&o.StartAction, &o.EndAction}[index])
 	}
 	return ID{}
 }
@@ -499,6 +514,9 @@ func stepPlace(others []ccf.Action, a ccf.Action, i int) int {
 }
 
 func (f *classic) stepNote(list ID) string {
+	if ofTimer(list) {
+		return timerNote
+	}
 	if !slices.ContainsFunc(actionsIn(list), isJump) {
 		return ""
 	}
@@ -510,7 +528,7 @@ func (f *classic) kinds(list ID, at int) (kinds []Kind, names []string) {
 	actions := actionsIn(list)
 	jumps := at < len(actions) && isJump(actions[at]) || !slices.ContainsFunc(actions, isJump)
 	for i, k := range stepKinds {
-		if isJump(k.action) && !jumps {
+		if isJump(k.action) && !jumps || ofTimer(list) && !timerCanRun(Kind(i)) {
 			continue
 		}
 		kinds, names = append(kinds, Kind(i)), append(names, k.name)
@@ -522,6 +540,9 @@ func (f *classic) kinds(list ID, at int) (kinds []Kind, names []string) {
 func actionsIn(list ID) []ccf.Action {
 	if l, ok := list.record.(**ccf.ActionList); ok && *l != nil {
 		return (*l).Actions
+	}
+	if a, ok := list.record.(*ccf.Action); ok && *a != (ccf.Action{Span: a.Span}) {
+		return []ccf.Action{*a}
 	}
 	return nil
 }
@@ -577,6 +598,14 @@ func (f *classic) stepTexts(list ID) []StepText {
 // setActions gives one control its own list, because another control can use the
 // old one.
 func setActions(list ID, actions []ccf.Action) changes {
+	if a, ok := list.record.(*ccf.Action); ok { // Of a timer.
+		undo := changes{keep(a)}
+		*a = ccf.Action{}
+		if len(actions) > 0 {
+			*a = actions[0]
+		}
+		return undo
+	}
 	l := list.record.(**ccf.ActionList)
 	undo := changes{keep(l)}
 	*l = nil
@@ -588,6 +617,9 @@ func setActions(list ID, actions []ccf.Action) changes {
 
 func (f *classic) insertStep(list ID, i int, s Step) (int, changes) {
 	actions, a := actionsIn(list), s.action(ccf.Action{})
+	if ofTimer(list) && (len(actions) > 0 || !timerCanRun(s.Kind)) {
+		return i, nil
+	}
 	at := stepPlace(actions, a, i)
 	if at < 0 {
 		return i, nil
@@ -616,7 +648,7 @@ func (f *classic) moveStep(list ID, from, to int) (int, changes) {
 
 func (f *classic) setStep(list ID, i int, s Step) (int, changes) {
 	actions := actionsIn(list)
-	if len(actions) == 0 {
+	if len(actions) == 0 || ofTimer(list) && !timerCanRun(s.Kind) && s.Kind != kindOf(&actions[i]) {
 		return i, nil
 	}
 	a := s.action(actions[i])

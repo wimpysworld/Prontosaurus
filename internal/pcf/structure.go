@@ -36,6 +36,7 @@ func (f *File) include(undo *[]func(), added *File) {
 	grow(undo, &f.Keys, added.Keys)
 	grow(undo, &f.Pages, added.Pages)
 	grow(undo, &f.Devices, added.Devices)
+	grow(undo, &f.Timers, added.Timers)
 }
 
 // addParts puts the text that an added part starts from after the XML.
@@ -84,7 +85,19 @@ func (f *File) addParts() error {
 <Hidden>false</Hidden>
 <Name id="0"/>
 <ModuleExtData id="0"/>
-</MODULE></Parts>`)
+</MODULE><USERTIMER id="0">
+<StartTime>08:00:00</StartTime>
+<StopTime>09:00:00</StopTime>
+<StartDate>000;2004/01/01</StartDate>
+<RepeatEndDate>000;2004/01/01</RepeatEndDate>
+<RepeatEndDateUsed>false</RepeatEndDateUsed>
+<RepeatRate>NONE</RepeatRate>
+<RepeatDays></RepeatDays>
+<Label id="0"/>
+<StartActionList id="0"/>
+<StopActionList id="0"/>
+<Active>true</Active>
+</USERTIMER></Parts>`)
 	source := b.String()
 	if f.Variant.older() {
 		var wrap []string
@@ -186,6 +199,42 @@ func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
 	f.include(&undo, &File{Items: []*Item{i}})
 	grow(&undo, &p.Items, []Ref[Item]{{Target: i}})
 	return i, undo
+}
+
+// CannotAddTimer says in one sentence why AddTimer cannot add a timer, or returns
+// an empty string. No known file has two timers.
+func (f *File) CannotAddTimer() string {
+	switch {
+	case f.Variant.older():
+		return "A Pronto NG file of version 001.000 cannot hold a new timer."
+	case len(f.Timers) > 0:
+		return "Prontosaurus can write only one timer in a Pronto NG file."
+	}
+	return ""
+}
+
+// AddTimer adds a timer that runs once, with two empty action lists. The date has
+// the form of Timer.StartDate. The caller first checks CannotAddTimer.
+func (f *File) AddTimer(name []byte, date string) (*Timer, []func()) {
+	t := fresh(f.parts.child("USERTIMER"), (&decoder{}).timer)
+	t.StartDate.Value, t.EndDate.Value = date, date
+	t.Label.Target, t.Start.Target, t.Stop.Target = newText(name), &ActionList{}, &ActionList{}
+	var undo []func()
+	f.include(&undo, &File{Timers: []*Timer{t}})
+	change(&undo, &f.FirstTimer)
+	f.FirstTimer.Target = t
+	return t, undo
+}
+
+// DeleteTimer deletes a timer as DeleteDevice deletes a device.
+func (f *File) DeleteTimer(t *Timer) []func() {
+	var undo []func()
+	if f.FirstTimer.Target == t {
+		change(&undo, &f.FirstTimer)
+		f.FirstTimer = Ref[Timer]{}
+	}
+	f.remove(&undo, t)
+	return undo
 }
 
 // Devices and pages form chains of Next links.
@@ -758,6 +807,7 @@ func (f *File) remove(undo *[]func(), part any) {
 	drop(undo, &f.Keys, gone)
 	drop(undo, &f.Pages, gone)
 	drop(undo, &f.Devices, gone)
+	drop(undo, &f.Timers, gone)
 }
 
 // needs reports whether a jump or an alias has a target in gone. An action of
@@ -777,7 +827,7 @@ func drop[T any](undo *[]func(), list *[]*T, gone map[any]bool) {
 	}
 }
 
-// CannotDelete says why a device, a page or an item cannot be deleted. It
+// CannotDelete says why a device, a page, an item or a timer cannot be deleted. It
 // returns an empty string for one that can.
 func (f *File) CannotDelete(part any) string {
 	switch part := part.(type) {
@@ -791,6 +841,10 @@ func (f *File) CannotDelete(part any) string {
 		}
 		if _, all := f.chainOf(part); len(all) == 1 {
 			return "it is the only device in its list"
+		}
+	case *Timer:
+		if len(f.Timers) > 1 {
+			return "Prontosaurus does not know how the timers of this file refer to each other"
 		}
 	}
 	return ""

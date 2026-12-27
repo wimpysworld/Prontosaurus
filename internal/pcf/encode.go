@@ -214,6 +214,7 @@ func (w *writer) encode() ([]byte, error) {
 		"Keys":           newTable("KEY", f.Keys),
 		"Pages":          newTable("PAGE", f.Pages),
 		"Modules":        newTable("MODULE", f.Devices),
+		"UserTimers":     newTable("USERTIMER", f.Timers),
 	}
 	for _, t := range w.tables {
 		t.last = slices.Max(append([]int{0}, f.foreign...))
@@ -221,6 +222,10 @@ func (w *writer) encode() ([]byte, error) {
 	for _, e := range f.Root.Children {
 		t := w.tables[e.Name]
 		if t == nil {
+			continue
+		}
+		if e.Name == "UserTimers" && len(f.Timers) == 0 && len(e.Children) > 0 {
+			w.cut(e, f.Root.Content.Offset) // No real file has an empty one.
 			continue
 		}
 		for _, r := range e.Children {
@@ -240,6 +245,7 @@ func (w *writer) encode() ([]byte, error) {
 	writeTable(w, f.Keys, "Keys")
 	writeTable(w, f.Pages, "Pages")
 	writeTable(w, f.Devices, "Modules")
+	writeTable(w, f.Timers, "UserTimers")
 	writeTable(w, f.Settings, "ModuleExtDatas")
 	writeTable(w, f.Strings, "Strings")
 	writeTable(w, f.ActionLists, "ActionLists")
@@ -249,6 +255,7 @@ func (w *writer) encode() ([]byte, error) {
 	setRef(w, roots, "Home", f.Home, "Modules")
 	setRef(w, roots, "Device", f.FirstDevice, "Modules")
 	setRef(w, roots, "TemplateModule", f.TemplateDevice, "Modules")
+	setRef(w, roots, "UserTimer", f.FirstTimer, "UserTimers")
 	if w.err != nil {
 		return nil, w.err
 	}
@@ -256,11 +263,15 @@ func (w *writer) encode() ([]byte, error) {
 		if t.last > math.MaxInt32 {
 			return nil, fmt.Errorf("the %s table has no free id", name)
 		}
-		if e := f.Root.child(name); len(t.texts) > 0 {
-			if e == nil {
+		if e, text := f.Root.child(name), strings.Join(t.texts, ""); text != "" {
+			switch {
+			case e != nil:
+				w.insert(e, e.Content.Offset+e.Content.Length, text)
+			case name == "UserTimers": // Only a file with a timer has this table.
+				w.insert(f.Root, f.Root.child("Roots").Offset, "<"+name+">"+w.eol+text+"</"+name+">"+w.eol)
+			default:
 				return nil, fmt.Errorf("the file has no %s table", name)
 			}
-			w.insert(e, e.Content.Offset+e.Content.Length, strings.Join(t.texts, ""))
 		}
 	}
 	return w.apply(Span{Length: len(f.XML)})
@@ -322,6 +333,15 @@ func (w *writer) record(r any, e *Element) {
 	case *Settings:
 		w.optional(e, "ChannelID", r.Channel.Value)
 		w.optional(e, "ExtenderID", r.Extender.Value)
+	case *Timer:
+		for _, v := range r.values() {
+			if strings.TrimSpace(f.oldText(e, v.name)) != v.value.Value {
+				w.value(e, v.name, v.value.Value)
+			}
+		}
+		setRef(w, e, "Label", r.Label, "Strings")
+		setRef(w, e, "StartActionList", r.Start, "ActionLists")
+		setRef(w, e, "StopActionList", r.Stop, "ActionLists")
 	case *String:
 		if old, _ := unescape(e); !bytes.Equal(old, r.Raw.Value) {
 			w.value(e, "Value", escape(r.Raw.Value))
@@ -384,14 +404,17 @@ func (w *writer) insert(e *Element, at int, text string) {
 	w.patch(Span{Offset: at}, text)
 }
 
-// order holds the elements of a control, of the ITEM around it and of settings,
-// each in the order of real files.
+// order holds the elements of a control, of the ITEM around it, of settings, of a
+// timer and of UserCF, each in the order of real files.
 var order = []string{
+	"StartTime", "StopTime", "StartDate", "RepeatEndDate", "RepeatEndDateUsed", "RepeatRate", "RepeatDays",
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
 	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "Bitmap", "BitmapNormal", "BitmapPressed",
 	"Label", "UDP_FunctionID", "ActionList", "KeyActionList", "Key",
 	ItemButton, ItemPanel, "TextAlignment",
 	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
+	"StartActionList", "StopActionList", "Active",
+	"SETTINGS", "SystemModule", "Home", "Device", "TemplateModule", "UserTimer",
 }
 
 // place returns the offset of a new element in a control.

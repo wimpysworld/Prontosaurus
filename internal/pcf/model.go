@@ -10,9 +10,10 @@
 // to the text. Byte slices in the model must not be modified.
 //
 // To edit a configuration, change the value of the position, the size, the font,
-// a colour or the alignment of an Item, or Hidden, or call SetText, SetActions,
-// SetAction or an operation that adds, copies, moves or deletes a part. Encode
-// writes no other change. A new record never has an Element or an ID.
+// a colour or the alignment of an Item, or Hidden or a value of a Timer, or call
+// SetText, SetActions, SetAction or an operation that adds, copies, moves or
+// deletes a part. Encode writes no other change. A new record never has an
+// Element or an ID.
 package pcf
 
 import "encoding/xml"
@@ -303,11 +304,37 @@ func (d *Device) key(id int) *Key {
 	return nil
 }
 
-// Timer runs one action list at a start time and one at a stop time. The times
-// are in Element, because one real timer is not enough to know their form.
+// Timer runs one action list at a start time and one at a stop time. Its values
+// hold the stored text, because a file can have one that nobody knows.
 type Timer struct {
 	Record
-	Label Ref[String]
-	Start Ref[ActionList]
-	Stop  Ref[ActionList]
+	StartTime   Value[string] // Such as "19:30:00".
+	StopTime    Value[string]
+	StartDate   Value[string] // Such as "000;2004/11/15". The purpose of the prefix is not known.
+	EndDate     Value[string] // The last date of a timer that repeats.
+	EndDateUsed Value[string] // "true" or "false", as is Active.
+	RepeatRate  Value[string] // "NONE", "DAILY" or "WEEKLY".
+	RepeatDays  Value[string] // Such as "Mon Tue".
+	Active      Value[string]
+	Label       Ref[String]
+	Start       Ref[ActionList]
+	Stop        Ref[ActionList]
+}
+
+type timerValue struct {
+	name  string // The name of the element.
+	value *Value[string]
+}
+
+func (t *Timer) values() []timerValue {
+	return []timerValue{
+		{"StartTime", &t.StartTime},
+		{"StopTime", &t.StopTime},
+		{"StartDate", &t.StartDate},
+		{"RepeatEndDate", &t.EndDate},
+		{"RepeatEndDateUsed", &t.EndDateUsed},
+		{"RepeatRate", &t.RepeatRate},
+		{"RepeatDays", &t.RepeatDays},
+		{"Active", &t.Active},
+	}
 }

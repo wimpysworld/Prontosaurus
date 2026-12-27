@@ -27,6 +27,7 @@ const (
 	NodeButton
 	NodeKeys // "Hard keys", with a line for each key under it.
 	NodeKey
+	NodeTimer
 )
 
 // Node is a line of the tree.

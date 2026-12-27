@@ -19,8 +19,8 @@ const (
 	PartButton
 )
 
-// Part names a device, a panel or a control. Without a Control it is the panel,
-// and without a Panel it is the device. A control needs its panel, because one
+// Part names a device, a panel, a control or a timer. Without a Control it is the
+// panel, and without a Panel it is the device. A timer is in Device. A control needs its panel, because one
 // record can be on several.
 type Part struct{ Device, Panel, Control ID }
 
@@ -54,7 +54,7 @@ func (d *Document) Part() Part { return Part{d.Device, d.Panel, d.Selected()} }
 // because Part names its device. For several controls, it is what all of them
 // allow, without what works on one only.
 func (d *Document) Rights() Rights {
-	if d.format == nil || d.ReadOnly() != "" || d.List > 0 {
+	if d.format == nil || d.ReadOnly() != "" || d.List > 0 && !isTimer(d.Device) {
 		return Rights{}
 	}
 	if len(d.Others) == 0 {
@@ -81,7 +81,11 @@ func (d *Document) Adds() (kinds []PartKind, names []string) {
 	if d.format == nil || d.ReadOnly() != "" {
 		return nil, nil
 	}
-	return d.format.adds(d.Part())
+	part := d.Part()
+	if isTimer(part.Device) {
+		part = Part{}
+	}
+	return d.format.adds(part)
 }
 
 // Slots returns where the selection can move, with a name for each place.

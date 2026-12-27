@@ -34,7 +34,7 @@ func indexBefore[T any](all []*T, x, before *T) int {
 	return to
 }
 
-// nameRef returns the reference to the name of an item, a page or a device.
+// nameRef returns the reference to the name of an item, a page, a device or a timer.
 func nameRef(record ID) *pcf.Ref[pcf.String] {
 	switch r := record.record.(type) {
 	case *pcf.Item:
@@ -43,6 +43,8 @@ func nameRef(record ID) *pcf.Ref[pcf.String] {
 		return &r.Name
 	case *pcf.Device:
 		return &r.Name
+	case *pcf.Timer:
+		return &r.Label
 	}
 	return nil
 }
@@ -85,6 +87,8 @@ func (f *ng) rights(p Part) Rights {
 	case *pcf.Device:
 		all := f.file.DeviceChain(r)
 		may.Hide, may.Move = all != nil, len(all) > 1 // The remote needs the system and home devices.
+	case *pcf.Timer:
+		may.Copy = false
 	default:
 		return Rights{}
 	}
@@ -231,6 +235,8 @@ func (f *ng) deletePart(p Part) (undo changes, uses []string) {
 		undo = f.file.DeletePage(p.Device.record.(*pcf.Device), r)
 	case *pcf.Device:
 		undo = f.file.DeleteDevice(r)
+	case *pcf.Timer:
+		undo = f.file.DeleteTimer(r)
 	}
 	return undo, uses
 }

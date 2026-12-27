@@ -109,6 +109,7 @@ type format interface {
 	setCommand(list ID, i int, s Step, hex string) (changes, error)
 
 	radioFormat
+	timerFormat
 
 	// Extender.
 	extender(device ID) uint8
@@ -136,10 +137,11 @@ type Traits struct {
 	HasExtender bool   // Each device has a radio setting.
 }
 
-// Row is a heading, a device or a panel in the tree. A row without a panel and a device is a
+// Row is a heading, a device, a panel or a timer in the tree. A timer is in Device.
+// A row without a panel and a device is a
 // heading.
 type Row struct {
-	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup or NodePanel.
+	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup, NodePanel or NodeTimer.
 	Text          string
 	Device, Panel ID
 	Hidden        bool
@@ -156,10 +158,10 @@ type place struct {
 
 // Selection is what the window shows and edits.
 type Selection struct {
-	Device  ID    // Zero for the panels of the macro editor.
+	Device  ID    // Zero for the panels of the macro editor. It can also be a timer.
 	Panel   ID    // A panel or a page. Zero when the selection is the device or one of its hard keys.
 	Shown   ID    // The panel on the canvas: Panel, or a panel of Device. Zero when the device has none.
-	List    int   // The action list of the device: 0 for its own, or the List of a HardKey.
+	List    int   // The action list of the device: 0 for its own, or the List of a HardKey. For a timer, 1 is at the end.
 	Step    int   // An index in the action list of the selection.
 	Control int   // An index in Controls, or -1. It names one placed control.
 	Others  []int // More selected controls of Panel, in the order of choice. Nobody changes the content of the slice.
@@ -651,7 +653,7 @@ func (d *Document) Devices() (devices []ID, names []string) {
 	section := ""
 	for _, r := range d.Rows {
 		switch {
-		case !r.Panel.IsZero():
+		case !r.Panel.IsZero() || r.Kind == NodeTimer:
 		case r.Device.IsZero():
 			section = r.Text
 		default:

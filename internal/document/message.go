@@ -33,6 +33,8 @@ func (d *Document) called(p Part) string {
 		return "a control"
 	case !p.Panel.IsZero():
 		return "a " + d.Traits().PanelWord
+	case isTimer(p.Device):
+		return "a timer"
 	}
 	return "a device"
 }
