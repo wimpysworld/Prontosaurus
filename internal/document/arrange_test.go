@@ -35,9 +35,7 @@ func TestMoveFrameWithItsButton(t *testing.T) {
 	d.SelectControls([]int{3, 1, 2}) // Power is first on the panel.
 	screen, stored := places()
 	by := image.Pt(5, -20)
-	if err := d.MoveBy(by); err != nil {
-		t.Fatal(err)
-	}
+	d.Drag(recordOf(d.Controls[1]), stored[0].Add(by))
 	after, kept := places()
 	for n := range screen {
 		if after[n] != screen[n].Add(by) {

@@ -21,12 +21,14 @@ type palette struct {
 	line, edge                 color.RGBA // Dividers. The boundary of a control.
 	ink, subtle, faint         color.RGBA // Text: main, secondary, disabled.
 	hover, rowHover            color.RGBA // A button and a row under the pointer.
+	onTone                     color.RGBA // Text and marks on a filled tone.
 
 	accent    tone // The primary action and success.
 	selection tone // The keyboard focus too.
 	warning   tone
 	failure   tone
 	guide     tone // Guide lines and the mark of a changed file.
+	mode      tone // The borders of the controls.
 }
 
 // The official Catppuccin colours, named beside each role.
@@ -41,11 +43,13 @@ var (
 		ink:       rgb(0xcdd6f4),             // Text
 		subtle:    rgb(0xa6adc8),             // Subtext 0
 		faint:     rgb(0x6c7086),             // Overlay 0
+		onTone:    rgb(0x11111b),             // Crust
 		accent:    tone{fill: rgb(0xa6e3a1)}, // Green
 		selection: tone{fill: rgb(0x89b4fa)}, // Blue
 		warning:   tone{fill: rgb(0xf9e2af)}, // Yellow
 		failure:   tone{fill: rgb(0xf38ba8)}, // Red
 		guide:     tone{fill: rgb(0xfab387)}, // Peach
+		mode:      tone{fill: rgb(0xcba6f7)}, // Mauve
 	})
 	latte = catppuccin(palette{
 		bar:       rgb(0xdce0e8),             // Crust
@@ -57,11 +61,13 @@ var (
 		ink:       rgb(0x4c4f69),             // Text
 		subtle:    rgb(0x5c5f77),             // Subtext 1
 		faint:     rgb(0x9ca0b0),             // Overlay 0
+		onTone:    rgb(0xeff1f5),             // Base
 		accent:    tone{fill: rgb(0x40a02b)}, // Green
 		selection: tone{fill: rgb(0x1e66f5)}, // Blue
 		warning:   tone{fill: rgb(0xdf8e1d)}, // Yellow
 		failure:   tone{fill: rgb(0xd20f39)}, // Red
 		guide:     tone{fill: rgb(0xfe640b)}, // Peach
+		mode:      tone{fill: rgb(0x8839ef)}, // Mauve
 	})
 	theme = &mocha
 )
@@ -82,7 +88,7 @@ func usePalette(mode ebiten.ColorMode) {
 func catppuccin(p palette) palette {
 	p.hover = blend(p.raised, p.ink, 0.08)
 	p.rowHover = blend(p.chrome, p.ink, 0.06)
-	tones := []*tone{&p.accent, &p.selection, &p.warning, &p.failure, &p.guide}
+	tones := []*tone{&p.accent, &p.selection, &p.warning, &p.failure, &p.guide, &p.mode}
 	text := []color.RGBA{p.bar, p.chrome, p.paper, p.rowHover}
 	graphics := []color.RGBA{p.bar, p.chrome, p.paper, p.raised, p.hover, p.rowHover}
 	for _, t := range tones {

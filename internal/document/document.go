@@ -211,6 +211,7 @@ type Document struct {
 	last    uint64     // The highest number that a state got.
 	saved   uint64     // The number of the state on the disk.
 	moving  drag       // What the last step moves, while the gesture lasts.
+	chosen  ID         // The part of the last choice in the tree, until another choice.
 	clip    *clipboard // Nil before the first copy.
 }
 
@@ -314,6 +315,7 @@ func (d *Document) SelectControl(i int) bool {
 
 func (d *Document) selectControl(i int) {
 	d.EndDrag()
+	d.chosen = ID{}
 	if i != d.Control || len(d.Others) > 0 || d.List != 0 || d.Panel != d.Shown {
 		d.Panel, d.List, d.Control, d.Others, d.Step = d.Shown, 0, i, nil, 0
 	}
@@ -331,6 +333,7 @@ func (d *Document) SelectList(i int) {
 
 func (d *Document) selectList(i int) {
 	d.EndDrag()
+	d.chosen = ID{}
 	d.Panel, d.List, d.Control, d.Others, d.Step = ID{}, i, -1, nil, 0
 	d.Revision++
 }

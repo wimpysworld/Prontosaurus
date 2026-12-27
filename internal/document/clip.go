@@ -143,9 +143,10 @@ func (d *Document) DuplicateControls() error {
 // DuplicateInPlace puts the copies exactly on the originals. The next Drag of the
 // copies is part of the same step of the history.
 func (d *Document) DuplicateInPlace() error {
+	old := d.history
 	err := d.duplicate(func([]ID) image.Point { return image.Point{} })
 	if err == nil {
-		d.moving = drag{records: d.records(d.Roots())}
+		d.moving = drag{records: d.records(d.Roots()), history: old}
 	}
 	return err
 }

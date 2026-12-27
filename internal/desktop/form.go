@@ -106,6 +106,7 @@ type form struct {
 	change  func(act func() error)
 	command func(c *guigui.Context) bool // Runs a command of the window from an entry.
 	remove  func()                       // Deletes the selection, and can ask first.
+	double  func()                       // Copies the selection beside itself.
 	scroll  *bw.Panel                    // The panel that contains the form.
 
 	ring bool
@@ -287,9 +288,7 @@ func (v *form) buildParts(a *guigui.ChildAdder, part document.Part) {
 		})
 	}
 	v.copy.text, v.delete.text, v.hide.text = "Copy", "Delete", "Hide"
-	v.copy.act = func() {
-		v.change(func() error { return v.doc.CopyPart(part, document.Slot{}) })
-	}
+	v.copy.act = v.double
 	v.delete.act = v.remove
 	hidden := v.doc.Hidden()
 	if hidden {

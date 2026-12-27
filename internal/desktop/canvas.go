@@ -118,12 +118,18 @@ type screen struct {
 	remote image.Rectangle // The outline, or the screen alone.
 	corner image.Point     // The corner of the panel.
 
-	held  document.ID // The button that the pointer holds, or zero.
-	from  image.Point // The device pixel where the hold started.
-	grip  image.Point // The native pixel of the pointer, from the position of held.
-	moves bool        // The pointer went far enough for a drag.
+	marks     marks
+	press     press
+	resizes   bool    // The last arrow key changed the size.
+	label     bw.Text // The position or the size during a drag.
+	patterns  *ebiten.Image
+	patterned patternKey // What patterns shows.
 
-	picked func() // Runs after a selection here.
+	picked func()                 // Runs after a selection here.
+	change func(act func() error) // Runs an edit of the window.
+	// takeBack ends a drag without an edit.
+	takeBack func()
+	menu     func(at image.Point, keyboard bool) // The person asks for the context menu.
 }
 
 func (v *screen) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -131,10 +137,12 @@ func (v *screen) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteInt(v.zoom)
 	k.WriteBool(v.plain)
 	k.WriteBool(v.ring)
+	v.writeState(k)
 }
 
 func (v *screen) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.buildKeys(c, a)
+	v.buildLabel(c, a)
 	if v.doc.Shown.IsZero() {
 		a.AddWidget(&v.note)
 		c.SetPassthrough(&v.note, true)
@@ -200,6 +208,9 @@ func (v *screen) keyAtCursor(b *guigui.WidgetBounds) int {
 
 func (v *screen) Tick(_ *guigui.Context, b *guigui.WidgetBounds) error {
 	over := v.keyAtCursor(b)
+	if v.press.kind != pressNone {
+		over = -1
+	}
 	if over != v.over {
 		v.over = over
 		v.tip.over(false, "", "", image.Rectangle{}) // It is about another key.
@@ -222,40 +233,23 @@ func (v *screen) turn(delta float64) {
 }
 
 func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
-	if _, delta := ebiten.ScrollDelta(); delta != 0 && b.IsHitAtCursor() && ebiten.IsKeyPressed(c.KeyBindingMode().ShortcutModifierKey()) {
+	if v.press.kind != pressNone {
+		v.follow(c, b)
+		return guigui.HandleInputByWidget(v)
+	}
+	if !b.IsHitAtCursor() {
+		return guigui.HandleInputResult{}
+	}
+	_, delta := ebiten.ScrollDelta()
+	switch {
+	case delta != 0 && ebiten.IsKeyPressed(c.KeyBindingMode().ShortcutModifierKey()):
 		v.turn(delta)
-		return guigui.HandleInputByWidget(v)
-	}
-	at, origin, pixel := image.Pt(ebiten.CursorPosition()), v.origin(b), v.pixel(c)
-	if b.IsHitAtCursor() && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		c.SetFocused(v, true) // This commits an entry, so it comes before the selection.
-		v.held = document.ID{}
-		if i := v.keyAtCursor(b); i >= 0 {
-			v.pickKey(&v.keys[i])
-			return guigui.HandleInputByWidget(v)
-		}
-		if v.pick(controlAt(v.doc.Controls, at, origin, pixel)) && v.doc.Movable() {
-			v.held, v.from, v.moves = v.doc.Selected(), at, false
-			stored, _ := v.doc.Bounds(v.held)
-			v.grip = nativePixel(at, origin, pixel).Sub(stored)
-		}
-		return guigui.HandleInputByWidget(v)
-	}
-	if v.held.IsZero() {
+	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+		v.begin(c, b)
+	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) && v.keyAtCursor(b) < 0:
+		v.openMenu(c, b)
+	default:
 		return guigui.HandleInputResult{}
-	}
-	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) || v.held != v.doc.Selected() {
-		v.held = document.ID{}
-		v.doc.EndDrag()
-		return guigui.HandleInputResult{}
-	}
-	// A click that is not quite still must not move the button.
-	slack := margin(c)
-	if far := at.Sub(v.from); max(far.X, -far.X, far.Y, -far.Y) >= slack {
-		v.moves = true
-	}
-	if v.moves {
-		v.doc.Drag(v.held, nativePixel(at, origin, pixel).Sub(v.grip))
 	}
 	return guigui.HandleInputByWidget(v)
 }
@@ -281,51 +275,61 @@ func (v *screen) visit(c *guigui.Context, i int) {
 		v.pickKey(&v.keys[i-n])
 		r = v.keys[i-n].bounds
 	}
-	if !r.Empty() {
-		v.scroll.EnsureRectangleVisible(r.Inset(-margin(c)))
-	}
+	v.bringIntoView(c, r)
 }
 
-// HandleButtonInput moves the selected button with the arrow keys. Page Up and
+// HandleButtonInput moves the selection with the arrow keys. With Shift, it
+// moves by a step of the grid, and with Alt too it changes the size. Page Up and
 // Page Down select a control, also one that is outside the panel, or a hard key.
-func (v *screen) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
-	// With a modifier, a key belongs to a command.
-	if ebiten.IsKeyPressed(ebiten.KeyAlt) || ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta) {
+// With Shift, they add a control.
+func (v *screen) HandleButtonInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
+	if v.press.kind != pressNone { // No command can change what the pointer holds.
+		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+			v.cancel()
+		}
+		return guigui.HandleInputByWidget(v)
+	}
+	shift, alt := ebiten.IsKeyPressed(ebiten.KeyShift), ebiten.IsKeyPressed(ebiten.KeyAlt)
+	// With another modifier, a key belongs to a command.
+	if alt && !shift || ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta) {
 		return guigui.HandleInputResult{}
 	}
-	repeats := func(key ebiten.Key) bool {
-		d := inpututil.KeyPressDuration(key)
-		return d == 1 || d >= 24 && d%3 == 0
+	if shift && !alt && inpututil.IsKeyJustPressed(ebiten.KeyF10) {
+		v.menu(v.menuPoint(c, b), true)
+		return guigui.HandleInputByWidget(v)
 	}
-	if n := len(v.doc.Controls) + len(v.keys); n > 0 {
+	if n := len(v.doc.Controls) + len(v.keys); n > 0 && !alt {
 		now := v.doc.Control
+		if chosen := v.chosen(); len(chosen) > 0 {
+			now = chosen[len(chosen)-1]
+		}
 		if i := slices.IndexFunc(v.keys, func(k remoteKey) bool { return k.List == v.doc.List }); i >= 0 {
 			now = len(v.doc.Controls) + i
 		}
+		down, up := repeats(ebiten.KeyPageDown), repeats(ebiten.KeyPageUp)
 		switch {
-		case repeats(ebiten.KeyPageDown):
+		case shift && down:
+			v.extend(c, 1)
+		case shift && up:
+			v.extend(c, -1)
+		case down:
 			v.visit(c, (now+1)%n)
-			return guigui.HandleInputByWidget(v)
-		case repeats(ebiten.KeyPageUp):
+		case up:
 			v.visit(c, (max(now, 0)+n-1)%n)
+		}
+		if down || up {
 			return guigui.HandleInputByWidget(v)
 		}
 	}
-	if !v.doc.Movable() {
+	by, ok := arrowKey()
+	if !ok || !v.doc.Movable() {
 		return guigui.HandleInputResult{}
 	}
-	for key, by := range map[ebiten.Key]image.Point{
-		ebiten.KeyLeft: {X: -1}, ebiten.KeyRight: {X: 1}, ebiten.KeyUp: {Y: -1}, ebiten.KeyDown: {Y: 1},
-	} {
-		if repeats(key) {
-			if v.doc.Settled() {
-				at, _ := v.doc.Bounds(v.doc.Selected())
-				v.doc.Drag(v.doc.Selected(), at.Add(by))
-			}
-			return guigui.HandleInputByWidget(v)
-		}
+	if shift && !alt {
+		by = by.Mul(v.marks.step)
 	}
-	return guigui.HandleInputResult{}
+	v.nudge(by, alt)
+	return guigui.HandleInputByWidget(v)
 }
 
 func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
@@ -356,14 +360,7 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	op.GeoM.Translate(float64(glass.Min.X), float64(glass.Min.Y))
 	dst.DrawImage(v.image, &op)
 
-	if v.doc.Selected().IsZero() || v.doc.Controls[v.doc.Control].Visible.Empty() {
-		return
-	}
-	// The outline is outside the control, so it hides none of its pixels. Two
-	// tones show on every colour.
-	r := scaled(v.doc.Controls[v.doc.Control].Visible, glass.Min, v.pixel(c))
-	outline(dst, r.Inset(-line), theme.paper, line)
-	outline(dst, r.Inset(-3*line), theme.selection.fill, 2*line)
+	v.drawMarks(c, b, dst)
 }
 
 func outline(dst *ebiten.Image, r image.Rectangle, clr color.Color, width int) {

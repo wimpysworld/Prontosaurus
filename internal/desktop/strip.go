@@ -28,6 +28,9 @@ var stripTools = [...]struct {
 	icon, text string
 }{
 	{cmdRemoteOutline, "device", ""},
+	{cmdGrid, "grid", ""},
+	{cmdSnap, "snap", ""},
+	{cmdBorders, "borders", ""},
 	{cmdPressedImages, "", "Pressed"},
 	{cmdZoomOut, "minus", ""},
 	{cmdZoomIn, "plus", ""},
@@ -35,9 +38,9 @@ var stripTools = [...]struct {
 }
 
 const (
-	stripPressed = 1
-	stripOut     = 2 // The first tool at the right.
-	stripIn      = 3
+	stripPressed = 4
+	stripOut     = 5 // The first tool at the right.
+	stripIn      = 6
 )
 
 func (v *strip) Build(c *guigui.Context, a *guigui.ChildAdder) error {

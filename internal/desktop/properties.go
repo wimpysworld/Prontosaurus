@@ -47,7 +47,7 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	case v.doc.File().IsZero():
 		setNote(&v.detail, "Open a configuration to see the properties of an item.")
 		return nil
-	case shown.Control.IsZero() && v.doc.ShownDevice().IsZero():
+	case len(v.doc.Others) == 0 && shown.Control.IsZero() && v.doc.ShownDevice().IsZero():
 		setNote(&v.detail, v.doc.Traits().SelectHint)
 	case !v.editable():
 		setNote(&v.detail, "")

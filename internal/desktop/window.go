@@ -25,6 +25,7 @@ const appName = "Prontosaurus"
 func Run(version, path string) error {
 	w := &window{left: leftWidth, right: rightWidth}
 	w.question.version = version
+	w.canvas.screen.marks = marks{step: 8, snapsGrid: true, snapsGuides: true}
 	w.settings, w.noSettings = settings.Path()
 	if mode := colorModes[settings.Load(w.settings).Theme]; mode != ebiten.ColorModeUnknown {
 		ebiten.SetPreferredColorMode(mode)
@@ -36,7 +37,7 @@ func Run(version, path string) error {
 	return guigui.Run(w, &guigui.RunOptions{
 		Title:          appName,
 		RunGameOptions: &ebiten.RunGameOptions{X11ClassName: "prontosaurus", X11InstanceName: "prontosaurus"},
-		WindowSize:     image.Pt(1150, 760), WindowMinSize: image.Pt(940, 560), AppScale: 1.125,
+		WindowSize:     image.Pt(1280, 760), WindowMinSize: image.Pt(940, 560), AppScale: 1.125,
 	})
 }
 
@@ -133,9 +134,10 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		w.menu.show(w.actions.items(c, treeMenu), image.Rectangle{Min: at, Max: at})
 	}
 	w.canvas.failure = w.failure
-	w.canvas.screen.picked = w.structure.tree.reveal
+	w.buildCanvas(c)
 	form := &w.properties.form
 	form.choose, form.turn, form.change, form.remove = w.importImage, w.turn, w.change, w.remove
+	form.double = w.duplicate
 	form.steps.settle = func() bool { return w.accept(w.commitFields()) }
 	form.command, w.structure.filter.command = w.command, w.command
 	w.canvas.screen.ring, form.ring = w.ring, w.ring
@@ -181,7 +183,9 @@ func (w *window) buildBars(c *guigui.Context) {
 	if faults > 0 {
 		s.level = 2
 	}
-	if control := w.doc.Selected(); !control.IsZero() {
+	if n := len(w.doc.SelectedControls()); n > 1 {
+		s.selection = fmt.Sprintf("%d controls", n)
+	} else if control := w.doc.Selected(); !control.IsZero() {
 		at, size := w.doc.Bounds(control)
 		s.selection = fmt.Sprintf("%d, %d · %d × %d", at.X, at.Y, size.X, size.Y)
 		if name := strings.Join(strings.Fields(w.doc.Name(control)), " "); name != "" {
@@ -315,7 +319,8 @@ func (w *window) turn(again bool) {
 
 // edit runs what can change the selection and the lines of the tree.
 func (w *window) edit(act func()) {
-	w.canvas.screen.held = document.ID{} // A drag must not repeat the move.
+	w.canvas.screen.press = press{} // A drag must not repeat the move.
+	w.message = ""
 	act()
 	w.properties.form.steps.at = stepPosition{} // Load the draft again.
 	w.structure.tree.reveal()
@@ -362,6 +367,13 @@ func (w *window) alter(act func() error) {
 
 // remove deletes the selection. It asks first when an action needs it.
 func (w *window) remove() {
+	if !w.settle() {
+		return
+	}
+	if len(w.doc.Roots()) > 0 {
+		w.removeControls(w.doc.DeleteControls)
+		return
+	}
 	part := w.doc.Part()
 	act := func() {
 		w.alter(func() error { return w.doc.DeletePart(part) })
@@ -373,15 +385,10 @@ func (w *window) remove() {
 		return
 	}
 	kind := "device"
-	switch {
-	case !w.doc.Button().IsZero():
-		kind = "button"
-	case !part.Control.IsZero():
-		kind = "frame"
-	case !part.Panel.IsZero():
+	if !part.Panel.IsZero() {
 		kind = w.doc.Traits().PanelWord
 	}
-	w.question.askRemove(kind, w.doc.Name(part.Record()), uses, act)
+	w.question.askRemove(1, kind, w.doc.Name(part.Record()), uses, act)
 }
 
 func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
@@ -397,6 +404,9 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 	case pressed(ebiten.KeyF10) && shift:
 		if tree := &w.structure.tree; c.IsFocusedOrHasFocusedDescendant(tree) && w.doc.Part() != (document.Part{}) {
 			w.ring = true
+			if at := tree.at(); len(tree.nodes) > 0 && w.doc.List == 0 && len(w.doc.Roots()) == 0 && tree.isSelected(tree.nodes[at]) {
+				tree.choose(at) // As a press of the right button does.
+			}
 			tree.menu(tree.menuPoint())
 		}
 	case pressed(ebiten.KeyF10) && !mac, pressed(ebiten.KeyF2) && mac && ebiten.IsKeyPressed(ebiten.KeyControl):
@@ -418,7 +428,7 @@ func (w *window) command(c *guigui.Context) bool {
 		return false
 	}
 	if input, ok := w.back.(*entry); ok && c.IsFocusedOrHasFocusedDescendant(input) {
-		if !commands[id].chords(c)[0].primary || id == cmdUndo || id == cmdRedo {
+		if !commands[id].chords(c)[0].primary || isTextKey(id) {
 			return false // These keys are for the text.
 		}
 		w.commitEntries() // As when a menu takes the focus.
@@ -560,16 +570,16 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdRedo:
 		return commandState{off: !d.CanRedo()}
 	case cmdDuplicate:
-		return commandState{off: w.inActions() || !d.Rights().Copy}
+		return commandState{off: w.inActions() || !d.Rights().Copy || !w.forPart()}
 	case cmdDelete:
 		if w.inActions() {
 			return commandState{off: len(d.Steps(d.Actions())) == 0}
 		}
-		return commandState{off: !d.Rights().Delete}
+		return commandState{off: !d.Rights().Delete || !w.forPart()}
 	case cmdDeselect:
 		step, _ := w.unfinishedStep()
 		_, key := d.Key()
-		return commandState{off: d.Selected().IsZero() && !key && step == nil}
+		return commandState{off: len(d.Roots()) == 0 && !key && step == nil}
 	case cmdRename:
 		return commandState{off: !d.Rights().Rename}
 	case cmdHide:
@@ -617,7 +627,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdAddAction:
 		return commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
 	}
-	return commandState{off: true}
+	return w.arrangeState(id)
 }
 
 // run runs a command that is not off.
@@ -651,7 +661,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdRedo:
 		w.turn(true)
 	case cmdDuplicate:
-		w.change(func() error { return w.doc.CopyPart(part, document.Slot{}) })
+		w.duplicate()
 	case cmdDelete:
 		if w.inActions() {
 			form.steps.remove.act()
@@ -728,6 +738,9 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.question.tell(tellsKeys)
 	case cmdAbout:
 		w.question.tell(tellsAbout)
+
+	default:
+		w.arrange(id)
 	}
 }
 

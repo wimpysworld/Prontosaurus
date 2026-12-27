@@ -20,8 +20,12 @@ const (
 
 	cmdUndo
 	cmdRedo
+	cmdCut
+	cmdCopy
+	cmdPaste
 	cmdDuplicate
 	cmdDelete
+	cmdSelectAll
 	cmdDeselect
 	cmdRename
 	cmdHide
@@ -37,6 +41,12 @@ const (
 	cmdActualSize
 	cmdRemoteOutline
 	cmdPressedImages
+	cmdBorders
+	cmdGrid
+	cmdSnapGrid
+	cmdSnapGuides
+	cmdSnap // Both, for the strip. No menu has it.
+	cmdGridSize
 	cmdThemeSystem
 	cmdThemeMocha
 	cmdThemeLatte
@@ -47,6 +57,21 @@ const (
 	cmdAddFrame
 	cmdAddButton
 	cmdAddAction
+
+	cmdAlignLeft
+	cmdAlignCentre
+	cmdAlignRight
+	cmdAlignTop
+	cmdAlignMiddle
+	cmdAlignBottom
+	cmdCentreAcross
+	cmdCentreDown
+	cmdSpaceAcross
+	cmdSpaceDown
+	cmdFront
+	cmdForward
+	cmdBackward
+	cmdBack
 
 	cmdShortcuts
 	cmdAbout
@@ -80,8 +105,12 @@ var commands = [commandCount]command{
 		keys:    []chord{{primary: true, shift: true, key: ebiten.KeyZ}, {primary: true, key: ebiten.KeyY}},
 		macKeys: []chord{{primary: true, shift: true, key: ebiten.KeyZ}},
 	},
+	cmdCut:       {text: "Cut", keys: []chord{{primary: true, key: ebiten.KeyX}}},
+	cmdCopy:      {text: "Copy", keys: []chord{{primary: true, key: ebiten.KeyC}}},
+	cmdPaste:     {text: "Paste", keys: []chord{{primary: true, key: ebiten.KeyV}}},
 	cmdDuplicate: {text: "Duplicate", keys: []chord{{primary: true, key: ebiten.KeyD}}},
 	cmdDelete:    {text: "Delete", keys: []chord{{key: ebiten.KeyDelete}}, macKeys: []chord{{key: ebiten.KeyBackspace}}},
+	cmdSelectAll: {text: "Select All", keys: []chord{{primary: true, key: ebiten.KeyA}}},
 	cmdDeselect:  {text: "Deselect", keys: []chord{{key: ebiten.KeyEscape}}},
 	cmdRename:    {text: "Rename", keys: []chord{{key: ebiten.KeyF2}}, macKeys: []chord{{key: ebiten.KeyEnter}}},
 	cmdHide:      {text: "Hide on the Remote", keys: []chord{{primary: true, shift: true, key: ebiten.KeyE}}},
@@ -97,6 +126,12 @@ var commands = [commandCount]command{
 	cmdActualSize:     {text: "Actual Size", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit0}}},
 	cmdRemoteOutline:  {text: "Remote Outline", keys: []chord{{primary: true, shift: true, key: ebiten.KeyR}}},
 	cmdPressedImages:  {text: "Pressed Images", keys: []chord{{primary: true, shift: true, key: ebiten.KeyP}}},
+	cmdBorders:        {text: "Control Borders"},
+	cmdGrid:           {text: "Grid", keys: []chord{{primary: true, key: ebiten.KeyQuote}}},
+	cmdSnapGrid:       {text: "Snap to Grid", keys: []chord{{primary: true, shift: true, key: ebiten.KeyQuote}}},
+	cmdSnapGuides:     {text: "Snap to Guides", keys: []chord{{primary: true, key: ebiten.KeySemicolon}}},
+	cmdSnap:           {text: "Snap"},
+	cmdGridSize:       {text: "Grid Size…"},
 	cmdThemeSystem:    {text: "Same as the System"},
 	cmdThemeMocha:     {text: "Mocha"},
 	cmdThemeLatte:     {text: "Latte"},
@@ -107,6 +142,21 @@ var commands = [commandCount]command{
 	cmdAddFrame:      {text: "Frame", keys: []chord{{primary: true, shift: true, key: ebiten.KeyF}}},
 	cmdAddButton:     {text: "Button", keys: []chord{{primary: true, shift: true, key: ebiten.KeyB}}},
 	cmdAddAction:     {text: "Action", keys: []chord{{primary: true, shift: true, key: ebiten.KeyA}}},
+
+	cmdAlignLeft:    {text: "Align Left", keys: []chord{{primary: true, shift: true, key: ebiten.KeyArrowLeft}}},
+	cmdAlignCentre:  {text: "Align Centre", keys: []chord{{primary: true, shift: true, key: ebiten.KeyH}}},
+	cmdAlignRight:   {text: "Align Right", keys: []chord{{primary: true, shift: true, key: ebiten.KeyArrowRight}}},
+	cmdAlignTop:     {text: "Align Top", keys: []chord{{primary: true, shift: true, key: ebiten.KeyArrowUp}}},
+	cmdAlignMiddle:  {text: "Align Middle", keys: []chord{{primary: true, shift: true, key: ebiten.KeyM}}},
+	cmdAlignBottom:  {text: "Align Bottom", keys: []chord{{primary: true, shift: true, key: ebiten.KeyArrowDown}}},
+	cmdCentreAcross: {text: "Centre on Panel Horizontally"},
+	cmdCentreDown:   {text: "Centre on Panel Vertically"},
+	cmdSpaceAcross:  {text: "Space Evenly Horizontally"},
+	cmdSpaceDown:    {text: "Space Evenly Vertically"},
+	cmdFront:        {text: "Bring to Front", keys: []chord{{primary: true, shift: true, key: ebiten.KeyBracketRight}}},
+	cmdForward:      {text: "Bring Forward", keys: []chord{{primary: true, key: ebiten.KeyBracketRight}}},
+	cmdBackward:     {text: "Send Backward", keys: []chord{{primary: true, key: ebiten.KeyBracketLeft}}},
+	cmdBack:         {text: "Send to Back", keys: []chord{{primary: true, shift: true, key: ebiten.KeyBracketLeft}}},
 
 	cmdShortcuts: {text: "Keyboard Shortcuts", keys: []chord{{primary: true, key: ebiten.KeySlash}}},
 	cmdAbout:     {text: "About Prontosaurus"},
@@ -120,7 +170,7 @@ type menuEntry struct {
 	rule    bool   // A separator comes before this line.
 }
 
-var menuTitles = [...]string{"File", "Edit", "View", "Insert", "Help"}
+var menuTitles = [...]string{"File", "Edit", "View", "Insert", "Arrange", "Help"}
 
 var barMenus = [len(menuTitles)][]menuEntry{
 	{
@@ -133,9 +183,13 @@ var barMenus = [len(menuTitles)][]menuEntry{
 	{
 		{id: cmdUndo},
 		{id: cmdRedo},
-		{id: cmdDuplicate, rule: true},
+		{id: cmdCut, rule: true},
+		{id: cmdCopy},
+		{id: cmdPaste},
+		{id: cmdDuplicate},
 		{id: cmdDelete},
-		{id: cmdDeselect, rule: true},
+		{id: cmdSelectAll, rule: true},
+		{id: cmdDeselect},
 		{id: cmdRename, rule: true},
 		{id: cmdHide},
 		{id: cmdMoveUp},
@@ -151,6 +205,11 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdActualSize},
 		{id: cmdRemoteOutline, rule: true},
 		{id: cmdPressedImages},
+		{id: cmdBorders},
+		{id: cmdGrid},
+		{id: cmdSnapGrid},
+		{id: cmdSnapGuides},
+		{id: cmdGridSize},
 		{heading: "Theme"},
 		{id: cmdThemeSystem},
 		{id: cmdThemeMocha},
@@ -165,12 +224,29 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdAddAction, rule: true},
 	},
 	{
+		{id: cmdAlignLeft},
+		{id: cmdAlignCentre},
+		{id: cmdAlignRight},
+		{id: cmdAlignTop},
+		{id: cmdAlignMiddle},
+		{id: cmdAlignBottom},
+		{id: cmdCentreAcross, rule: true},
+		{id: cmdCentreDown},
+		{id: cmdSpaceAcross},
+		{id: cmdSpaceDown},
+		{id: cmdFront, rule: true},
+		{id: cmdForward},
+		{id: cmdBackward},
+		{id: cmdBack},
+	},
+	{
 		{id: cmdShortcuts},
 		{id: cmdAbout, rule: true},
 	},
 }
 
-// treeMenu opens on an item of the tree, and addMenu opens from the toolbar.
+// treeMenu opens on an item of the tree, canvasMenu on the canvas, and addMenu
+// from the toolbar.
 var (
 	treeMenu = []menuEntry{
 		{id: cmdAddPanel, text: "Add Panel"},
@@ -182,6 +258,15 @@ var (
 		{id: cmdHide},
 		{id: cmdMoveUp},
 		{id: cmdMoveDown},
+	}
+	canvasMenu = []menuEntry{
+		{id: cmdCut},
+		{id: cmdCopy},
+		{id: cmdPaste},
+		{id: cmdDuplicate},
+		{id: cmdDelete},
+		{id: cmdFront, rule: true},
+		{id: cmdBack},
 	}
 	addMenu = []menuEntry{
 		{id: cmdAddDevice}, {id: cmdAddMacroGroup}, {id: cmdAddPanel}, {id: cmdAddFrame}, {id: cmdAddButton},
@@ -247,7 +332,8 @@ func (k chord) text(c *guigui.Context) string {
 }
 
 var macKeyNames = map[ebiten.Key]string{
-	ebiten.KeyArrowUp: "↑", ebiten.KeyArrowDown: "↓", ebiten.KeyBackspace: "⌫", ebiten.KeyEnter: "Return",
+	ebiten.KeyArrowUp: "↑", ebiten.KeyArrowDown: "↓", ebiten.KeyArrowLeft: "←", ebiten.KeyArrowRight: "→",
+	ebiten.KeyBackspace: "⌫", ebiten.KeyEnter: "Return",
 }
 
 // keyName returns the name of a key on a United States keyboard.
@@ -259,6 +345,14 @@ func keyName(key ebiten.Key) string {
 		return "-"
 	case ebiten.KeySlash:
 		return "/"
+	case ebiten.KeyQuote:
+		return "'"
+	case ebiten.KeySemicolon:
+		return ";"
+	case ebiten.KeyBracketLeft:
+		return "["
+	case ebiten.KeyBracketRight:
+		return "]"
 	case ebiten.KeyEscape:
 		return "Esc"
 	}

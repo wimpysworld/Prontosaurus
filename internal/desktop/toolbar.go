@@ -21,7 +21,8 @@ type toolbar struct {
 
 	tools [len(toolbarTools)]control
 	boxes [len(toolbarTools)]image.Rectangle // The anchors of the menus.
-	rules [2]image.Rectangle
+	rules [4]image.Rectangle
+	short bool // The window has no room for the tools that space controls.
 }
 
 // The tools in their order. Add stands for all of addMenu, so its command is
@@ -36,18 +37,37 @@ var toolbarTools = [...]struct {
 	{cmdUndo, "undo"},
 	{cmdRedo, "redo"},
 	{cmdAddDevice, "plus"},
+	{cmdAlignLeft, "alignl"},
+	{cmdAlignCentre, "alignc"},
+	{cmdAlignRight, "alignr"},
+	{cmdAlignTop, "alignt"},
+	{cmdAlignMiddle, "alignm"},
+	{cmdAlignBottom, "alignb"},
+	{cmdSpaceAcross, "spaceh"},
+	{cmdSpaceDown, "spacev"},
+	{cmdFront, "front"},
+	{cmdBack, "back"},
 }
 
 const (
-	toolNew  = 0
-	toolUndo = 3
-	toolAdd  = 5
+	toolNew   = 0
+	toolUndo  = 3
+	toolAdd   = 5
+	toolAlign = 6
+	toolSpace = 12
+	toolFront = 14
 )
+
+func (v *toolbar) hides(i int) bool { return v.short && i >= toolSpace && i < toolFront }
 
 func (v *toolbar) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	off := func(id commandID) bool { return v.actions.state(c, id).off }
+	v.short = c.AppBounds().Dx() < 1000*bw.UnitSize(c)/27
 	for i, t := range toolbarTools {
 		w := &v.tools[i]
+		if v.hides(i) {
+			continue
+		}
 		a.AddWidget(w)
 		w.icon, w.flat, w.ring = t.icon, true, v.ring
 		if i == toolAdd {
@@ -71,7 +91,7 @@ func (v *toolbar) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 func (v *toolbar) stops() []guigui.Widget {
 	var stops []guigui.Widget
 	for i := range v.tools {
-		if !v.tools[i].off {
+		if !v.tools[i].off && !v.hides(i) {
 			stops = append(stops, &v.tools[i])
 		}
 	}
@@ -84,7 +104,10 @@ func (v *toolbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Ch
 	x, gap := r.Min.X+u/3, u/9
 	rules := v.rules[:0]
 	for i := range v.tools {
-		if i == toolUndo || i == toolAdd {
+		if v.hides(i) {
+			continue
+		}
+		if i == toolUndo || i == toolAdd || i == toolAlign || i == toolFront {
 			x += 2 * u / 9
 			top := r.Min.Y + (r.Dy()-19*u/27)/2
 			rules = append(rules, image.Rect(x, top, x+line, top+19*u/27))

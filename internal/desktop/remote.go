@@ -155,6 +155,7 @@ func scaled(r image.Rectangle, origin image.Point, pixel int) image.Rectangle {
 
 func (v *screen) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	l.LayoutWidget(&v.tip, b.Bounds())
+	l.LayoutWidget(&v.label, v.labelBounds(c, b))
 	at := b.Bounds().Min
 	if v.doc.Shown.IsZero() {
 		glass := v.glass(c, b)

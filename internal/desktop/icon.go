@@ -27,6 +27,55 @@ var icons = map[string]func(line, solid *vector.Path){
 	"fit":   func(l, _ *vector.Path) { sketch(l, "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10") },
 	"key":   func(l, _ *vector.Path) { roundRect(l, 2.5, 2.5, 11, 11, 2.5); circle(l, 8, 8, 2.25) },
 
+	"grid": func(l, _ *vector.Path) { sketch(l, "M2 6h12M2 10h12M6 2v12M10 2v12") },
+	"snap": func(l, _ *vector.Path) {
+		sketch(l, "M4 2.5v6a4 4 0 0 0 8 0v-6H9.5v6a1.5 1.5 0 0 1-3 0v-6zM4 5h2.5M9.5 5H12")
+	},
+	// The design draws the outer rectangle with dashes.
+	"borders": func(l, _ *vector.Path) {
+		sketch(l, "M5.5 5.5h5v5h-5z")
+		for _, at := range []float32{2.5, 5.25, 8, 10.75, 13.5} {
+			for _, p := range [][2]float32{{at, 2.5}, {at, 13.5}, {2.5, at}, {13.5, at}} {
+				l.MoveTo(p[0], p[1])
+				l.LineTo(p[0]+0.01, p[1]) // The round caps make a dot.
+			}
+		}
+	},
+	"alignl": func(l, _ *vector.Path) {
+		sketch(l, "M2.5 2v12")
+		roundRect(l, 5, 4, 8, 3, 0.5)
+		roundRect(l, 5, 9, 5, 3, 0.5)
+	},
+	"alignc": func(l, _ *vector.Path) {
+		sketch(l, "M8 2v2M8 7v2M8 12v2")
+		roundRect(l, 3, 4, 10, 3, 0.5)
+		roundRect(l, 5, 9, 6, 3, 0.5)
+	},
+	"alignr": func(l, _ *vector.Path) {
+		sketch(l, "M13.5 2v12")
+		roundRect(l, 3, 4, 8, 3, 0.5)
+		roundRect(l, 6, 9, 5, 3, 0.5)
+	},
+	"alignt": func(l, _ *vector.Path) {
+		sketch(l, "M2 2.5h12")
+		roundRect(l, 4, 5, 3, 8, 0.5)
+		roundRect(l, 9, 5, 3, 5, 0.5)
+	},
+	"alignm": func(l, _ *vector.Path) {
+		sketch(l, "M2 8h2M7 8h2M12 8h2")
+		roundRect(l, 4, 3, 3, 10, 0.5)
+		roundRect(l, 9, 5, 3, 6, 0.5)
+	},
+	"alignb": func(l, _ *vector.Path) {
+		sketch(l, "M2 13.5h12")
+		roundRect(l, 4, 3, 3, 8, 0.5)
+		roundRect(l, 9, 6, 3, 5, 0.5)
+	},
+	"spaceh": func(l, _ *vector.Path) { sketch(l, "M2.5 2v12M13.5 2v12"); roundRect(l, 6, 4.5, 4, 7, 0.5) },
+	"spacev": func(l, _ *vector.Path) { sketch(l, "M2 2.5h12M2 13.5h12"); roundRect(l, 4.5, 6, 7, 4, 0.5) },
+	"front":  func(l, s *vector.Path) { sketch(l, "M6 6V2.5H2.5V10H6"); roundRect(s, 6, 6, 7.5, 7.5, 1) },
+	"back":   func(l, s *vector.Path) { roundRect(s, 2.5, 2.5, 7.5, 7.5, 1); sketch(l, "M10 6h3.5v7.5H6V10") },
+
 	// The signs of the hard keys. The design draws the bar with a wider line.
 	"bar":     func(_, s *vector.Path) { roundRect(s, 2.75, 6.75, 10.5, 2.5, 1.25) },
 	"mute":    func(l, _ *vector.Path) { sketch(l, "M2.5 6.25h2.25L8 3.5v9L4.75 9.75H2.5zM10.5 6l3.5 4M14 6l-3.5 4") },

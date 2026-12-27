@@ -107,7 +107,15 @@ func (d *Document) SelectNode(n Node) bool {
 	} else {
 		d.selectControl(n.Index)
 	}
+	d.chosen = n.Part.Record()
 	return true
+}
+
+// FromTree reports whether the person chose the selected part in the tree. An
+// edit or a click on the canvas can select a panel that nobody asked for.
+func (d *Document) FromTree() bool {
+	part := d.Part().Record()
+	return !part.IsZero() && part == d.chosen
 }
 
 type treeBuilder struct {

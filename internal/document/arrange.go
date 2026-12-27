@@ -197,6 +197,8 @@ func mayPlace(r Rights) bool { return r.Place }
 type drag struct {
 	records []ID
 	by      image.Point // How far the gesture moved them.
+	start   []placing   // Where they were. Nil for new copies.
+	history []edit      // Before the gesture, with the steps that are undone.
 }
 
 // placing is a new stored position and size of a control.
@@ -229,17 +231,15 @@ func limitShift(f format, controls []ID, by image.Point) image.Point {
 // placeAll changes controls as one step of the history. It joins the last step
 // when that one belongs to a gesture with the same controls.
 func (d *Document) placeAll(places []placing) error {
-	same := true
-	records := make([]ID, len(places))
+	records, start := make([]ID, len(places)), make([]placing, len(places))
 	for n, p := range places {
 		at, size := d.Bounds(p.control)
-		same = same && at == p.at && size == p.size
-		records[n] = p.control
+		records[n], start[n] = p.control, placing{p.control, at, size}
 		if p.at != limit(p.at, math.MinInt16, math.MaxInt16) || p.size != limit(p.size, 0, d.Traits().MaxSize) {
 			return errors.New("a control would be too far from the screen")
 		}
 	}
-	if same {
+	if slices.Equal(places, start) {
 		return nil
 	}
 	var undo changes
@@ -247,13 +247,18 @@ func (d *Document) placeAll(places []placing) error {
 		undo = append(undo, d.format.put(p.control, p.at, p.size)...)
 	}
 	if slices.Equal(d.moving.records, records) { // The last step has the first places.
+		if slices.Equal(places, d.moving.start) {
+			d.takeBack(d.Selection)
+			return nil
+		}
 		d.last++
 		d.history[d.done-1].number = d.last
 		d.refresh()
 		return nil
 	}
+	old := d.history
 	d.edited(d.Selection, d.Selection, undo)
-	d.moving = drag{records: records}
+	d.moving = drag{records: records, start: start, history: old}
 	return nil
 }
 
@@ -277,6 +282,13 @@ func (d *Document) MoveTo(control ID, to image.Point) {
 
 // EndDrag makes the next Drag or ResizeTo a new step.
 func (d *Document) EndDrag() { d.moving = drag{} }
+
+// CancelDrag takes back the present gesture, also the copies that it made.
+func (d *Document) CancelDrag() {
+	if len(d.moving.records) > 0 {
+		d.takeBack(d.history[d.done-1].from)
+	}
+}
 
 // Drag places a control in its container, and moves the rest of the selection
 // with it. The calls until EndDrag are one step of the history. The position can
@@ -330,16 +342,6 @@ func (d *Document) ResizeTo(r image.Rectangle) error {
 	places := d.shifted(control, limitShift(d.format, control, r.Min.Sub(d.placed().Bounds.Min)))
 	places[0].size = limit(r.Size(), 1, d.Traits().MaxSize)
 	return d.placeAll(places)
-}
-
-// MoveBy moves the selection. It stops where a position is too far away to store.
-func (d *Document) MoveBy(by image.Point) error {
-	roots, err := d.rootsFor(1, mayPlace)
-	if err != nil {
-		return err
-	}
-	controls := d.records(roots)
-	return d.placeOnce(d.shifted(controls, limitShift(d.format, controls, by)))
 }
 
 // boundsOf returns the space on the screen that controls cover. Rectangle.Union

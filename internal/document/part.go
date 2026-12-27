@@ -233,6 +233,9 @@ func (d *Document) alterControls(change func() (Part, []ID, changes, error)) err
 	}
 	d.Selection = d.find(to)
 	d.choose(d.format.place(to.Panel), controls)
+	if from.Control >= 0 && d.Control < 0 {
+		d.chosen = ID{} // The controls are gone, and nobody chose their panel.
+	}
 	d.edited(from, d.Selection, undo)
 	return nil
 }

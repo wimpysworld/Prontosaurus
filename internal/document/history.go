@@ -50,6 +50,16 @@ func (d *Document) refresh() {
 	d.draw()
 }
 
+// takeBack removes the step of a gesture, and brings back the steps that were
+// undone before it.
+func (d *Document) takeBack(to Selection) {
+	d.done--
+	d.history[d.done].undo.back()
+	d.history = d.moving.history
+	d.Selection, d.moving = to, drag{}
+	d.refresh()
+}
+
 // CanUndo reports whether the history has an edit to undo.
 func (d *Document) CanUndo() bool { return d.done > 0 }
 

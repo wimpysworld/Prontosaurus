@@ -128,17 +128,21 @@ func (q *question) tell(mode questionMode) {
 	q.usesPanel.ForceSetScrollOffset(0, 0)
 }
 
-// askRemove asks whether to delete a part. The uses name the actions that go
-// with it.
-func (q *question) askRemove(kind, name string, uses []string, remove func()) {
+// askRemove asks whether to delete a part, or a number of controls when that is
+// more than 1. The uses name the actions that go with it.
+func (q *question) askRemove(number int, kind, name string, uses []string, remove func()) {
 	q.mode, q.remove = asksDelete, remove
 	q.name = "this " + kind
 	if name != "" {
 		q.name = fmt.Sprintf("the %s %q", kind, strings.ReplaceAll(name, "\n", " "))
 	}
-	q.effect = "1 action uses it. It is removed too. Undo brings everything back."
+	them := "it"
+	if number > 1 {
+		q.name, them = fmt.Sprintf("these %d controls", number), "them"
+	}
+	q.effect = "1 action uses " + them + ". That action is removed too. Undo brings everything back."
 	if len(uses) > 1 {
-		q.effect = fmt.Sprintf("%d actions use it. They are removed too. Undo brings everything back.", len(uses))
+		q.effect = fmt.Sprintf("%d actions use %s. Those actions are removed too. Undo brings everything back.", len(uses), them)
 	}
 	const shown = 100
 	if more := len(uses) - shown; more > 0 {
@@ -368,9 +372,9 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			}
 		}
 	}
-	bar, wheel := "F10", "Ctrl+wheel"
+	bar, wheel, copies, free, resize := "F10", "Ctrl+wheel", "Ctrl+drag", "Alt+drag", "Shift+Alt+arrow keys"
 	if c.KeyBindingMode() == guigui.KeyBindingModeCommand {
-		bar, wheel = "⌃F2", "⌘wheel"
+		bar, wheel, copies, free, resize = "⌃F2", "⌘wheel", "⌥drag", "⌘drag", "⌥⇧arrow keys"
 	}
 	for _, k := range [][2]string{
 		{"Next control", "Tab"},
@@ -378,11 +382,20 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		{"Next pane", "F6"},
 		{"Previous pane", "Shift+F6"},
 		{"Open the menu bar", bar},
-		{"Open the menu of the tree", "Shift+F10"},
+		{"Open the menu of the tree or the canvas", "Shift+F10"},
 		{"Open, close a branch", "Right, Left"},
 		{"Next control or hard key on the canvas", "Page Down"},
 		{"Previous control or hard key on the canvas", "Page Up"},
-		{"Move a control by 1 pixel", "Arrow keys"},
+		{"Add the next control to the selection", "Shift+Page Down"},
+		{"Add the previous control to the selection", "Shift+Page Up"},
+		{"Add or remove a control", "Shift+click"},
+		{"Select the controls in a rectangle", "Drag from an empty place"},
+		{"Move the selection by 1 pixel", "Arrow keys"},
+		{"Move the selection by a step of the grid", "Shift+arrow keys"},
+		{"Resize a control by 1 pixel", resize},
+		{"Copy the selection", copies},
+		{"Move or resize without snapping", free},
+		{"Undo a drag before its end", "Esc"},
 		{"Zoom", wheel},
 		{"Keep an entry", "Enter"},
 		{"Put back the old entry", "Esc"},

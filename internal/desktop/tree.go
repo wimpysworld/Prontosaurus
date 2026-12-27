@@ -139,7 +139,15 @@ func selectable(n document.Node) bool {
 	return n.Kind != document.NodeFile && n.Kind != document.NodeHeading
 }
 
-func (v *tree) isSelected(n document.Node) bool { return isNodeOf(n, v.doc.Selection) }
+func (v *tree) isSelected(n document.Node) bool {
+	s := v.doc.Selection
+	for _, i := range s.Others {
+		if isNodeOf(n, document.Selection{Device: s.Device, Panel: s.Panel, Control: i}) {
+			return true
+		}
+	}
+	return isNodeOf(n, s)
+}
 
 func isNodeOf(n document.Node, s document.Selection) bool {
 	return selectable(n) && n.Part.Device == s.Device && n.Part.Panel == s.Panel && n.Index == s.Control
