@@ -385,11 +385,11 @@ func (v *form) buildPlace(a *guigui.ChildAdder, control document.ID) {
 }
 
 func wholeNumber(text string, low, high int) (int, error) {
-	n, err := strconv.Atoi(strings.TrimSpace(text))
-	if err != nil || n < low || n > high {
+	n, err := strconv.ParseInt(strings.TrimSpace(text), 10, 32)
+	if err != nil || int(n) < low || int(n) > high {
 		return 0, fmt.Errorf("enter a whole number from %d to %d", low, high)
 	}
-	return n, nil
+	return int(n), nil
 }
 
 // column places the widgets of the form from the top down.
