@@ -68,7 +68,7 @@ type treeSource struct {
 var nodeIcons = map[document.NodeKind]string{
 	document.NodeFile: "file", document.NodeHome: "home", document.NodeDevice: "device", document.NodeMacroGroup: "macro",
 	document.NodePanel: "panel", document.NodeFrame: "frame", document.NodeButton: "button",
-	document.NodeKeys: "key", document.NodeKey: "key",
+	document.NodeKeys: "key", document.NodeKey: "key", document.NodeTimer: "timer",
 }
 
 func (v *tree) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -187,7 +187,8 @@ func (v *tree) isSelected(n document.Node) bool {
 }
 
 func isNodeOf(n document.Node, s document.Selection) bool {
-	return selectable(n) && n.Part.Device == s.Device && n.Part.Panel == s.Panel && n.Index == s.Control && n.List == s.List
+	return selectable(n) && n.Part.Device == s.Device && n.Part.Panel == s.Panel && n.Index == s.Control &&
+		(n.List == s.List || n.Kind == document.NodeTimer) // The line of a timer is for both of its lists.
 }
 
 // px returns a length of the design in device pixels.

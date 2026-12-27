@@ -17,6 +17,7 @@ const (
 	cmdSave
 	cmdSaveAs
 	cmdRemote
+	cmdConfig
 	cmdQuit
 
 	cmdUndo
@@ -58,6 +59,7 @@ const (
 	cmdAddPanel
 	cmdAddFrame
 	cmdAddButton
+	cmdAddTimer
 	cmdAddAction
 
 	cmdAlignLeft
@@ -101,6 +103,7 @@ var commands = [commandCount]command{
 	cmdSave:   {text: "Save", keys: []chord{{primary: true, key: ebiten.KeyS}}},
 	cmdSaveAs: {text: "Save As…", keys: []chord{{primary: true, shift: true, key: ebiten.KeyS}}},
 	cmdRemote: {text: "Remote Model…"},
+	cmdConfig: {text: "Configuration Properties"},
 	cmdQuit:   {text: "Quit", keys: []chord{{primary: true, key: ebiten.KeyQ}}},
 
 	cmdUndo: {text: "Undo", keys: []chord{{primary: true, key: ebiten.KeyZ}}},
@@ -146,6 +149,7 @@ var commands = [commandCount]command{
 	cmdAddPanel:      {text: "Panel", keys: []chord{{primary: true, shift: true, key: ebiten.KeyN}}},
 	cmdAddFrame:      {text: "Frame", keys: []chord{{primary: true, shift: true, key: ebiten.KeyF}}},
 	cmdAddButton:     {text: "Button", keys: []chord{{primary: true, shift: true, key: ebiten.KeyB}}},
+	cmdAddTimer:      {text: "Timer"},
 	cmdAddAction:     {text: "Action", keys: []chord{{primary: true, shift: true, key: ebiten.KeyA}}},
 
 	cmdAlignLeft:    {text: "Align Left", keys: []chord{{primary: true, shift: true, key: ebiten.KeyArrowLeft}}},
@@ -185,6 +189,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdSave, rule: true},
 		{id: cmdSaveAs},
 		{id: cmdRemote},
+		{id: cmdConfig, rule: true},
 		{id: cmdQuit, rule: true},
 	},
 	{
@@ -229,6 +234,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdAddPanel},
 		{id: cmdAddFrame},
 		{id: cmdAddButton},
+		{id: cmdAddTimer},
 		{id: cmdAddAction, rule: true},
 	},
 	{
@@ -278,7 +284,7 @@ var (
 		{id: cmdBack},
 	}
 	addMenu = []menuEntry{
-		{id: cmdAddDevice}, {id: cmdAddMacroGroup}, {id: cmdAddPanel}, {id: cmdAddFrame}, {id: cmdAddButton},
+		{id: cmdAddDevice}, {id: cmdAddMacroGroup}, {id: cmdAddPanel}, {id: cmdAddFrame}, {id: cmdAddButton}, {id: cmdAddTimer},
 	}
 )
 
@@ -286,7 +292,7 @@ var (
 type commandState struct {
 	off, checked bool
 	text         string // In place of the text of the command, or empty.
-	why          string // Why the command is off, for the tooltip of its tool, or empty.
+	why          string // Why the command is off, for its tooltip, or empty.
 }
 
 // hint returns the tooltip of a tool and its key, or why the tool is off.

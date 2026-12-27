@@ -1,6 +1,10 @@
 package document
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+)
 
 // said returns the text of an edit for Message: a verb and what it changed.
 func (d *Document) said(verb string, p Part) string { return verb + " " + d.called(p) }
@@ -23,6 +27,9 @@ func (d *Document) sayDone(verb string, err error) error {
 
 // called returns the name of a part on one line, or its kind.
 func (d *Document) called(p Part) string {
+	if t, ok := p.Device.record.(*ccf.Timer); ok { // Its name starts a sentence.
+		return "the timer " + hours(t)
+	}
 	name := strings.Join(strings.Fields(d.Name(p.Record())), " ")
 	switch {
 	case name != "":

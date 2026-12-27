@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -375,7 +376,7 @@ func (w *window) unfinishedStep() (guigui.Widget, string) {
 		return nil, ""
 	}
 	at, missing := steps.unfinished()
-	return at, missing + " to finish the action, or press Esc to keep the old one."
+	return at, missing + " to finish the action, or press Esc to drop this change."
 }
 
 // commitFields is commitEntries without the choices for an action.
@@ -487,7 +488,7 @@ func (w *window) remove() {
 		act()
 		return
 	}
-	kind := "device"
+	kind := strings.ToLower(w.doc.Subject().Place) // Such as "macro group".
 	if !part.Panel.IsZero() {
 		kind = w.doc.Traits().PanelWord
 	}
@@ -698,7 +699,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{}
 	case cmdSave: // A new file is not on the disk yet.
 		return commandState{off: !file || !d.Changed && d.Path != "" && !w.unfinished(), why: w.whyNot("There are no changes to save.")}
-	case cmdSaveAs, cmdFind:
+	case cmdSaveAs, cmdFind, cmdConfig:
 		return commandState{off: !file}
 	case cmdRemote:
 		return commandState{off: len(d.Remotes()) == 0}
@@ -761,6 +762,9 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return add(document.PartFrame)
 	case cmdAddButton:
 		return add(document.PartButton)
+	case cmdAddTimer:
+		why := d.CannotAddTimer()
+		return commandState{off: why != "", why: why}
 	case cmdAddAction:
 		return commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
 	}
@@ -803,6 +807,11 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.saveFile(true, func() {})
 	case cmdRemote:
 		w.askRemote(w.status.remote)
+	case cmdConfig:
+		if w.doc.SelectFile() {
+			w.rightOff = false
+			w.structure.tree.reveal()
+		}
 	case cmdQuit:
 		if !w.busy() {
 			w.close()
@@ -878,6 +887,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		add(document.PartFrame)
 	case cmdAddButton:
 		add(document.PartButton)
+	case cmdAddTimer:
+		w.change(func() error { return w.doc.AddTimer(time.Now()) })
 	case cmdAddAction:
 		if w.settle() {
 			_, actions := form.titles()

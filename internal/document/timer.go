@@ -81,10 +81,22 @@ func timerRows[T any](out []Row, timers []*T, name func(ID) string) []Row {
 	return out
 }
 
+// IsTimer reports whether the selection is a timer.
+func (d *Document) IsTimer() bool { return d.format != nil && isTimer(d.Device) }
+
+// TimerActions returns the number of actions at the start and at the end of the
+// selected timer, or nothing when the selection is something else.
+func (d *Document) TimerActions() []int {
+	if !d.IsTimer() {
+		return nil
+	}
+	return []int{len(d.Steps(d.format.list(d.Device, 0))), len(d.Steps(d.format.list(d.Device, 1)))}
+}
+
 // TimerFields returns the settings of the selected timer, or nothing when the
 // selection is something else.
 func (d *Document) TimerFields() []Field {
-	if d.format == nil || !isTimer(d.Device) {
+	if !d.IsTimer() {
 		return nil
 	}
 	return d.unlessLocked(d.format.timerFields(d.Device))
@@ -164,10 +176,14 @@ func (d *Document) AddTimer(today time.Time) error {
 	if reason := d.CannotAddTimer(); reason != "" {
 		return errors.New(strings.TrimSuffix(reason, "."))
 	}
-	return d.sayDone("Added", d.alter(func() (Part, changes, error) {
+	err := d.sayDone("Added", d.alter(func() (Part, changes, error) {
 		t, undo, err := d.format.addTimer(today, d.shownPart())
 		return Part{Device: t}, undo, err
 	}))
+	if _, ok := d.format.(*classic); ok && err == nil {
+		d.Message += " and its button"
+	}
+	return err
 }
 
 // fixed returns the field as one that cannot change.
@@ -485,7 +501,18 @@ func (f *ng) timerFields(timer ID) []Field {
 		fields = append(fields, on)
 	}
 	if rate != repeatNever {
-		fields = append(fields, onOff("Has a last day", &t.EndDateUsed), date("Last day", &t.EndDate))
+		used := onOff("Has a last day", &t.EndDateUsed)
+		if turn := used.set; turn != nil {
+			used.set = func(v FieldValue) (changes, error) {
+				undo, err := turn(v)
+				first, ok := storedTime(pageDate, t.StartDate.Value)
+				if last, known := storedTime(pageDate, t.EndDate.Value); v.On && ok && known && last.Before(first) {
+					undo = append(undo, store(&t.EndDate, t.StartDate.Value)...) // Else, the timer never runs.
+				}
+				return undo, err
+			}
+		}
+		fields = append(fields, used, date("Last day", &t.EndDate))
 	}
 	return fields
 }

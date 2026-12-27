@@ -524,6 +524,9 @@ func (f *classic) stepNote(list ID) string {
 
 // kinds leaves out the jumps when another action is a jump.
 func (f *classic) kinds(list ID, at int) (kinds []Kind, names []string) {
+	if ofTimer(list) && at > 0 {
+		return nil, nil // There is room for one action.
+	}
 	actions := actionsIn(list)
 	jumps := at < len(actions) && isJump(actions[at]) || !slices.ContainsFunc(actions, isJump)
 	for i, k := range stepKinds {
@@ -793,9 +796,9 @@ func (f *classic) actionText(a *ccf.Action) StepText {
 		return textFor("link", "Run the actions of", device)
 	case ccf.ActionTimer:
 		if a.Timer == nil {
-			return StepText{Icon: "more", Verb: "Use a missing timer"}
+			return StepText{Icon: "timer", Verb: "Use a missing timer"}
 		}
-		return StepText{Icon: "more", Verb: "Use the timer " + hours(a.Timer)}
+		return StepText{Icon: "timer", Verb: "Use the timer " + hours(a.Timer)}
 	case ccf.ActionBeep:
 		return StepText{Icon: "beep", Verb: fmt.Sprintf("Beep at %d Hz for %d ms with a duty cycle of %d%%", a.P2>>8&0xffff, a.P2>>24*10, a.P2&0xff)}
 	}

@@ -16,7 +16,9 @@ import (
 )
 
 // showsRemote reports whether the canvas has something to draw.
-func showsRemote(d *document.Document) bool { return !d.Shown.IsZero() || !d.Device.IsZero() }
+func showsRemote(d *document.Document) bool {
+	return !d.Shown.IsZero() || !d.Device.IsZero() && !d.IsTimer()
+}
 
 // remoteKey is a hard key on the canvas.
 type remoteKey struct {

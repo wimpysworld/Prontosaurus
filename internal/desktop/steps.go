@@ -41,6 +41,7 @@ type steps struct {
 	draft  document.Step
 	loaded document.Step // The draft before the person changed it.
 	at     stepPosition  // The step that the draft belongs to.
+	first  document.ID   // The list that gets the draft as its first action, or zero.
 	entry  int           // Changes when the fields must drop what they hold.
 	// within is the panel of the target button.
 	within document.ID
@@ -61,9 +62,15 @@ var stepTools = [...]struct {
 // all returns the actions of the list that the draft belongs to.
 func (s *steps) all() []document.Step { return s.doc.Steps(s.at.list) }
 
+// idle reports whether there is no action to edit.
+func (s *steps) idle() bool {
+	return len(s.all()) == 0 && (s.first.IsZero() || s.first != s.at.list)
+}
+
 // load makes the draft agree with the selected step.
 func (s *steps) load() {
 	s.entry++
+	s.first = document.ID{}
 	s.draft, s.within, s.kept = document.NewStep(-1), document.ID{}, map[document.Kind]keptStep{}
 	if all := s.all(); len(all) > 0 {
 		s.draft = all[s.at.index]
@@ -74,7 +81,7 @@ func (s *steps) load() {
 
 // missing names what the draft needs before it can go in the document.
 func (s *steps) missing() string {
-	if len(s.all()) == 0 {
+	if s.idle() {
 		return ""
 	}
 	a := &s.draft
@@ -118,6 +125,9 @@ func (s *steps) unfinished() (guigui.Widget, string) {
 func (s *steps) drop() {
 	if at, _ := s.unfinished(); at != nil {
 		s.doc.StopWaiting()
+		if s.first == s.at.list { // The list goes away.
+			s.aim(&s.add)
+		}
 		s.at = stepPosition{}
 	}
 }
@@ -125,16 +135,27 @@ func (s *steps) drop() {
 // use replaces the draft.
 func (s *steps) use(a document.Step) {
 	s.draft = a
-	if s.missing() == "" {
-		s.doc.SetStep(s.at.list, s.at.index, a)
-		s.at.index = s.doc.Step // It is still the same action when it goes to the end.
+	if s.missing() != "" {
+		return
 	}
+	if s.first == s.at.list {
+		s.first = document.ID{}
+		s.doc.InsertStep(s.at.list, 0, a)
+	} else {
+		s.doc.SetStep(s.at.list, s.at.index, a)
+	}
+	s.at.index = s.doc.Step // It is still the same action when it goes to the end.
 }
 
 // canInsert reports whether the selection can get an action.
 func (s *steps) canInsert() bool {
 	list := s.doc.Actions()
-	return !list.IsZero() && (len(s.doc.Steps(list)) > 0 || !s.doc.HasSystemFunction())
+	if list.IsZero() {
+		return false
+	}
+	n := len(s.doc.Steps(list))
+	kinds, _ := s.doc.Kinds(list, n) // The list of a Classic timer can be full.
+	return len(kinds) > 0 && (n > 0 || !s.doc.HasSystemFunction())
 }
 
 // insert puts an action after the selected one.
@@ -150,6 +171,14 @@ func (s *steps) insert(kind document.Kind) {
 		next = &s.code.input
 	case document.KindButton, document.KindKey, document.KindDevice, document.KindPanel:
 		next = &s.device
+	}
+	if kinds, _ := d.Kinds(list, 0); next != nil && len(d.Steps(list)) == 0 && !slices.Contains(kinds, document.KindWait) {
+		// A Classic timer cannot wait, so the file gets the action with its target.
+		s.at = stepPosition{list: list}
+		s.load()
+		s.draft, s.first = document.NewStep(kind), list
+		s.aim(next)
+		return
 	}
 	if next != nil {
 		first = document.NewStep(document.KindWait) // It has no target yet, and waiting needs none.
@@ -167,7 +196,7 @@ func (s *steps) insert(kind document.Kind) {
 
 // pickers returns the pickers for the draft.
 func (s *steps) pickers() []*picker {
-	if len(s.all()) == 0 || s.draft.Kind < 0 {
+	if s.idle() || s.draft.Kind < 0 {
 		return nil
 	}
 	switch s.draft.Kind {
@@ -193,8 +222,9 @@ func (s *steps) build(r *rows) {
 	locked := d.ReadOnly() != ""
 	texts := d.StepTexts(list)
 	s.shown = !locked
-	if len(texts) == 0 {
-		s.at = stepPosition{list: list}
+	starts := len(texts) == 0 && s.first == list && s.at.list == list
+	if len(texts) == 0 && !starts {
+		s.at, s.first = stepPosition{list: list}, document.ID{}
 		if d.HasSystemFunction() {
 			word := "button"
 			if _, ok := d.Key(); ok {
@@ -220,6 +250,9 @@ func (s *steps) build(r *rows) {
 		text := t.String()
 		s.list.rows = append(s.list.rows, line{icon: t.Icon, text: text, bold: [2]int{len(text) - len(t.Name), len(text)}})
 	}
+	if starts {
+		s.list.rows = []line{{icon: "more", text: "New action"}}
+	}
 	s.list.numbered, s.list.ring = true, r.ring
 	if locked {
 		s.list.at, s.list.foot, s.list.pick, s.list.move = -1, 0, func(int) {}, nil
@@ -244,7 +277,7 @@ func (s *steps) build(r *rows) {
 	editor := r.places
 	r.places = outer
 	r.place(func(p *column) { s.placeList(p, editor) })
-	s.buildTools(r, true)
+	s.buildTools(r, !starts)
 	if note := d.StepNote(list); note != "" {
 		r.remark("info", note, theme.subtle, theme.subtle)
 	}
@@ -272,6 +305,10 @@ func (s *steps) buildTools(r *rows, all bool) {
 	r.a.AddWidget(&s.add)
 	r.stops = append(r.stops, &s.add)
 	s.add.text, s.add.icon, s.add.opens, s.add.ring = "Add action", "plus", true, r.ring
+	s.add.off, s.add.hint = !s.canInsert(), ""
+	if s.add.off {
+		s.add.hint = s.doc.StepNote(s.doc.Actions())
+	}
 	s.add.act = func() {
 		s.asks = false
 		s.offer(s.choices())
@@ -351,7 +388,11 @@ func (s *steps) buildEditor(r *rows) {
 	}
 	if missing := s.missing(); missing != "" {
 		clr := theme.warning.text
-		r.remark("warn", missing+" to finish this action. Until then, the list keeps the old one.", clr, clr)
+		until := "the list keeps the old one."
+		if s.first == s.at.list {
+			until = "the file does not have it."
+		}
+		r.remark("warn", missing+" to finish this action. Until then, "+until, clr, clr)
 	}
 }
 
@@ -510,14 +551,17 @@ func isStepCommand(id commandID) bool {
 // stepState is state for the commands of isStepCommand.
 func (w *window) stepState(_ *guigui.Context, id commandID) commandState {
 	d := &w.doc
-	n := len(d.Steps(d.Actions()))
+	n, full := len(d.Steps(d.Actions())), !w.properties.form.steps.canInsert()
 	switch id {
 	case cmdCut, cmdCopy, cmdDuplicate:
 		if err := d.CanCopyStep(); err != nil {
 			return commandState{off: true, why: document.Capital(err.Error()) + "."}
 		}
+		if id == cmdDuplicate && full {
+			return commandState{off: true, why: d.StepNote(d.Actions())}
+		}
 	case cmdPaste:
-		return commandState{off: !d.CanPasteStep()}
+		return commandState{off: !d.CanPasteStep() || full}
 	case cmdDelete:
 		return commandState{off: n == 0}
 	case cmdMoveUp:

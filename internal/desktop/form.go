@@ -163,8 +163,10 @@ type form struct {
 	font, state    picker
 	colours        [2]picker // Text and background.
 	alignment      picker
-	idle           int        // The index of a state that the canvas does not show, or 0.
-	images         [2]artwork // Normal and pressed. A frame or a panel has only the first.
+	idle           int                 // The index of a state that the canvas does not show, or 0.
+	images         [2]artwork          // Normal and pressed. A frame or a panel has only the first.
+	settings       map[string]*setting // By the label of the field.
+	ends           lines               // The two action lists of a timer.
 	steps          steps
 	keys           lines
 	key            int // The row of keys that the arrow keys are on, or -1.
@@ -199,6 +201,8 @@ func (v *form) titles() (first, actions string) {
 		return document.Capital(d.Traits().PanelWord), ""
 	case key:
 		return "Key", "Actions"
+	case d.IsTimer():
+		return "Timer", "Actions"
 	case d.Device.IsZero():
 		return "Model", ""
 	}
@@ -218,7 +222,11 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 // pickers returns every picker, also those that the selection does not show.
 func (v *form) pickers() []*picker {
 	s := &v.steps
-	return []*picker{&v.move, &v.extender, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target}
+	all := []*picker{&v.move, &v.extender, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target}
+	for _, w := range v.settings {
+		all = append(all, &w.choice)
+	}
+	return all
 }
 
 // entries returns the entries in view, also those that cannot change.
@@ -293,7 +301,13 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	device, button := d.ShownDevice(), d.Button()
 	_, key := d.Key()
 	if !several {
-		v.group(first, "", func() { v.buildFirst(part, key) })
+		v.group(first, "", func() {
+			v.buildFirst(part, key)
+			v.buildSettings(part, d.TimerFields())
+		})
+	}
+	if fields := d.SystemFields(); part == (document.Part{}) && len(fields) > 0 {
+		v.group("System", "", func() { v.buildSettings(part, fields) })
 	}
 	if several && d.Rights().Place || !part.Control.IsZero() {
 		v.group("Position and size", "", func() { v.buildPlace(part, several) })
@@ -305,12 +319,19 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			v.buildImages(part.Control)
 		})
 	}
-	if sends := hasFacts(d, document.InSending) || d.Traits().HasExtender; sends && !device.IsZero() && !key {
+	if sends := hasFacts(d, document.InSending) || d.Traits().HasExtender; sends && !device.IsZero() && !key && !d.IsTimer() {
 		v.group("Sending", "", func() { v.buildSending(device) })
 	}
 	v.steps.shown = false
 	if list := d.ShownActions(); !button.IsZero() || !device.IsZero() && !list.IsZero() {
-		v.group(actions, strconv.Itoa(len(d.Steps(list))), func() { v.steps.build(&v.rows) })
+		n, ends := len(d.Steps(list)), d.TimerActions()
+		if len(ends) > 0 {
+			n = ends[0] + ends[1]
+		}
+		v.group(actions, strconv.Itoa(n), func() {
+			v.buildEnds(ends)
+			v.steps.build(&v.rows)
+		})
 	}
 	if !v.steps.shown {
 		v.steps.at = stepPosition{}
@@ -730,7 +751,7 @@ func (v *form) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
 		}
 	}
 	r := v.bounds[focused]
-	for _, w := range []*lines{&v.steps.list, &v.keys} {
+	for _, w := range []*lines{&v.steps.list, &v.keys, &v.ends} {
 		if focused == w && w.at >= 0 {
 			r = w.row(c, w.at).Add(r.Min)
 		}

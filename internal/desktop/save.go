@@ -169,7 +169,7 @@ func (q *question) tell(mode questionMode) {
 }
 
 // askRemove asks whether to delete a part, or a number of controls when that is
-// more than 1. The uses name the actions that go with it.
+// more than 1. The uses name the actions and timers that go with it.
 func (q *question) askRemove(number int, kind, name string, uses []string, remove func()) {
 	q.mode, q.remove = asksDelete, remove
 	q.name = "this " + kind
@@ -180,9 +180,9 @@ func (q *question) askRemove(number int, kind, name string, uses []string, remov
 	if number > 1 {
 		q.name, them = fmt.Sprintf("these %d controls", number), "them"
 	}
-	q.effect = "1 action uses " + them + ". That action is removed too. Undo brings everything back."
+	q.effect = "1 item needs " + them + ", so that item is removed too. Undo brings everything back."
 	if len(uses) > 1 {
-		q.effect = fmt.Sprintf("%d actions use %s. Those actions are removed too. Undo brings everything back.", len(uses), them)
+		q.effect = fmt.Sprintf("%d items need %s, so those items are removed too. Undo brings everything back.", len(uses), them)
 	}
 	const shown = 100
 	if more := len(uses) - shown; more > 0 {

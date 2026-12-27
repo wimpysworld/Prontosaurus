@@ -354,7 +354,9 @@ func (d *Document) SelectList(i int) {
 
 func (d *Document) selectList(i int) {
 	d.EndDrag()
-	d.chosen = ID{}
+	if !isTimer(d.Device) { // Each list of a timer stands for the same line of the tree.
+		d.chosen = ID{}
+	}
 	d.Panel, d.List, d.Control, d.Others, d.Step = ID{}, i, -1, nil, 0
 	d.Revision++
 }
