@@ -133,8 +133,9 @@ type format interface {
 type Traits struct {
 	PanelWord   string // The name of a screen: "panel" or "page".
 	MaxSize     int    // The largest width or height of a button.
-	HasImages   bool   // The images of a control can change.
 	HasExtender bool   // Each device has a radio setting.
+	// A button cannot have a pressed image without a normal one.
+	PressedNeedsNormal bool
 }
 
 // Row is a heading, a device, a panel or a timer in the tree. A timer is in Device.
@@ -460,7 +461,8 @@ func (d *Document) HasImage(control ID, pressed bool) bool {
 	return !d.format.image(control, pressed).IsZero()
 }
 
-// ImageText describes the image that a control shows now.
+// ImageText describes the image that a control shows now. It is empty for a
+// control whose image cannot change.
 func (d *Document) ImageText(control ID, pressed bool) string {
 	return d.format.imageText(control, pressed)
 }
@@ -505,14 +507,12 @@ func (d *Document) whereIs(p Part) (Part, bool) {
 
 // ExportImage returns a function that writes the image that a control shows now
 // to a PNG file. That function can run on another goroutine.
-func (d *Document) ExportImage(control ID, pressed bool) func(path string) error {
+func (d *Document) ExportImage(control ID, pressed bool) (func(path string) error, error) {
 	img, err := d.format.picture(control, pressed)
-	return func(path string) error {
-		if err != nil {
-			return err
-		}
-		return writeImage(path, img)
+	if err != nil {
+		return nil, err
 	}
+	return func(path string) error { return writeImage(path, img) }, nil
 }
 
 // RemoveImage removes the image that a control shows now. In a Pronto NG file,

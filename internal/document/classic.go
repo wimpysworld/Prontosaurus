@@ -23,7 +23,6 @@ func (f *classic) traits() Traits {
 	return Traits{
 		PanelWord:   "panel",
 		MaxSize:     math.MaxUint16,
-		HasImages:   true,
 		HasExtender: f.file.HasColor(),
 	}
 }
@@ -706,8 +705,7 @@ func (f *classic) facts(p Part) []Fact {
 	look := func(name, value string) { facts = append(facts, Fact{InLook, name, value, notYet}) }
 	switch r := p.Record().record.(type) {
 	case *ccf.Child:
-		if frame := r.Frame; frame != nil {
-			look("Image", f.icon(frame.Icon))
+		if r.Button == nil {
 			break
 		}
 		if tag := textOf(r.Button.IDTag); tag != "" {

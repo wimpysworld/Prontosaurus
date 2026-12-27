@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"syscall"
 
 	"golang.org/x/image/bmp"
 
@@ -16,18 +17,19 @@ import (
 
 // openImage reads a PNG or a BMP file that is not larger than the limit.
 func openImage(path string, limit image.Point) (image.Image, error) {
-	data, err := read(path)
-	if large := tooLargeError(0); errors.As(err, &large) || errors.Is(err, ccf.ErrNotRegular) {
+	data, err := ccf.ReadRegular(path, maxFile+1)
+	if errors.Is(err, syscall.EISDIR) || errors.Is(err, ccf.ErrNotRegular) {
 		return nil, fmt.Errorf("%w: %w", errNotImage, err)
 	}
 	if err != nil {
-		return nil, err
+		return nil, reason(err)
 	}
 	decodeConfig, decode := png.DecodeConfig, png.Decode
 	if bytes.HasPrefix(data, []byte("BM")) {
 		decodeConfig, decode = bmp.DecodeConfig, bmp.Decode
 	}
-	// A small file can hold a huge image, so check the size first.
+	// A small file can hold a huge image, so check the size first. The start of a
+	// large file has it too.
 	config, err := decodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errNotImage, err)
@@ -37,6 +39,9 @@ func openImage(path string, limit image.Point) (image.Image, error) {
 	}
 	if config.Width > limit.X || config.Height > limit.Y {
 		return nil, fmt.Errorf("it has %d × %d pixels, and the screen has %d × %d. Use a smaller image", config.Width, config.Height, limit.X, limit.Y)
+	}
+	if len(data) > maxFile {
+		return nil, fmt.Errorf("the image file is larger than %d MiB. Save the image in a smaller file", maxFile>>20)
 	}
 	img, err := decode(bytes.NewReader(data))
 	if err != nil {

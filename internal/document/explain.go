@@ -62,12 +62,12 @@ func Explain(err error, saving bool) Message {
 		m.Text = "The file is no longer at this place. Look for it in another folder."
 	case errors.Is(err, fs.ErrPermission):
 		m.Text = "You do not have permission to read this file. Change its permissions, or ask its owner for a copy."
+	case errors.Is(err, errNotImage): // Its cause can be a folder.
+		m.Text = "It is not a PNG or BMP image that Prontosaurus can read."
 	case errors.Is(err, syscall.EISDIR):
 		m.Text = "This is a folder. Open a .ccf or .pcf file."
 	case errors.Is(err, ccf.ErrNotRegular):
 		m.Text = "This is not an ordinary file. Open a .ccf or .pcf file."
-	case errors.Is(err, errNotImage): // Its cause can be the size of the file.
-		m.Text = "It is not a PNG or BMP image that Prontosaurus can read."
 	case errors.As(err, &large):
 		m.Text = Capital(large.Error()) + ", so it is not a Pronto configuration."
 	case errors.Is(err, ccf.ErrOtherFile):

@@ -28,9 +28,9 @@ type pageList = pcf.Ref[pcf.ActionList]
 
 func (f *ng) traits() Traits {
 	return Traits{
-		PanelWord: "page",
-		MaxSize:   math.MaxInt16,
-		HasImages: true,
+		PanelWord:          "page",
+		MaxSize:            math.MaxInt16,
+		PressedNeedsNormal: true,
 	}
 }
 
@@ -474,17 +474,19 @@ func (f *ng) facts(p Part) []Fact {
 			look("Colours", pageColours(r.TextColor.Value, r.BGColor.Value))
 		}
 		if r.Kind == pcf.ItemButton {
-			look("Image", pageImage(r.BitmapNormal))
 			if fixed {
 				look("Colours, pressed", pageColours(r.TextColorPressed.Value, r.BGColorPressed.Value))
 			}
-			look("Image, pressed", pageImage(r.BitmapPressed))
 			break
 		}
-		if len(r.Bitmaps) == 0 {
+		// The first image of a panel has its own controls.
+		if len(r.Bitmaps) == 0 && r.Kind != pcf.ItemPanel {
 			look("Image", "None")
 		}
 		for n, image := range r.Bitmaps {
+			if n == 0 && r.Kind == pcf.ItemPanel {
+				continue
+			}
 			name := "Image"
 			if len(r.Bitmaps) > 1 {
 				name = fmt.Sprintf("Image %d", n+1)

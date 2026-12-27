@@ -164,7 +164,8 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.buildCanvas(c)
 	w.buildStart(c)
 	form := &w.properties.form
-	form.choose, form.turn, form.change, form.hide = w.importImage, w.turn, w.change, w.hide
+	form.importImage, form.exportImage = w.importImage, w.exportImage
+	form.turn, form.change, form.hide = w.turn, w.change, w.hide
 	form.aim = func(at guigui.Widget) { w.focus = at }
 	steps := &form.steps
 	steps.settle, steps.aim = func() bool { return w.accept(w.commitFields()) }, form.aim

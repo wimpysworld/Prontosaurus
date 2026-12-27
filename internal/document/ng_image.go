@@ -26,7 +26,12 @@ func imageRef(control ID, pressed bool) pcf.Ref[pcf.Bitmap] {
 
 func (f *ng) image(control ID, pressed bool) ID { return idOf(imageRef(control, pressed).Target) }
 
-func (f *ng) imageText(control ID, pressed bool) string { return pageImage(imageRef(control, pressed)) }
+func (f *ng) imageText(control ID, pressed bool) string {
+	if i, ok := control.record.(*pcf.Item); !ok || i.Kind != pcf.ItemButton && i.Kind != pcf.ItemPanel {
+		return ""
+	}
+	return pageImage(imageRef(control, pressed))
+}
 
 func (f *ng) picture(control ID, pressed bool) (image.Image, error) {
 	b := imageRef(control, pressed).Target

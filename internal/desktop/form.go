@@ -131,20 +131,24 @@ var axes = [...]struct{ unit, name, inText string }{
 	{"X", "X", "X"}, {"Y", "Y", "Y"}, {"W", "Width", "the width"}, {"H", "Height", "the height"},
 }
 
-// artwork has the controls for one image of a button.
-type artwork struct{ choose, remove control }
+// artwork has the controls for one image.
+type artwork struct{ remove, choose, export control }
+
+// controls returns them in the order that Tab visits them.
+func (w *artwork) controls() []*control { return []*control{&w.remove, &w.choose, &w.export} }
 
 // form shows the selection in groups, and edits what can change. It is as wide
 // as the pane.
 type form struct {
 	guigui.DefaultWidget
 	doc    *document.Document
-	choose func(button document.ID, pressed bool)
 	turn   func(again bool) // Undoes the last edit, or does it again.
 	change func(act func() error)
 	hide   func()                // Hides the selection on the remote, or shows it.
 	aim    func(w guigui.Widget) // Gives a widget the focus at the next tick.
 	scroll *scroller             // The view that contains the form.
+
+	importImage, exportImage func(control document.ID, pressed bool)
 
 	rows
 	groups pool[*group]
@@ -160,7 +164,7 @@ type form struct {
 	colours        [2]picker // Text and background.
 	alignment      picker
 	idle           int        // The index of a state that the canvas does not show, or 0.
-	images         [2]artwork // Normal and pressed.
+	images         [2]artwork // Normal and pressed. A frame or a panel has only the first.
 	steps          steps
 	keys           lines
 	key            int // The row of keys that the arrow keys are on, or -1.
@@ -298,9 +302,7 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.group("Appearance", "", func() {
 			v.buildLook(part.Control)
 			v.factsOf(d, document.InLook)
-			if !button.IsZero() && d.Traits().HasImages {
-				v.buildImages(button)
-			}
+			v.buildImages(part.Control)
 		})
 	}
 	if sends := hasFacts(d, document.InSending) || d.Traits().HasExtender; sends && !device.IsZero() && !key {
@@ -557,53 +559,71 @@ func (v *form) buildLook(control document.ID) {
 	}
 }
 
-// buildImages shows the two images of a button.
-func (v *form) buildImages(button document.ID) {
-	for i, state := range []string{"Normal", "Pressed"} {
-		w, pressed := &v.images[i], i == 1
-		v.a.AddWidget(&w.choose)
-		v.stops = append(v.stops, &w.choose)
-		w.choose.text, w.choose.ring = "Import", v.ring
-		w.choose.act = func() { v.choose(button, pressed) }
-		has := v.doc.HasImage(button, pressed)
-		if has {
-			v.a.AddWidget(&w.remove)
-			v.stops = append(v.stops, &w.remove)
-		}
-		w.remove.icon, w.remove.flat, w.remove.ring = "trash", true, v.ring
-		w.remove.hint = "Remove the " + strings.ToLower(state) + " image"
-		w.remove.act = func() {
-			if v.doc.Settled() {
-				v.aim(&w.choose) // Remove goes away.
-				v.doc.RemoveImage(button, pressed)
-			}
-		}
-		text := v.text(v.doc.ImageText(button, pressed), theme.ink, 1, true)
-		// controls returns where the text ends, and the bounds of the controls.
-		controls := func(p *column, right int) (end int, choose, remove image.Rectangle) {
-			room, u := ringRoom(p.c), p.px(27)
-			remove = image.Rect(right-u, 0, right, u)
-			if !has {
-				remove.Min.X = right + p.px(6)
-			}
-			_, _, _, width := w.choose.place(p.c, image.Rectangle{})
-			choose = image.Rect(remove.Min.X-p.px(6)-width, 0, remove.Min.X-p.px(6), u)
-			return choose.Min.X - p.px(8), choose.Inset(-room), remove.Inset(-room)
-		}
-		// The text is as high as the entries, so that one line is in the middle.
-		slack := func(p *column) int { return p.px(27) - bw.LineHeight(p.c) }
-		v.row(state+" image", func(p *column) int {
-			end, _, _ := controls(p, p.right)
-			return p.height(text, end-p.value()-p.px(8)) + slack(p)
-		}, func(p *column, box image.Rectangle) {
-			end, choose, remove := controls(p, box.Max.X)
-			p.put(text, image.Rect(box.Min.X+p.px(8), box.Min.Y+slack(p)/2, end, box.Max.Y))
-			p.put(&w.choose, choose.Add(image.Pt(0, box.Min.Y)))
-			if has {
-				p.put(&w.remove, remove.Add(image.Pt(0, box.Min.Y)))
-			}
-		})
+// buildImages shows the two images of a button, or the one of a frame or a
+// panel.
+func (v *form) buildImages(control document.ID) {
+	names := []string{"Image"}
+	if !v.doc.Button().IsZero() {
+		names = []string{"Normal image", "Pressed image"}
 	}
+	for i, name := range names {
+		if text := v.doc.ImageText(control, i == 1); text != "" {
+			v.buildImage(control, name, text, i)
+		}
+	}
+}
+
+func (v *form) buildImage(control document.ID, name, text string, i int) {
+	d, w, pressed := v.doc, &v.images[i], i == 1
+	has, locked := d.HasImage(control, pressed), d.ReadOnly() != ""
+	value := v.text(text, theme.ink, 1, true)
+	for _, b := range w.controls() {
+		v.a.AddWidget(b)
+		v.stops = append(v.stops, b)
+		b.ring, b.off, b.hint = v.ring, !has, "There is no image."
+	}
+	w.remove.icon, w.remove.flat = "trash", true
+	w.choose.text, w.export.text = "Import…", "Export…"
+	w.choose.off, w.choose.hint = false, ""
+	if has {
+		w.remove.hint, w.export.hint = "Remove the "+strings.ToLower(name), ""
+	}
+	if pressed && d.Traits().PressedNeedsNormal && !d.HasImage(control, false) {
+		w.choose.off, w.choose.hint = true, "Import a normal image first."
+	}
+	if locked {
+		w.choose.off, w.choose.hint = true, "This file is read-only."
+		w.remove.off, w.remove.hint = w.choose.off, w.choose.hint
+	}
+	w.choose.act = func() { v.importImage(control, pressed) }
+	w.export.act = func() { v.exportImage(control, pressed) }
+	w.remove.act = func() {
+		if d.Settled() {
+			d.RemoveImage(control, pressed)
+		}
+	}
+
+	indent := 8 // As the text of an entry. A read-only file has plain values.
+	if locked {
+		indent = 0
+	}
+	// The text is as high as the entries, so that one line is in the middle.
+	slack := func(p *column) int { return p.px(27) - bw.LineHeight(p.c) }
+	first := func(p *column) int { // The height of the line with the text.
+		return max(p.px(27), p.height(value, p.right-p.value()-p.px(indent+27+6))+slack(p))
+	}
+	v.row(name, func(p *column) int { return first(p) + p.px(6+27) }, func(p *column, box image.Rectangle) {
+		room, u, gap := ringRoom(p.c), p.px(27), p.px(6)
+		top := box.Min.Y + first(p)
+		p.put(value, image.Rect(box.Min.X+p.px(indent), box.Min.Y+slack(p)/2, box.Max.X-u-gap, top))
+		p.put(&w.remove, image.Rect(box.Max.X-u, box.Min.Y, box.Max.X, box.Min.Y+u).Inset(-room))
+		left, right := box, box
+		left.Min.Y, right.Min.Y = top+gap, top+gap
+		left.Max.X = box.Min.X + (box.Dx()-gap)/2
+		right.Min.X = left.Max.X + gap
+		p.put(&w.choose, left.Inset(-room))
+		p.put(&w.export, right.Inset(-room))
+	})
 }
 
 // buildSending shows the number of the extender in the file, because no source from
