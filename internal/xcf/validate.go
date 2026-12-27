@@ -202,8 +202,9 @@ func (c *checker) action(o owner, a *Action) {
 	}
 }
 
-// known has the names of the children of each element. An element that is not
-// here has none. The names of ControlPanelSettings are not here, because it can
+// known has the names of the children of each element. For the elements that the
+// writer adds to, they have the order of real files. An element that is not here
+// has none. The names of ControlPanelSettings are not here, because it can
 // hold a password and unknown does not go into it.
 var known = map[string][]string{
 	"ConfigurationFile": {"Images", "Extenders", "Devices", "Activities"},
@@ -251,7 +252,7 @@ var known = map[string][]string{
 		"Position", "Dimension", "BackgroundColor", "BackgroundColorPressed", "ImageId", "ImagePressedId", "Label",
 		"ScriptName", "Script", "ActiveScript", "ActionList", "HardKeyLinkEnabled", "KeyId",
 	},
-	"Panel":      {"Position", "Dimension", "BackgroundColor", "Transparent", "ImageId", "Label", "ScriptName"},
+	"Panel":      {"Position", "Dimension", "BackgroundColor", "ImageId", "Transparent", "Label", "ScriptName"},
 	"SystemItem": {"Type", "Position", "Dimension", "BackgroundColor", "ImageId", "DefaultImageId", "Label"},
 	"Label":      {"Font", "Symbol", "Text", "UsesSymbol", "TextColor", "TextAlignment"},
 	"Font":       {"FontName", "FontSize", "FontStyle"},
