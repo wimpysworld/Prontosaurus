@@ -42,20 +42,6 @@ nfpms:
     homepage: 'https://github.com/{{ .Env.GITHUB_REPOSITORY }}'
     bindir: /usr/bin
 
-dockers_v2:
-  - id: "prontosaurus"
-    ids: ["prontosaurus"]
-    dockerfile: Dockerfile
-    images: ["ghcr.io/{{ tolower .Env.GITHUB_REPOSITORY_OWNER }}/{{ $name := replace (replace (tolower (index (split .Env.GITHUB_REPOSITORY \"/\") 1)) \"_\" \"-\") \".\" \"-\" }}{{ if not (filter $name \"^[a-z0-9]\") }}image{{ end }}{{ $name }}{{ if not (filter $name \"[a-z0-9]$\") }}image{{ end }}"]
-    tags:
-      - '{{ .Version }}'
-      - '{{ if and (not .Prerelease) (not .IsSnapshot) }}latest{{ end }}'
-    platforms: [linux/amd64, linux/arm64]
-    labels:
-      org.opencontainers.image.source: 'https://github.com/{{ .Env.GITHUB_REPOSITORY }}'
-    build_args:
-      BINARY: "prontosaurus"
-
 checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
 
