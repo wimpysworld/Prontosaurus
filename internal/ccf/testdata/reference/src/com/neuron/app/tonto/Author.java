@@ -121,7 +121,7 @@ public class Author
 	// Border, diagonal and filled block. The pressed image inverts the levels
 	// and is compressed. CCFIcon.create needs a display, so this calls the
 	// private encoder that CCFIcon.create uses.
-	private static CCFIcon icon(boolean pressed) throws Exception
+	static CCFIcon icon(boolean pressed) throws Exception
 	{
 		int img[] = new int[W * H];
 		for (int y = 0; y < H; y++)
@@ -145,7 +145,7 @@ public class Author
 
 	// NEC frame as learned Pronto Hex, carrier word 0x006d: 34 pairs once,
 	// then a 2 pair repeat burst.
-	private static String nec(int address, int command)
+	static String nec(int address, int command)
 	{
 		StringBuilder s = new StringBuilder("0000 006d 0022 0002 015a 00ad");
 		int bits = address | (~address & 0xff) << 8 | command << 16 | (~command & 0xff) << 24;

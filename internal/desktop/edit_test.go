@@ -50,7 +50,7 @@ func TestReplaceSharedImage(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	icon, err := readImage(path, 3)
+	icon, err := readImage(path, 3, false)
 	if err != nil {
 		t.Fatal(err)
 	}

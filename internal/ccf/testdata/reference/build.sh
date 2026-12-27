@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compiles the pinned Tonto revision without its serial code, authors the example
-# again, and checks that it matches the committed files.
+# Compiles the pinned Tonto revision without its serial code, authors the examples
+# again, and checks that they match the committed files.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 REVISION=be1657a50dec084be4e736be08d8ca980be46cc5
@@ -22,6 +22,8 @@ mkdir -p "$WORK/classes" "$WORK/example"
 "${JAVA[@]}" com.neuron.app.tonto.Author "$WORK/example/ru940-example.ccf" \
 	"$WORK/example/ru940-invalid-dangling-icon.ccf"
 "$HERE/dump.sh" "$WORK/example/ru940-example.ccf" > "$WORK/example/ru940-example.expected.txt"
+"${JAVA[@]}" com.neuron.app.tonto.AuthorColor "$WORK/example/ru970-example.ccf"
+"$HERE/dump.sh" "$WORK/example/ru970-example.ccf" > "$WORK/example/ru970-example.expected.txt"
 for file in "$WORK"/example/*; do
 	cmp "$file" "$HERE/../$(basename "$file")"
 	echo "matches: $(basename "$file")"

@@ -42,6 +42,41 @@ func TestSaveLongerLabel(t *testing.T) {
 	}
 }
 
+// TestSaveMixedRoutes catches the loss of an extender ID, and of any other
+// route, channel, colour or image, when a person edits a colour file.
+func TestSaveMixedRoutes(t *testing.T) {
+	original := readTestdata(t, "ru970-example.ccf")
+	f, err := Decode(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.Encode(); err != nil || !bytes.Equal(got, original) {
+		t.Errorf("an unchanged copy differs from the source (%v)", err)
+	}
+
+	projector := f.Header.FirstDevice.Next
+	projector.FirstPanel.Children[0].Button.Name = &String{Raw: []byte("Switch the lamp on")}
+	projector.RFExtender = 4
+	path := filepath.Join(t.TempDir(), "copy.ccf")
+	if err := f.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := string(readTestdata(t, "ru970-example.expected.txt"))
+	want = strings.Replace(want, `size=63x31 name="Lamp on"`, `size=63x31 name="Switch the lamp on"`, 1)
+	want = regexp.MustCompile(`(name="Projector".*rfExtender=)1`).ReplaceAllString(want, "${1}4")
+	if got, want := withoutOffsets(dump(saved, data)), withoutOffsets(want); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // withoutOffsets removes the values that move with the records. The object
 // numbers stay, and they repeat only for a shared object.
 func withoutOffsets(dump string) string {

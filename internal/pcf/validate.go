@@ -1,0 +1,269 @@
+package pcf
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+)
+
+// Validate reports the links and images that are missing or damaged. Each
+// diagnostic has the control that refers to the target as its Object, or nil
+// for the whole file.
+func (f *File) Validate() []ccf.Diagnostic {
+	c := &checker{placed: map[any]bool{}}
+	c.file(f)
+	return c.diagnostics
+}
+
+// owner is the control that a diagnostic names.
+type owner struct {
+	object any
+	path   string
+}
+
+// maxLabel keeps a path short when a damaged file has a very long name.
+const maxLabel = 64
+
+// child uses the id when the control has no name, because many buttons show
+// only an image.
+func (o owner) child(object any, kind string, name Ref[String], id int) owner {
+	label := fmt.Sprintf("%s %d", kind, id)
+	if name.Target != nil && len(name.Target.Raw.Value) > 0 {
+		label = fmt.Sprintf("%s %.*q", kind, maxLabel, name.Target.Text())
+	}
+	if o.path != "" {
+		label = o.path + " > " + label
+	}
+	return owner{object, label}
+}
+
+type checker struct {
+	diagnostics []ccf.Diagnostic
+	// placed holds each record that the walk has checked, so a shared record
+	// has the path of its first owner.
+	placed map[any]bool
+}
+
+func (c *checker) report(s ccf.Severity, o owner, format string, args ...any) {
+	c.diagnostics = append(c.diagnostics, ccf.Diagnostic{Severity: s, Object: o.object, Path: o.path, Message: fmt.Sprintf(format, args...)})
+}
+
+// first reports whether this is the first visit to the record.
+func (c *checker) first(record any) bool {
+	seen := c.placed[record]
+	c.placed[record] = true
+	return !seen
+}
+
+func link[T any](c *checker, o owner, target string, r Ref[T]) {
+	if r.Element != nil && r.Target == nil {
+		c.report(ccf.Fault, o, "It refers to %s %d, which does not exist. Choose another %s.", target, r.ID, target)
+	}
+}
+
+func (c *checker) file(f *File) {
+	file := owner{path: "file"}
+	for _, root := range []struct {
+		name string
+		ref  Ref[Device]
+	}{{"system device", f.SystemDevice}, {"home device", f.Home}, {"first device", f.FirstDevice}} {
+		if root.ref.Target == nil {
+			c.report(ccf.Fault, file, "The %s does not exist. Open a good copy.", root.name)
+		}
+	}
+	link(c, file, "template device", f.TemplateDevice)
+	link(c, file, "timer", f.FirstTimer)
+	if f.CFReadOnly.Value {
+		c.report(ccf.Warning, file, "It has a read-only mark (CFReadOnly). You can edit it here, and a save keeps the mark.")
+	}
+
+	for _, d := range f.Devices {
+		c.device(d)
+	}
+	for _, t := range f.Timers {
+		o := owner{}.child(t, "timer", t.Label, t.ID)
+		link(c, o, "string", t.Label)
+		c.list(o, t.Start)
+		c.list(o, t.Stop)
+	}
+	// The file can hold records that no device uses.
+	for _, p := range f.Pages {
+		c.page(owner{}, p)
+	}
+	for _, i := range f.Items {
+		c.item(owner{}, i)
+	}
+	for _, k := range f.Keys {
+		c.key(owner{}, k)
+	}
+	for _, l := range f.ActionLists {
+		c.list(owner{l, fmt.Sprintf("action list %d", l.ID)}, Ref[ActionList]{Target: l})
+	}
+	for _, a := range f.Actions {
+		if !c.placed[a] {
+			c.action(owner{a, fmt.Sprintf("action %d", a.ID)}, 1, a)
+		}
+	}
+	used := map[*Member]bool{}
+	for _, b := range f.Bitmaps {
+		used[b.Member] = true
+		if !c.placed[b] {
+			c.bitmap(owner{b, fmt.Sprintf("bitmap %d", b.ID)}, Ref[Bitmap]{Target: b})
+		}
+	}
+	slices.SortFunc(f.damaged, func(a, b *Member) int { return cmp.Compare(a.Name, b.Name) })
+	for _, m := range f.damaged {
+		if !used[m] {
+			c.report(ccf.Fault, file, "The archive member %q is damaged: %v.", m.Name, m.err)
+		}
+	}
+}
+
+func (c *checker) device(d *Device) {
+	o := owner{}.child(d, "device", d.Name, d.ID)
+	link(c, o, "string", d.Name)
+	link(c, o, "device", d.Next)
+	if d.Settings.Element != nil && d.Settings.Target == nil {
+		// A vendor editor wrote a file with this problem.
+		c.report(ccf.Warning, o, "It refers to device settings %d, which do not exist.", d.Settings.ID)
+	}
+	c.list(o, d.ActionList)
+	for _, k := range d.Keys {
+		link(c, o, "key", k)
+		if k.Target != nil {
+			c.key(o, k.Target)
+		}
+	}
+	link(c, o, "page", d.FirstPage)
+	for p := d.FirstPage.Target; p != nil; p = p.Next.Target {
+		c.page(o, p)
+	}
+}
+
+func (c *checker) key(parent owner, k *Key) {
+	if !c.first(k) {
+		return
+	}
+	kind := "key"
+	switch k.Kind {
+	case KeyFirm:
+		kind = "firm key"
+	case KeyHard:
+		kind = "hard key"
+	}
+	o := parent.child(k, kind, k.Label, k.KeyID.Value)
+	link(c, o, "string", k.Label)
+	c.list(o, k.ActionList)
+}
+
+func (c *checker) page(parent owner, p *Page) {
+	if !c.first(p) {
+		return
+	}
+	o := parent.child(p, "page", p.Name, p.ID)
+	link(c, o, "string", p.Name)
+	link(c, o, "page", p.Next)
+	c.items(o, p.Items)
+}
+
+func (c *checker) items(o owner, items []Ref[Item]) {
+	for _, i := range items {
+		link(c, o, "item", i)
+		if i.Target != nil {
+			c.item(o, i.Target)
+		}
+	}
+}
+
+func (c *checker) item(parent owner, i *Item) {
+	if !c.first(i) {
+		return
+	}
+	kind := "item"
+	switch i.Kind {
+	case ItemButton:
+		kind = "button"
+	case ItemPanel:
+		kind = "panel"
+	case ItemStatus:
+		kind = "status field"
+	case ItemFrame:
+		kind = "frame"
+	}
+	o := parent.child(i, kind, i.Label, i.ID)
+	if i.Kind == "" {
+		c.report(ccf.Warning, o, "Its kind is unknown.")
+	}
+	link(c, o, "string", i.Label)
+	c.bitmap(o, i.BitmapNormal)
+	c.bitmap(o, i.BitmapPressed)
+	for _, b := range i.Bitmaps {
+		c.bitmap(o, b)
+	}
+	c.list(o, i.ActionList)
+	c.items(o, i.Items)
+}
+
+// bitmap reports a bad image for each control that uses it.
+func (c *checker) bitmap(o owner, r Ref[Bitmap]) {
+	link(c, o, "bitmap", r)
+	if r.Target == nil {
+		return
+	}
+	b := r.Target
+	c.placed[b] = true
+	if !b.checked { // An edit cannot change an image, and it is slow to decode.
+		_, b.problem = b.Image()
+		b.checked = true
+	}
+	if b.problem != nil {
+		c.report(ccf.Fault, o, "Bitmap %d: %v. Choose another image.", b.ID, b.problem)
+	}
+}
+
+func (c *checker) list(o owner, r Ref[ActionList]) {
+	link(c, o, "action list", r)
+	if r.Target == nil || !c.first(r.Target) {
+		return
+	}
+	for n, a := range r.Target.Actions {
+		link(c, o, "action", a)
+		if a.Target != nil && c.first(a.Target) {
+			c.action(o, n+1, a.Target)
+		}
+	}
+}
+
+func (c *checker) action(o owner, n int, a *Action) {
+	missing := func(target string) {
+		c.report(ccf.Fault, o, "Action %d points to a %s that does not exist. Choose another %s or remove the action.", n, target, target)
+	}
+	link(c, o, "string", a.Name)
+	switch a.Kind {
+	case ActionIRCode:
+		if a.Code.Value == "" {
+			missing("IR code")
+		}
+	case ActionDatabaseCode:
+		if a.Settings.Target == nil {
+			missing("code database")
+		}
+	case ActionButtonAlias, ActionJump, ActionKeyAlias:
+		if a.Device.Target == nil {
+			missing("device")
+			return
+		}
+		switch {
+		case a.Kind == ActionButtonAlias && (a.Button.Target == nil || a.Button.Target.Kind != ItemButton):
+			missing("button")
+		case a.Kind == ActionJump && a.Page.Target == nil:
+			missing("page")
+		case a.Kind == ActionKeyAlias && a.Key() == nil && a.KeyRef.Element == nil:
+			missing("key")
+		}
+	case "":
+		c.report(ccf.Warning, o, "Action %d has an unknown kind.", n)
+	}
+}

@@ -106,6 +106,7 @@ type dumper struct {
 	out, shared strings.Builder
 	ids         map[any]string
 	next        map[string]int
+	color       bool
 }
 
 func dump(f *File, data []byte) string {
@@ -117,7 +118,12 @@ func dump(f *File, data []byte) string {
 	d.line("header modified=%04d-%02d-%02d %02d:%02d:%02d", h.Year, h.Month, h.Day, h.Hour, h.Minute, h.Second)
 	d.line("header capability=0x%08x attrPos=64 attr=0x%08x factory=%t configReadOnly=%t homeReadOnly=%t",
 		h.Capability, h.Attributes, h.Attributes&1 != 0, h.Attributes&2 != 0, h.Attributes&4 != 0)
-	d.line("header color=%t timers=%t udb=%t", h.Capability&0x300 != 0, h.Capability&0x20000 != 0, h.Capability&0x40000 != 0)
+	flags := fmt.Sprintf("header color=%t timers=%t udb=%t", h.Capability&0x300 != 0, h.Capability&0x20000 != 0, h.Capability&0x40000 != 0)
+	if channel, ok := f.RFChannel(); ok {
+		flags += fmt.Sprintf(" channelID=%d", channel)
+	}
+	d.line("%s", flags)
+	d.color = f.HasColor()
 	d.devices("home", h.FirstHome)
 	d.devices("device", h.FirstDevice)
 	d.devices("macro", h.FirstMacro)
@@ -143,12 +149,16 @@ func (d *dumper) devices(list string, dev *Device) {
 	if dev == nil {
 		d.line("%s none", list)
 	}
-	labels := [...]string{"Left", "Right", "Vol-", "Vol+", "Chan-", "Chan+", "Mute"}
+	labels := [...]string{"Left", "Right", "Vol-", "Vol+", "Chan-", "Chan+", "Mute", "Far Left", "Far Right"}
 	for i := 0; dev != nil; dev = dev.Next {
-		d.line("%s[%d] %s name=%s attr=0x%02x iconUnselected=%s iconSelected=%s",
-			list, i, d.id(dev), quote(dev.Name), dev.Attributes, d.id(dev.IconUnselected), d.id(dev.IconSelected))
+		extender := ""
+		if d.color {
+			extender = fmt.Sprintf(" rfExtender=%d", dev.RFExtender)
+		}
+		d.line("%s[%d] %s name=%s attr=0x%02x iconUnselected=%s iconSelected=%s%s",
+			list, i, d.id(dev), quote(dev.Name), dev.Attributes, d.id(dev.IconUnselected), d.id(dev.IconSelected), extender)
 		d.actions("  ", "action", dev.Actions)
-		names := [len(labels)]*String{dev.LeftKeyName, dev.RightKeyName}
+		names := [len(labels)]*String{KeyLeft: dev.LeftKeyName, KeyRight: dev.RightKeyName, KeyFarLeft: dev.FarLeftKeyName, KeyFarRight: dev.FarRightKeyName}
 		for k, label := range labels {
 			key := fmt.Sprintf("key[%d %s]", k, label)
 			if names[k] != nil {
@@ -254,7 +264,8 @@ func (d *dumper) id(object any) string {
 		fmt.Fprintf(&d.shared, "icon %s size=%dx%d type=0x%04x compressed=%t bytes=%d sha256=%x pixels.sha256=%s\n",
 			id, o.Width, o.Height, o.Type, o.Compressed(), len(o.Data), sha256.Sum256(o.Data), digest)
 	case *IRCode:
-		fmt.Fprintf(&d.shared, "ir %s name=%s bytes=%d code=%s\n", id, quote(o.Name), len(o.Data), words(o.Data))
+		data := o.stored(d.color)
+		fmt.Fprintf(&d.shared, "ir %s name=%s bytes=%d code=%s\n", id, quote(o.Name), len(data), words(data))
 	}
 	return id
 }
@@ -268,7 +279,11 @@ func words(data []byte) string {
 }
 
 func colors(c Color) string {
-	return fmt.Sprintf("0x%02x(fg=%d,bg=%d)", uint8(c), c.Foreground(), c.Background())
+	digits := 2
+	if c.Indexed {
+		digits = 8
+	}
+	return fmt.Sprintf("0x%0*x(fg=%d,bg=%d)", digits, c.Raw, c.Foreground(), c.Background())
 }
 
 func font(f uint8) string {

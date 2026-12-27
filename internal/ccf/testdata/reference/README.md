@@ -1,4 +1,4 @@
-# RU940 reference example
+# RU940 and RU970 reference examples
 
 The files in the parent directory are test data for a Classic (CCF) configuration:
 
@@ -6,7 +6,10 @@ The files in the parent directory are test data for a Classic (CCF) configuratio
 - `ru940-example.expected.txt`: what Tonto's own reader finds in that file. An id such as `Icon#1@76` is one object at file offset 76, and a repeated id is the same object.
 - `ru940-invalid-dangling-icon.ccf`: the same file with one defect. The active unselected icon pointer of button `Play`, at offset 1316, is 65536 and the file has 1858 bytes. The CRC is correct for the changed bytes, so a reader must report the pointer and not the CRC.
 
-Expected values come from Tonto, never from the Go reader. Run `./build.sh` to author the example again and compare it with the committed files, and `./dump.sh <file.ccf>` to print Tonto's reading of any Classic file. Both need Nix and a network connection. `build.sh` clones [Tonto](https://github.com/stewartoallen/tonto) at `be1657a50dec084be4e736be08d8ca980be46cc5` and compiles it without its serial code. Neither script opens a port or a display.
+- `ru970-example.ccf`: an RU970 configuration in colour, also from Tonto. The devices have the extender values 0, 1 and 7, and the RF channel value is 2. Two buttons share each 256-colour image, one button has a grey image, one frame has background bytes that differ, and two infrared codes have a prefix that is not zero.
+- `ru970-example.expected.txt`: what Tonto's own reader finds in that file. For a colour image, `pixels.sha256` covers one palette index for each pixel, which is the first index with the colour that Tonto shows.
+
+Expected values come from Tonto, never from the Go reader. Run `./build.sh` to author the examples again and compare them with the committed files, and `./dump.sh <file.ccf>` to print Tonto's reading of any Classic file. Both need Nix and a network connection. `build.sh` clones [Tonto](https://github.com/stewartoallen/tonto) at `be1657a50dec084be4e736be08d8ca980be46cc5` and compiles it without its serial code. Neither script opens a port or a display.
 
 ## Rights
 
@@ -157,8 +160,20 @@ After a load, `postDecode` calls `setCapability`. That call sets `attrPos` to 64
 
 Tonto checks the memory limit only on download to a remote, not on save. It does not check that objects fit inside the panel. `getModel()` returns the first match, so it calls an RU940 file "TS1000".
 
+## Colour files
+
+Nine real files for the TSU6000 and the RU970, which are not in this repository, disagree with Tonto here. The Go reader follows the files.
+
+- The header without timers (`attrPos` 60) has 76 bytes. Tonto and the schema give 69. The place of the RF channel in it is unknown.
+- The data of a `0x0701` image can be longer than width times height. The rows have no padding, and the extra bytes come after the last row.
+- The three background bytes of a colour can differ.
+- A special jump can have a device pointer in `p1`, where the schema has 0.
+- Image type `0x1f00` occurs once, without data. No source explains it.
+
 ## Not verified
 
-- No physical RU940 or ProntoEdit has opened the example.
-- "Real file" above means one RU940 configuration from the Remote Central archive. It has no licence, so it is not in this repository.
+- No physical remote and no Philips editor has opened the examples.
+- The sources disagree about the extender ID and the RF channel that each stored value selects.
+- The palette comes only from Tonto. No Philips source confirms the indexes from 216.
+- "Real file" above "Colour files" means one RU940 configuration from the Remote Central archive. It has no licence, so it is not in this repository.
 - The header without timers is unresolved.

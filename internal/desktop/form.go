@@ -14,6 +14,7 @@ import (
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
 // field is a text entry for one value of a control. It commits with Enter and
@@ -87,6 +88,8 @@ type form struct {
 
 	name, x, y, width, height field
 	list                      picker // The action list of a device.
+	extender                  picker // Only for a colour file.
+	route                     bw.Text
 	steps                     steps
 	size, problems, detail    bw.Text
 	images                    [2]artwork    // Normal and pressed.
@@ -103,12 +106,10 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 }
 
 // button returns the selected button, or nil when the form shows a device.
-func (v *form) button() *ccf.Button {
-	if child := v.doc.selected(); child != nil {
-		return child.Button
-	}
-	return nil
-}
+func (v *form) button() any { return v.doc.button() }
+
+// hasExtender reports whether the file is for a colour remote with CCF files.
+func (v *form) hasExtender() bool { return v.doc.file != nil && v.doc.file.HasColor() }
 
 func (v *form) fields() []*field {
 	if v.button() == nil {
@@ -121,19 +122,29 @@ func (v *form) controls() []*control {
 	return []*control{&v.images[0].choose, &v.images[0].remove, &v.images[1].choose, &v.images[1].remove}
 }
 
-// icon returns the image that the button shows now.
+// icon returns the image that the button of a CCF file shows now.
 func (v *form) icon(pressed bool) *ccf.Icon {
-	b := v.button()
+	b, ok := v.button().(*ccf.Button)
+	if !ok {
+		return nil
+	}
 	return b.States[panel.State(b, pressed)].Icon
 }
 
 // stops returns the widgets in the order that Tab visits them.
 func (v *form) stops() []guigui.Widget {
 	if v.button() == nil {
-		return append([]guigui.Widget{&v.list}, v.steps.stops()...)
+		stops := append([]guigui.Widget{&v.list}, v.steps.stops()...)
+		if v.hasExtender() {
+			stops = append([]guigui.Widget{&v.extender}, stops...)
+		}
+		return stops
 	}
 	stops := []guigui.Widget{&v.name.input, &v.x.input, &v.y.input, &v.width.input, &v.height.input}
 	stops = append(stops, v.steps.stops()...)
+	if v.doc.ng != nil {
+		return stops
+	}
 	for i := range v.images {
 		stops = append(stops, &v.images[i].choose)
 		if v.icon(i == 1) != nil {
@@ -147,16 +158,56 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.steps.doc = v.doc
 	v.steps.build(c, a, v.ring)
 	if button := v.button(); button != nil {
-		v.buildButton(c, a, v.doc.selected(), button)
+		v.buildButton(a, v.doc.selected(), button)
+		if b, ok := button.(*ccf.Button); ok {
+			v.buildImages(c, a, b)
+		}
+		a.AddWidget(&v.detail)
+		setNote(&v.detail, v.doc.describe())
+		setText(&v.detail, v.detail.Value(), theme.ink, 1, false)
 		v.buildProblems(a, button)
 		return nil
 	}
 	device := v.doc.shownDevice()
 	a.AddWidget(&v.list)
 	v.list.ring = v.ring
-	v.list.set("Actions of", listsOf(device), v.doc.list, v.doc.selectList)
+	v.list.set("Actions of", v.doc.listsOf(device), v.doc.list, v.doc.selectList)
+	switch device := device.(type) {
+	case *ccf.Device:
+		if v.hasExtender() {
+			v.buildRoute(a, device)
+		}
+	case *pcf.Device:
+		a.AddWidget(&v.route)
+		setNote(&v.route, storedRoute(device))
+	}
 	v.buildProblems(a, device)
 	return nil
+}
+
+// buildRoute shows the stored values, because no source from Philips says which
+// extender or channel each one selects.
+func (v *form) buildRoute(a *guigui.ChildAdder, device *ccf.Device) {
+	const highest = 16
+	names := []string{"0, no extender"}
+	for i := 1; i <= highest; i++ {
+		names = append(names, strconv.Itoa(i))
+	}
+	current := int(device.RFExtender)
+	if current > highest {
+		names, current = append(names, strconv.Itoa(current)), len(names)
+	}
+	a.AddWidget(&v.extender)
+	v.extender.ring = v.ring
+	v.extender.set("RF extender, stored value", names, current, func(i int) {
+		v.doc.setExtender(device, uint8(i)) //nolint:gosec // The list is short.
+	})
+	channel := "unknown"
+	if n, ok := v.doc.file.RFChannel(); ok {
+		channel = strconv.Itoa(int(n))
+	}
+	a.AddWidget(&v.route)
+	setNote(&v.route, "The value 0 sends infrared with no extender.\n\nRF channel of the file, stored value: "+channel+". You cannot change it here.")
 }
 
 func (v *form) buildProblems(a *guigui.ChildAdder, object any) {
@@ -172,40 +223,12 @@ func (v *form) buildProblems(a *guigui.ChildAdder, object any) {
 	}
 }
 
-func (v *form) buildButton(c *guigui.Context, a *guigui.ChildAdder, child *ccf.Child, button *ccf.Button) {
+// buildImages shows the two images of a button, which can change only in a CCF
+// file.
+func (v *form) buildImages(c *guigui.Context, a *guigui.ChildAdder, button *ccf.Button) {
 	for _, w := range v.controls() {
 		w.ring = v.ring
 	}
-	position := func(set func(n int16)) func(string) error {
-		return func(text string) error {
-			n, err := wholeNumber(text, math.MinInt16, math.MaxInt16)
-			if err == nil {
-				set(int16(n)) //nolint:gosec // wholeNumber limits n.
-			}
-			return err
-		}
-	}
-	size := func(side *uint16) func(string) error {
-		return func(text string) error {
-			n, err := wholeNumber(text, 1, math.MaxUint16)
-			if err == nil {
-				v.doc.resize(side, uint16(n)) //nolint:gosec // wholeNumber limits n.
-			}
-			return err
-		}
-	}
-	v.name.input.SetMultiline(true) // Shift and Enter start a line of the label.
-	v.name.build(a, "Label", child, textOf(button.Name), func(text string) error { return v.doc.rename(button, text) })
-	v.x.build(a, "X", child, strconv.Itoa(int(child.X)), position(func(n int16) { v.doc.move(child, n, child.Y) }))
-	v.y.build(a, "Y", child, strconv.Itoa(int(child.Y)), position(func(n int16) { v.doc.move(child, child.X, n) }))
-	v.width.build(a, "Width", child, strconv.Itoa(int(button.Width)), size(&button.Width))
-	v.height.build(a, "Height", child, strconv.Itoa(int(button.Height)), size(&button.Height))
-
-	if icon := v.icon(false); icon != nil {
-		a.AddWidget(&v.size)
-		setNote(&v.size, fmt.Sprintf("The normal image sets the size on the screen, %d x %d. The width and height above have no visible effect until you remove it.", icon.Width, icon.Height))
-	}
-
 	for i, state := range []string{"Normal", "Pressed"} {
 		image, pressed := &v.images[i], i == 1
 		icon := v.icon(pressed)
@@ -224,9 +247,49 @@ func (v *form) buildButton(c *guigui.Context, a *guigui.ChildAdder, child *ccf.C
 			a.AddWidget(&image.remove)
 		}
 	}
-	a.AddWidget(&v.detail)
-	setNote(&v.detail, v.doc.describe())
-	setText(&v.detail, v.detail.Value(), theme.ink, 1, false)
+}
+
+func (v *form) buildButton(a *guigui.ChildAdder, control, button any) {
+	at, size := boundsOf(control)
+	number := func(low, high int, set func(n int)) func(string) error {
+		return func(text string) error {
+			n, err := wholeNumber(text, low, high)
+			if err == nil {
+				set(n)
+			}
+			return err
+		}
+	}
+	highest := math.MaxUint16
+	if v.doc.ng != nil {
+		highest = math.MaxInt16
+	}
+	move := func(f *field, name string, n int, set func(n int)) {
+		f.build(a, name, control, strconv.Itoa(n), number(math.MinInt16, math.MaxInt16, set))
+	}
+	resize := func(f *field, name string, n int, set func(n int)) {
+		f.build(a, name, control, strconv.Itoa(n), number(1, highest, set))
+	}
+	v.name.input.SetMultiline(true) // Shift and Enter start a line of the label.
+	v.name.build(a, "Label", control, nameOf(button), func(text string) error { return v.doc.rename(button, text) })
+	// Two entries can change before the next build, so each one reads the other
+	// value again.
+	now := func() (at, size image.Point) { return boundsOf(control) }
+	move(&v.x, "X", at.X, func(n int) { at, _ := now(); v.doc.moveTo(control, image.Pt(n, at.Y)) })
+	move(&v.y, "Y", at.Y, func(n int) { at, _ := now(); v.doc.moveTo(control, image.Pt(at.X, n)) })
+	resize(&v.width, "Width", size.X, func(n int) { _, size := now(); v.doc.resize(control, image.Pt(n, size.Y)) })
+	resize(&v.height, "Height", size.Y, func(n int) { _, size := now(); v.doc.resize(control, image.Pt(size.X, n)) })
+
+	note := ""
+	if icon := v.icon(false); icon != nil {
+		note = fmt.Sprintf("The normal image sets the size on the screen, %d x %d. The width and height above have no visible effect until you remove it.", icon.Width, icon.Height)
+	} else if v.doc.ng != nil {
+		note = v.doc.sharedNote(button)
+	}
+	setNote(&v.size, note)
+	if note != "" {
+		a.AddWidget(&v.size)
+	}
 }
 
 // column places the widgets of the form from the top down.
@@ -286,7 +349,7 @@ func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r i
 		p.row(2*u, &v.name)
 		p.row(u, &v.x, &v.y)
 		p.row(u, &v.width, &v.height)
-		if v.icon(false) != nil {
+		if v.size.Value() != "" {
 			p.text(&v.size)
 			p.y += u / 2
 		}
@@ -296,6 +359,13 @@ func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r i
 		p.y += u / 2
 	}
 	if button == nil {
+		if v.hasExtender() {
+			p.full(&v.extender)
+		}
+		if v.hasExtender() || v.doc.ng != nil {
+			p.text(&v.route)
+			p.y += u / 2
+		}
 		p.full(&v.list)
 	}
 	v.steps.place(p)
@@ -304,6 +374,9 @@ func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r i
 		return p.y
 	}
 	for i := range v.images {
+		if v.doc.ng != nil {
+			break
+		}
 		w := &v.images[i]
 		p.text(&w.label)
 		var remove *control
