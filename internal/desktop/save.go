@@ -494,6 +494,8 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		{"Keep an entry", "Enter"},
 		{"Put back the old entry", "Esc"},
 		{"New line in a label", "Shift+Enter"},
+		{"One more, one less in a number field", "Up, Down"},
+		{"Move an action", "Drag its row"},
 	} {
 		add(k[0], k[1])
 	}

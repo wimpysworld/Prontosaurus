@@ -580,7 +580,7 @@ func (f *classic) settle(undo changes) (changes, []string, error) {
 		follow := func(a ccf.Action) (ccf.Action, bool) {
 			to, ok := f.follow(a, now)
 			if !ok {
-				lines = append(lines, f.ownerText(o)+": "+f.actionText(&a))
+				lines = append(lines, f.ownerText(o)+": "+f.actionText(&a).String())
 			}
 			return to, ok
 		}

@@ -58,9 +58,9 @@ func (w *window) arrangeState(id commandID) commandState {
 	mark := func(on bool) commandState { return commandState{off: !showsRemote(d), checked: on} }
 	switch id {
 	case cmdCut:
-		return need(1, rights.Copy && rights.Delete && !w.inActions())
+		return need(1, rights.Copy && rights.Delete)
 	case cmdCopy:
-		return need(1, rights.Copy && !w.inActions())
+		return need(1, rights.Copy)
 	case cmdPaste:
 		return commandState{off: !d.CanPaste()}
 	case cmdSelectAll:

@@ -85,7 +85,21 @@ func (d *Document) Adds() (kinds []PartKind, names []string) {
 }
 
 // Slots returns where the selection can move, with a name for each place.
-func (d *Document) Slots() (slots []Slot, names []string) { return d.format.slots(d.Part()) }
+func (d *Document) Slots() (slots []Slot, names []string) {
+	part := d.Part()
+	all, texts := d.format.slots(part)
+	if _, ok := d.format.(*ng); !ok { // A try in a Classic file reads all of the file again.
+		return all, texts
+	}
+	for i, to := range all {
+		_, undo, err := d.format.movePart(part, to)
+		undo.back()
+		if err != nil || len(undo) > 0 { // The present place is not a choice.
+			slots, names = append(slots, to), append(names, texts[i])
+		}
+	}
+	return slots, names
+}
 
 // Neighbour returns the slot that moves the selection one place up or down in
 // its list. There is none for a control of a Classic file, or when the move
@@ -103,7 +117,7 @@ func (d *Document) Neighbour(down bool) (Slot, bool) {
 	if to < 0 || to >= len(list) {
 		return Slot{}, false
 	}
-	slots, _ := d.Slots()
+	slots, _ := d.format.slots(part)
 	i := slices.IndexFunc(slots, func(s Slot) bool { return !s.Inside && s.At == list[to] })
 	if i < 0 {
 		return Slot{}, false
@@ -144,16 +158,6 @@ func (d *Document) siblings(part Part) []Part {
 		}
 	}
 	return list
-}
-
-// Editable reports whether the selection has something that can change in the
-// form, which shows one part.
-func (d *Document) Editable() bool {
-	if len(d.Others) > 0 {
-		return false
-	}
-	kinds, _ := d.Adds()
-	return d.Rights() != Rights{} || !d.Actions().IsZero() || len(kinds) > 0
 }
 
 // AddPart puts a new part in the selection, and selects it.

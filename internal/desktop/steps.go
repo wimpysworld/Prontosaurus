@@ -1,17 +1,15 @@
 package desktop
 
 import (
-	"fmt"
+	"errors"
 	"image"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
-	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
-	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
@@ -23,15 +21,20 @@ type stepPosition struct {
 
 // steps edits the action list of the selection. It is a part of the form.
 type steps struct {
-	doc                   *document.Document
-	heading, note         bw.Text
-	list                  stepList
-	add, remove, up, down control
+	doc     *document.Document
+	settle  func() bool // As Document.Settle, but the draft can be unfinished.
+	actions actions     // The commands for the selected action.
+	aim     func(w guigui.Widget)
+	offer   func(items []menuItem)
+
+	shown bool // The form has the list now.
+	asks  bool // The menu of add opens when the control is in view.
+	list  lines
+	add   control
+	tools [len(stepTools)]control
 
 	kind, device, panel, target picker
 	time, name, code            field
-	fixed                       bool        // The control cannot get actions.
-	settle                      func() bool // As Document.Settle, but the draft can be unfinished.
 
 	// The draft is the selected step as the pickers show it. It goes in the
 	// document when it has every target, so an unfinished choice changes nothing.
@@ -41,7 +44,19 @@ type steps struct {
 	entry  int           // Changes when the fields must drop what they hold.
 	// within is the panel of the target button.
 	within document.ID
+	kept   map[document.Kind]keptStep // What the draft had before it got another kind.
 }
+
+type keptStep struct {
+	step   document.Step
+	within document.ID
+}
+
+// stepTools are at the right under the list.
+var stepTools = [...]struct {
+	id   commandID
+	icon string
+}{{cmdDuplicate, "copy"}, {cmdDelete, "trash"}, {cmdMoveUp, "up"}, {cmdMoveDown, "down"}}
 
 // all returns the actions of the list that the draft belongs to.
 func (s *steps) all() []document.Step { return s.doc.Steps(s.at.list) }
@@ -49,7 +64,7 @@ func (s *steps) all() []document.Step { return s.doc.Steps(s.at.list) }
 // load makes the draft agree with the selected step.
 func (s *steps) load() {
 	s.entry++
-	s.draft, s.within = document.NewStep(-1), document.ID{}
+	s.draft, s.within, s.kept = document.NewStep(-1), document.ID{}, map[document.Kind]keptStep{}
 	if all := s.all(); len(all) > 0 {
 		s.draft = all[s.at.index]
 		s.within = s.doc.PanelOf(s.draft.Button, s.draft.Device)
@@ -102,6 +117,7 @@ func (s *steps) unfinished() (guigui.Widget, string) {
 // drop shows the action of the file again when the draft is unfinished.
 func (s *steps) drop() {
 	if at, _ := s.unfinished(); at != nil {
+		s.doc.StopWaiting()
 		s.at = stepPosition{}
 	}
 }
@@ -111,6 +127,7 @@ func (s *steps) use(a document.Step) {
 	s.draft = a
 	if s.missing() == "" {
 		s.doc.SetStep(s.at.list, s.at.index, a)
+		s.at.index = s.doc.Step // It is still the same action when it goes to the end.
 	}
 }
 
@@ -120,19 +137,33 @@ func (s *steps) canInsert() bool {
 	return !list.IsZero() && (len(s.doc.Steps(list)) > 0 || !s.doc.HasSystemFunction())
 }
 
-// insert puts an action after the selected one, and reports whether it could.
-func (s *steps) insert() bool {
-	if !s.doc.Settled() {
-		return false
+// insert puts an action after the selected one.
+func (s *steps) insert(kind document.Kind) {
+	d := s.doc
+	if !d.Settled() {
+		return
 	}
-	list := s.doc.Actions()
-	to := min(s.doc.Step+1, len(s.doc.Steps(list)))
-	s.doc.InsertStep(list, to, document.NewStep(document.KindWait)) // Waiting needs no target.
-	s.at = stepPosition{}
-	return true
+	list, first := d.Actions(), document.NewStep(kind)
+	var next guigui.Widget
+	switch kind {
+	case document.KindIRCode:
+		next = &s.code.input
+	case document.KindButton, document.KindKey, document.KindDevice, document.KindPanel:
+		next = &s.device
+	}
+	if next != nil {
+		first = document.NewStep(document.KindWait) // It has no target yet, and waiting needs none.
+	}
+	edits := d.Edits
+	d.InsertStep(list, min(d.Step+1, len(d.Steps(list))), first)
+	s.at = stepPosition{list, d.Step}
+	s.load()
+	if next != nil && d.Edits != edits {
+		d.AwaitTarget()
+		s.draft = document.NewStep(kind)
+		s.aim(next)
+	}
 }
-
-func (s *steps) controls() []*control { return []*control{&s.add, &s.remove, &s.up, &s.down} }
 
 // pickers returns the pickers for the draft.
 func (s *steps) pickers() []*picker {
@@ -152,164 +183,279 @@ func (s *steps) pickers() []*picker {
 	return []*picker{&s.kind}
 }
 
-// fields returns the entries for the draft.
-func (s *steps) fields() []*field {
-	switch {
-	case len(s.all()) == 0:
-	case s.draft.Kind == document.KindWait:
-		return []*field{&s.time}
-	case s.draft.Kind == document.KindIRCode:
-		return []*field{&s.name, &s.code}
-	}
-	return nil
+// edits reports whether a widget belongs to the editor of the selected action.
+func (s *steps) edits(w guigui.Widget) bool {
+	return slices.Contains([]guigui.Widget{&s.kind, &s.device, &s.panel, &s.target, &s.time.input, &s.name.input, &s.code.input}, w)
 }
 
-func (s *steps) stops() []guigui.Widget {
-	if len(s.all()) == 0 {
-		if s.fixed {
-			return nil
+func (s *steps) build(r *rows) {
+	d, list := s.doc, s.doc.ShownActions()
+	locked := d.ReadOnly() != ""
+	texts := d.StepTexts(list)
+	s.shown = !locked
+	if len(texts) == 0 {
+		s.at = stepPosition{list: list}
+		if d.HasSystemFunction() {
+			word := "button"
+			if _, ok := d.Key(); ok {
+				word = "key"
+			}
+			r.remark("info", "The remote gives this "+word+" its own function, so it cannot have actions.", theme.subtle, theme.subtle)
+			return
 		}
-		return []guigui.Widget{&s.add}
+		none := r.text("No actions.", theme.subtle, 1, false)
+		r.place(func(p *column) {
+			height := p.height(none, p.right-p.left)
+			top := p.take(height)
+			p.put(none, image.Rect(p.left, top, p.right, top+height))
+		})
+		if !locked {
+			s.buildTools(r, false)
+		}
+		return
 	}
-	stops := []guigui.Widget{&s.list}
-	for _, w := range s.controls() {
-		stops = append(stops, w)
-	}
-	for _, w := range s.pickers() {
-		stops = append(stops, w)
-	}
-	for _, f := range s.fields() {
-		stops = append(stops, &f.input)
-	}
-	return stops
-}
 
-func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
-	d, list := s.doc, s.doc.Actions()
-	all := d.Steps(list)
+	s.list.rows = nil
+	for _, t := range texts {
+		text := t.String()
+		s.list.rows = append(s.list.rows, line{icon: t.Icon, text: text, bold: [2]int{len(text) - len(t.Name), len(text)}})
+	}
+	s.list.numbered, s.list.ring = true, r.ring
+	if locked {
+		s.list.at, s.list.foot, s.list.pick, s.list.move = -1, 0, func(int) {}, nil
+		r.list(&s.list)
+		return
+	}
 	if at := (stepPosition{list, d.Step}); s.at != at {
 		s.at = at
 		s.load()
 	}
-
-	a.AddWidget(&s.heading)
-	setText(&s.heading, "Actions, in order", theme.ink, 1, true)
-	s.add.text, s.remove.text, s.up.text, s.down.text = "Add", "Remove", "Up", "Down"
-	s.add.act = func() { s.insert() }
-	s.remove.act = func() {
-		if !s.settle() {
-			return
+	s.list.at, s.list.pick = d.Step, d.SelectStep
+	s.list.move = func(from, to int) {
+		if d.Settled() {
+			d.MoveStep(list, from, to)
 		}
-		if len(all) == 1 {
-			c.SetFocused(&s.add, true) // Remove goes away.
-		}
-		d.RemoveStep(list, d.Step)
-		s.at = stepPosition{}
 	}
-	move := func(by int) func() {
-		return func() {
-			if to := d.Step + by; to >= 0 && to < len(all) && d.Settled() {
-				d.MoveStep(list, d.Step, to)
+	r.a.AddWidget(&s.list) // Under the editor.
+	r.stops = append(r.stops, &s.list)
+	outer := r.places
+	r.places = nil
+	s.buildEditor(r)
+	editor := r.places
+	r.places = outer
+	r.place(func(p *column) { s.placeList(p, editor) })
+	s.buildTools(r, true)
+	if note := d.StepNote(list); note != "" {
+		r.remark("info", note, theme.subtle, theme.subtle)
+	}
+}
+
+// placeList puts the editor of the selected action in the foot of the list.
+func (s *steps) placeList(p *column, editor []func(p *column)) {
+	pad := boxEdge(p.c) + p.px(9)
+	inside := func(top int, put func(w guigui.Widget, r image.Rectangle)) int {
+		foot := &column{c: p.c, put: put, left: p.left + pad, right: p.right - pad, y: top + p.px(9)}
+		for _, place := range editor {
+			place(foot)
+		}
+		return foot.y + p.px(9)
+	}
+	s.list.foot = inside(0, func(guigui.Widget, image.Rectangle) {})
+	height := s.list.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.left)).Y
+	top := p.take(height)
+	p.put(&s.list, image.Rect(p.left, top, p.right, top+height))
+	inside(top+s.list.rowsHeight(p.c), p.put)
+}
+
+// buildTools shows "Add action", and with an action the tools for it.
+func (s *steps) buildTools(r *rows, all bool) {
+	r.a.AddWidget(&s.add)
+	r.stops = append(r.stops, &s.add)
+	s.add.text, s.add.icon, s.add.opens, s.add.ring = "Add action", "plus", true, r.ring
+	s.add.act = func() {
+		s.asks = false
+		s.offer(s.choices())
+	}
+	for i, t := range stepTools {
+		w, id := &s.tools[i], t.id
+		w.icon, w.flat, w.ring = t.icon, true, r.ring
+		if all {
+			r.a.AddWidget(w)
+			r.stops = append(r.stops, w)
+		}
+		state := s.actions.state(r.c, id)
+		w.off = state.off
+		w.hint, w.keys = state.hint(r.c, id)
+		if id == cmdDelete {
+			w.hint = "Remove"
+		}
+		w.act = func() { s.actions.run(r.c, id) }
+	}
+	r.place(func(p *column) {
+		room, u := ringRoom(p.c), p.px(27)
+		top := p.take(u) - room
+		p.put(&s.add, image.Rectangle{Min: image.Pt(p.left-room, top), Max: image.Pt(p.left-room, top).Add(s.add.Measure(p.c, guigui.Constraints{}))})
+		width := u + 2*room
+		for i := range s.tools {
+			x := p.right + room - (len(s.tools)-i)*width
+			if all {
+				p.put(&s.tools[i], image.Rect(x, top, x+width, top+width))
 			}
 		}
-	}
-	s.up.act, s.down.act = move(-1), move(1)
-	a.AddWidget(&s.note)
-	setNote(&s.note, d.StepNote(list))
-	s.fixed = d.HasSystemFunction()
-	if len(all) == 0 && s.fixed {
-		setNote(&s.note, "The file gives this control a system function (GID), so it cannot have actions.")
-		return
-	}
-	a.AddWidget(&s.add)
-	if len(all) == 0 {
-		setNote(&s.note, "There are no actions.")
-		s.add.ring = ring
-		return
-	}
-	a.AddWidget(&s.list)
-	s.list.doc, s.list.ring = d, ring
-	for _, w := range s.controls() {
-		a.AddWidget(w)
-		w.ring = ring
-	}
+	})
+}
 
+// choices returns the lines of the menu of "Add action".
+func (s *steps) choices() []menuItem {
+	list := s.doc.Actions()
+	// The index after the last action, because Kinds is about an action that
+	// goes away.
+	kinds, names := s.doc.Kinds(list, len(s.doc.Steps(list)))
+	var usual, special []menuItem
+	for i, kind := range kinds {
+		item := menuItem{text: names[i], act: func() { s.insert(kind) }}
+		switch kind {
+		case document.KindDevice, document.KindForward, document.KindBack, document.KindDown, document.KindUp:
+			special = append(special, item)
+		default:
+			usual = append(usual, item)
+		}
+	}
+	if len(special) > 0 {
+		usual = append(usual, menuItem{text: "Special", heading: true, rule: true})
+	}
+	return append(usual, special...)
+}
+
+// buildEditor shows the draft.
+func (s *steps) buildEditor(r *rows) {
 	if s.draft.Kind < 0 {
-		setNote(&s.note, "This action cannot change here. You can move it or remove it.")
+		r.remark("info", "This action cannot change here. You can move it or remove it.", theme.subtle, theme.subtle)
 		return
 	}
-	if missing := s.missing(); missing != "" {
-		setNote(&s.note, missing+" to finish this action. Until then, the list keeps the old one.")
-		setText(&s.note, s.note.Value(), theme.warning.text, 1, false)
-	}
-	s.buildPickers()
-	for _, p := range s.pickers() {
-		a.AddWidget(p)
-		p.ring = ring
+	names := s.buildPickers()
+	for i, p := range s.pickers() {
 		pick := p.pick
 		p.pick = func(i int) {
 			if s.settle() {
 				pick(i)
 			}
 		}
+		r.picker(names[i], p)
 	}
 	switch s.draft.Kind {
 	case document.KindWait:
-		s.time.build(a, "Milliseconds", s.entry, strconv.Itoa(s.draft.Delay), func(text string) error {
-			// The file has 32 bits, but Tonto reads them as a signed number.
-			n, err := wholeNumber(text, 0, math.MaxInt32)
-			if err == nil {
-				to := s.draft
-				to.Delay = n
-				s.use(to)
-			}
-			return err
-		})
+		s.buildTime(r)
 	case document.KindIRCode:
-		s.name.build(a, "Name of the IR code", s.entry, s.draft.CodeName(), func(text string) error {
-			if text == s.draft.CodeName() {
-				return nil
-			}
-			to, err := s.draft.WithCodeName(text)
-			if err == nil {
-				s.use(to)
-			}
-			return err
-		})
-		s.code.input.SetMultiline(true)
-		s.code.input.SetWrapMode(bw.WrapModeNormal)
-		s.code.build(a, "Pronto Hex", s.entry, s.draft.CodeHex(), func(text string) error {
-			err := d.SetCommand(list, d.Step, s.draft, text)
-			if err == nil {
-				s.draft = d.Steps(list)[d.Step]
-			}
-			return err
-		})
-		s.code.input.SetVerticalAlign(bw.VerticalAlignTop)
+		s.buildCode(r)
+	}
+	if missing := s.missing(); missing != "" {
+		clr := theme.warning.text
+		r.remark("warn", missing+" to finish this action. Until then, the list keeps the old one.", clr, clr)
 	}
 }
 
-func (s *steps) buildPickers() {
+func (s *steps) buildTime(r *rows) {
+	s.time.build(r.a, "Time", s.entry, secondsText(s.draft.Delay), func(text string) error {
+		ms, err := milliseconds(text)
+		if err == nil {
+			to := s.draft
+			to.Delay = ms
+			s.use(to)
+		}
+		return err
+	})
+	s.time.nudge = func(text string, by int) {
+		if ms, err := milliseconds(text); err == nil {
+			to := s.draft
+			to.Delay = max(0, min(ms+100*by, math.MaxInt32))
+			s.use(to)
+			s.time.stale = true
+		}
+	}
+	r.fields, r.stops = append(r.fields, &s.time), append(r.stops, &s.time.input)
+	unit := r.text("seconds", theme.subtle, 1, false)
+	r.row("Time", nil, func(p *column, box image.Rectangle) {
+		entry := box
+		entry.Max.X = entry.Min.X + p.px(70)
+		p.put(&s.time.input, entry)
+		box.Min.X = entry.Max.X + p.px(6)
+		p.put(unit, box)
+	})
+	r.failure(&s.time)
+}
+
+func (s *steps) buildCode(r *rows) {
+	s.name.build(r.a, "Name", s.entry, s.draft.CodeName(), func(text string) error {
+		to, err := s.draft.WithCodeName(text)
+		if err == nil {
+			s.use(to)
+		}
+		return err
+	})
+	r.field("Name", &s.name, 1, 1)
+	s.code.input.SetMultiline(true)
+	s.code.input.SetWrapMode(bw.WrapModeNormal)
+	s.code.input.mono = true
+	s.code.build(r.a, "Pronto Hex", s.entry, s.draft.CodeHex(), func(text string) error {
+		err := s.doc.SetCommand(s.at.list, s.at.index, s.draft, text)
+		if err == nil {
+			s.draft = s.all()[s.at.index]
+		}
+		return err
+	})
+	s.code.input.SetVerticalAlign(bw.VerticalAlignTop)
+	label := r.field("Pronto Hex", &s.code, 4, 6)
+	r.tips = append(r.tips, labelTip{label, "A learned code in Pronto Hex: groups of four hexadecimal digits."})
+}
+
+func secondsText(ms int) string { return strconv.FormatFloat(float64(ms)/1000, 'f', -1, 64) }
+
+// milliseconds reads a time in seconds. The file has 32 bits, but Tonto reads
+// them as a signed number.
+func milliseconds(text string) (int, error) {
+	seconds, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	ms := math.Round(seconds * 1000)
+	switch {
+	case err != nil || !(ms >= 0 && ms <= math.MaxInt32): // The comparisons are also false for NaN.
+		return 0, errors.New("the time must be from 0 to 2147483.647 seconds")
+	case math.Abs(seconds*1000-ms) > 1e-6:
+		return 0, errors.New("the time can have at most three decimals")
+	}
+	return int(ms), nil
+}
+
+// buildPickers fills the pickers, and returns the labels for those of pickers.
+func (s *steps) buildPickers() []string {
 	d, draft := s.doc, s.draft
 	kinds, names := d.Kinds(s.at.list, s.at.index)
-	s.kind.set("What the action does", names, slices.Index(kinds, draft.Kind), func(i int) {
+	s.kind.set(names, slices.Index(kinds, draft.Kind), func(i int) {
+		s.kept[s.draft.Kind] = keptStep{s.draft, s.within}
+		to, ok := s.kept[kinds[i]]
+		if !ok {
+			to.step = document.NewStep(kinds[i])
+		}
 		s.entry++
-		s.within = document.ID{}
-		s.draft = document.NewStep(kinds[i])
-		s.use(s.draft)
+		s.within = to.within
+		s.use(to.step)
 	})
 
 	devices, names := d.Devices()
-	s.device.set("Device", names, slices.Index(devices, draft.Device), func(i int) {
+	s.device.set(names, slices.Index(devices, draft.Device), func(i int) {
 		s.within = document.ID{}
 		to := document.NewStep(draft.Kind)
 		to.Device, to.Key = devices[i], draft.Key
 		s.use(to)
 	})
+	panelWord := document.Capital(d.Traits().PanelWord)
+	labels := []string{"Action", "Device", panelWord, "Button"}
+	if draft.Kind == document.KindKey {
+		labels = []string{"Action", "Device", "Key"}
+	}
 	if draft.Device.IsZero() {
-		s.panel.set(document.Capital(d.Traits().PanelWord), nil, -1, nil)
-		s.target.set("Target", nil, -1, nil)
-		return
+		s.panel.set(nil, -1, nil)
+		s.target.set(nil, -1, nil)
+		return labels
 	}
 
 	panels, names := d.Panels(draft.Device)
@@ -317,7 +463,7 @@ func (s *steps) buildPickers() {
 	if draft.Kind == document.KindButton {
 		shown = s.within
 	}
-	s.panel.set(document.Capital(d.Traits().PanelWord), names, slices.Index(panels, shown), func(i int) {
+	s.panel.set(names, slices.Index(panels, shown), func(i int) {
 		to := document.NewStep(draft.Kind)
 		to.Device = draft.Device
 		if draft.Kind == document.KindPanel {
@@ -331,145 +477,100 @@ func (s *steps) buildPickers() {
 
 	if draft.Kind == document.KindKey {
 		ids, keys := d.Keys(draft.Device)
-		s.target.set("Key", keys, slices.Index(ids, draft.Key), func(i int) {
+		s.target.set(keys, slices.Index(ids, draft.Key), func(i int) {
 			to := document.NewStep(draft.Kind)
 			to.Device, to.Key = draft.Device, ids[i]
 			s.use(to)
 		})
-		return
+		return labels
 	}
 	var buttons []document.ID
 	names = nil
 	if !s.within.IsZero() {
 		buttons, names = d.Buttons(s.within)
 	}
-	s.target.set("Button", names, slices.Index(buttons, draft.Button), func(i int) {
+	s.target.set(names, slices.Index(buttons, draft.Button), func(i int) {
 		to := document.NewStep(draft.Kind)
 		to.Device, to.Button = draft.Device, buttons[i]
 		s.use(to)
 	})
+	return labels
 }
 
-func (s *steps) place(p *column) {
-	p.text(&s.heading)
-	if len(s.all()) == 0 {
-		p.text(&s.note)
-		if !s.fixed {
-			p.pair(&s.add, nil)
+// isStepCommand reports whether a command acts on the selected action while the
+// action list has the focus.
+func isStepCommand(id commandID) bool {
+	switch id {
+	case cmdCut, cmdCopy, cmdPaste, cmdDuplicate, cmdDelete, cmdMoveUp, cmdMoveDown:
+		return true
+	}
+	return false
+}
+
+// stepState is state for the commands of isStepCommand.
+func (w *window) stepState(_ *guigui.Context, id commandID) commandState {
+	d := &w.doc
+	n := len(d.Steps(d.Actions()))
+	switch id {
+	case cmdCut, cmdCopy, cmdDuplicate:
+		if err := d.CanCopyStep(); err != nil {
+			return commandState{off: true, why: document.Capital(err.Error()) + "."}
 		}
-		return
+	case cmdPaste:
+		return commandState{off: !d.CanPasteStep()}
+	case cmdDelete:
+		return commandState{off: n == 0}
+	case cmdMoveUp:
+		return commandState{off: d.Step <= 0}
+	case cmdMoveDown:
+		return commandState{off: d.Step+1 >= n}
 	}
-	p.full(&s.list)
-	p.pair(&s.add, &s.remove)
-	p.pair(&s.up, &s.down)
-	if s.note.Value() != "" {
-		p.text(&s.note)
-	}
-	for _, w := range s.pickers() {
-		p.full(w)
-	}
-	u := bw.UnitSize(p.c)
-	switch s.draft.Kind {
-	case document.KindWait:
-		p.row(u, &s.time)
-	case document.KindIRCode:
-		p.row(u, &s.name)
-		p.row(6*u, &s.code)
-	}
+	return commandState{}
 }
 
-// stepList shows the actions in words, and selects one. Its bounds include the
-// room for the focus ring.
-type stepList struct {
-	guigui.DefaultWidget
-	doc   *document.Document
-	lines guigui.WidgetSlice[*bw.Text]
-	ring  bool
-}
-
-func (v *stepList) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteUint64(v.doc.Revision)
-	k.WriteBool(v.ring)
-}
-
-func (v *stepList) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	all := v.doc.StepTexts(v.doc.Actions())
-	v.lines.SetLen(len(all))
-	for i, t := range v.lines.All() {
-		a.AddWidget(t)
-		c.SetPassthrough(t, true)
-		setNote(t, fmt.Sprintf("%d. %s", i+1, all[i]))
-		setText(t, t.Value(), theme.ink, 1, false)
-	}
-	return nil
-}
-
-// row returns the bounds of one action, from the corner of the list. The index
-// after the last one gives the end of the list.
-func (v *stepList) row(c *guigui.Context, width, index int) image.Rectangle {
-	room := ringRoom(c)
-	r := image.Rect(room, room, width-room, room)
-	for i, t := range v.lines.All() {
-		if i > index {
-			break
+// runStep is run for the commands of isStepCommand.
+func (w *window) runStep(_ *guigui.Context, id commandID) {
+	d, steps := &w.doc, &w.properties.form.steps
+	remove := func() error {
+		if len(d.Steps(d.Actions())) == 1 {
+			w.focus = &steps.add // The list and its tools go away.
 		}
-		r.Min.Y = r.Max.Y
-		r.Max.Y += t.Measure(c, guigui.FixedWidthConstraints(r.Dx()-2*room)).Y + room
+		d.RemoveStep(d.Actions(), d.Step)
+		return nil
 	}
-	return r
-}
-
-func (v *stepList) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
-	width, _ := constraints.FixedWidth()
-	return image.Pt(width, v.row(c, width, v.lines.Len()).Max.Y+ringRoom(c))
-}
-
-func (v *stepList) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	room := ringRoom(c)
-	y := b.Bounds().Min.Y + room
-	for _, t := range v.lines.All() {
-		left, right := b.Bounds().Min.X+2*room, b.Bounds().Max.X-2*room
-		height := t.Measure(c, guigui.FixedWidthConstraints(right-left)).Y
-		l.LayoutWidget(t, image.Rect(left, y+room/2, right, y+room/2+height))
-		y += height + room
+	move := func(by int) {
+		w.change(func() error {
+			d.MoveStep(d.Actions(), d.Step, d.Step+by)
+			return nil
+		})
 	}
-}
-
-func (v *stepList) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
-	if !b.IsHitAtCursor() || !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		return guigui.HandleInputResult{}
-	}
-	c.SetFocused(v, true) // This commits an entry, so it comes before the selection.
-	at := image.Pt(ebiten.CursorPosition()).Sub(b.Bounds().Min)
-	for i := range v.lines.Len() {
-		if at.In(v.row(c, b.Bounds().Dx(), i)) {
-			v.doc.SelectStep(i)
-			break
+	switch id {
+	case cmdCut:
+		w.change(func() error {
+			if err := d.CopyStep(); err != nil {
+				return err
+			}
+			return remove()
+		})
+	case cmdCopy:
+		w.change(func() error {
+			err := d.CopyStep()
+			if err == nil { // A copy is not an edit, so hear does not take it.
+				w.message = "Copied the action"
+			}
+			return err
+		})
+	case cmdPaste:
+		w.change(d.PasteStep)
+	case cmdDuplicate:
+		w.change(d.DuplicateStep)
+	case cmdDelete:
+		if steps.settle() { // An unfinished draft goes away with its action.
+			w.alter(remove)
 		}
-	}
-	return guigui.HandleInputByWidget(v)
-}
-
-func (v *stepList) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {
-	last := v.lines.Len() - 1
-	for key, move := range map[ebiten.Key]int{ebiten.KeyUp: -1, ebiten.KeyDown: 1, ebiten.KeyHome: -last, ebiten.KeyEnd: last} {
-		if d := inpututil.KeyPressDuration(key); d == 1 || d >= 24 && d%3 == 0 {
-			v.doc.SelectStep(max(0, min(v.doc.Step+move, last)))
-			return guigui.HandleInputByWidget(v)
-		}
-	}
-	return guigui.HandleInputResult{}
-}
-
-func (v *stepList) CursorShape(*guigui.Context, *guigui.WidgetBounds) (ebiten.CursorShapeType, bool) {
-	return ebiten.CursorShapePointer, true
-}
-
-func (v *stepList) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
-	radius := bw.UnitSize(c) / 4
-	r := v.row(c, b.Bounds().Dx(), v.doc.Step).Add(b.Bounds().Min)
-	basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.selection.wash, radius)
-	if v.ring && c.IsFocused(v) {
-		border(c, dst, b.Bounds(), theme.selection.fill, radius, 2)
+	case cmdMoveUp:
+		move(-1)
+	case cmdMoveDown:
+		move(1)
 	}
 }

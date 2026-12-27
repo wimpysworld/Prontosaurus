@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
@@ -27,9 +28,8 @@ type pageList = pcf.Ref[pcf.ActionList]
 
 func (f *ng) traits() Traits {
 	return Traits{
-		PanelWord:  "page",
-		SelectHint: "Select a control on the page to see its properties.",
-		MaxSize:    math.MaxInt16,
+		PanelWord: "page",
+		MaxSize:   math.MaxInt16,
 	}
 }
 
@@ -185,8 +185,8 @@ func (f *ng) steps(list ID) []Step {
 	return all
 }
 
-func (f *ng) stepTexts(list ID) []string {
-	var texts []string
+func (f *ng) stepTexts(list ID) []StepText {
+	var texts []StepText
 	for _, r := range pageSteps(list) {
 		texts = append(texts, f.pageActionText(r.Target))
 	}
@@ -291,7 +291,10 @@ var keyNames = map[int]string{
 // hardKey returns what the record of a key gives, without its List and Actions.
 func hardKey(k *pcf.Key) HardKey {
 	id := k.KeyID.Value
-	return HardKey{ID: id, Name: cmp.Or(keyNames[id], fmt.Sprintf("Hard key %d", id)), Label: labelOf(k.Label)}
+	return HardKey{
+		ID: id, Name: cmp.Or(keyNames[id], fmt.Sprintf("Hard key %d", id)), Label: labelOf(k.Label),
+		Nameable: k.Kind == pcf.KeyFirm,
+	}
 }
 
 func (f *ng) placeOf(button, device ID) (place, bool) {
@@ -359,155 +362,154 @@ func (s Step) pageAction() pcf.Action {
 
 // pageActionText returns one action in words. Validate reports a missing
 // target.
-func (f *ng) pageActionText(a *pcf.Action) string {
+func (f *ng) pageActionText(a *pcf.Action) StepText {
 	if a == nil {
-		return "A missing action"
+		return StepText{Icon: "more", Verb: "A missing action"}
 	}
-	device := "a missing device"
+	device := ""
 	if a.Device.Target != nil {
-		device = fmt.Sprintf("%q", labelOf(a.Device.Target.Name))
+		device = label(labelOf(a.Device.Target.Name))
 	}
 	switch a.Kind {
 	case pcf.ActionIRCode:
 		if name := labelOf(a.Name); name != "" {
-			return fmt.Sprintf("Send the IR code %q", name)
+			return StepText{"signal", "Send IR code", label(name)}
 		}
-		return "Send an IR code without a name"
+		return StepText{Icon: "signal", Verb: "Send an IR code without a name"}
 	case pcf.ActionDatabaseCode:
-		return fmt.Sprintf("Send the database function %s", a.FunctionID.Value)
+		return StepText{"signal", "Send the database function", a.FunctionID.Value}
 	case pcf.ActionButtonAlias:
 		if a.Button.Target == nil {
-			return "Press a missing button of " + device
+			return textFor("link", "Press a missing button of", device)
 		}
 		if name := labelOf(a.Button.Target.Label); name != "" {
-			return fmt.Sprintf("Press the button %q of %s", name, device)
+			return textOn("link", "Press", device, label(name))
 		}
 		if p, ok := f.placeOf(idOf(a.Button.Target), idOf(a.Device.Target)); ok {
-			return fmt.Sprintf("Press the button at %d, %d on the page %q of %s", p.at.X, p.at.Y, f.name(p.panel), device)
+			return textOn("link", fmt.Sprintf("Press the button at %d, %d on", p.at.X, p.at.Y), device, label(f.name(p.panel)))
 		}
-		return "Press a button without a name of " + device
+		return textFor("link", "Press a button without a name of", device)
 	case pcf.ActionJump:
 		if a.Page.Target == nil {
-			return "Go to a missing page of " + device
+			return textFor("jump", "Go to a missing page of", device)
 		}
-		return fmt.Sprintf("Go to the page %q of %s", labelOf(a.Page.Target.Name), device)
+		return textOn("jump", "Go to page", device, label(labelOf(a.Page.Target.Name)))
 	case pcf.ActionKeyAlias:
-		if a.KeyRef.Element != nil {
-			return fmt.Sprintf("Press the key with the reference %d of %s", a.KeyRef.ID, device)
+		switch {
+		case a.KeyRef.Element != nil:
+			return textFor("link", "Press a key that Prontosaurus cannot name, of", device)
+		case a.Key() == nil:
+			return textFor("link", "Press a missing key of", device)
 		}
-		if a.Key() == nil {
-			return "Press a missing key of " + device
-		}
-		name := hardKey(a.Key()).Text()
-		if !strings.HasPrefix(name, "OK") {
-			name = strings.ToLower(name[:1]) + name[1:]
-		}
-		return fmt.Sprintf("Press the %s of %s", name, device)
+		return textOn("link", "Press the key", device, hardKey(a.Key()).Name)
 	case pcf.ActionDelay:
-		return fmt.Sprintf("Wait %d ms", a.Delay.Value)
+		return waitText(int64(a.Delay.Value))
 	case pcf.ActionBeep:
-		return "Beep, stored values " + a.Beep.Value
+		return StepText{Icon: "beep", Verb: "Beep"}
 	}
-	return "An unknown action"
+	return unknownText()
 }
 
-// route shows the stored text, because no source gives the form of the
-// numbers.
-func (f *ng) route(device ID) string {
-	d := device.record.(*pcf.Device)
-	fixed := ""
-	if why := f.file.CannotDelete(d); why != "" && f.locked == "" {
-		fixed = "You cannot delete this device, because " + why + ".\n\n"
-	}
-	s := d.Settings.Target
-	if s == nil {
-		return fixed + "The file has no radio or database settings for this device."
-	}
-	return fixed + fmt.Sprintf("Stored values, which you cannot change here:\nRF channel: %s\nRF extender: %s\nDatabase device type: %s\nDatabase code set: %s\nDatabase brand: %s",
-		cmp.Or(s.Channel.Value, "none"), cmp.Or(s.Extender.Value, "none"),
-		cmp.Or(s.DeviceType.Value, "none"), cmp.Or(s.CodeSet.Value, "none"), cmp.Or(s.Brand.Value, "none"))
-}
-
-// sizeNote says why the size cannot change, and that an edit shows on other
-// pages. It can be empty.
+// sizeNote says that an edit shows on other pages. It can be empty.
 func (f *ng) sizeNote(control ID) string {
-	word, n := itemWords[control.record.(*pcf.Item).Kind], 0
+	word, n := f.kindWord(control), 0
 	for _, p := range f.file.Pages {
 		if slices.ContainsFunc(panel.PlacePage(p), func(c panel.Control) bool { return control == idOf(c.Item) }) {
 			n++
 		}
 	}
-	var notes []string
-	if f.sizeFixed(control) {
-		notes = append(notes, "The image sets the size of this "+word+", so you cannot change the width and height.")
-	}
 	if n > 1 {
-		notes = append(notes, fmt.Sprintf("This %s is on %d pages. A change shows on each of them.", word, n))
+		return fmt.Sprintf("This %s is on %d pages. A change shows on each of them.", word, n)
 	}
-	return strings.Join(notes, "\n")
+	return ""
 }
 
 var itemWords = map[string]string{pcf.ItemButton: "button", pcf.ItemPanel: "panel", pcf.ItemStatus: "status field"}
 
-// describe returns the properties of the selected item or device. A file
-// that cannot change has no form, so the text then has everything.
-func (f *ng) describe(c *panel.Control, shown ID) string {
-	var b strings.Builder
-	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
-	actions := func(list ID) {
-		for n, r := range pageSteps(list) {
-			line("%d. %s", n+1, f.pageActionText(r.Target))
-		}
-	}
-	if c == nil {
-		device := shown.record.(*pcf.Device)
-		line("Kind: device\nName: %q\n\n%s", labelOf(device.Name), f.route(shown))
-		line("\nActions of the device itself: %d", len(pageSteps(idOf(&device.ActionList))))
-		actions(idOf(&device.ActionList))
-		for _, k := range keysIn(device) {
-			line("\n%s, %s", hardKey(k).Text(), count(len(pageSteps(idOf(&k.ActionList))), "action"))
-			actions(idOf(&k.ActionList))
-		}
-		return b.String()
-	}
+func (f *ng) kindWord(control ID) string { return itemWords[control.record.(*pcf.Item).Kind] }
 
-	i := c.Item
-	line("Kind: %s", itemWords[i.Kind])
-	if f.locked != "" || i.Kind == pcf.ItemStatus {
-		line("Name: %q", labelOf(i.Label))
-		at, size := f.bounds(idOf(i))
-		line("Position: %d, %d\nSize: %d x %d", at.X, at.Y, size.X, size.Y)
-	}
-	if why := f.file.CannotDelete(i); why != "" && f.locked == "" {
-		line("You cannot copy or delete it, because %s.", why)
-	}
-	if i.Status != "" {
-		line("Shows: %s", i.Status)
-	}
-	if i.SystemObject.Value != "" {
-		line("System object: %s", i.SystemObject.Value)
-	}
-	if font := i.Font.Value; font.Size > 0 {
-		line("Font: %s, %d pt", font.Name, font.Size)
-	} else {
-		line("Font: none, so the name is hidden")
-	}
-	line("Alignment: %s", i.TextAlignment.Value)
-	line("Colours: %s", pageColours(i.TextColor.Value, i.BGColor.Value))
-	for _, r := range i.Bitmaps {
-		line("Image: %s", pageImage(r))
-	}
-	if i.Kind == pcf.ItemButton {
-		line("Image: %s", pageImage(i.BitmapNormal))
-		line("\nPressed")
-		line("Colours: %s", pageColours(i.TextColorPressed.Value, i.BGColorPressed.Value))
-		line("Image: %s", pageImage(i.BitmapPressed))
-		if f.locked != "" {
-			line("\nActions, in order: %d", len(pageSteps(idOf(&i.ActionList))))
-			actions(idOf(&i.ActionList))
+// statusWords says what a status field shows.
+var statusWords = map[string]string{
+	"TIMESTATUS": "Time", "DATESTATUS": "Date", "BATTERYLEVELSTATUS": "Battery level",
+	"MODULENAMESTATUS": "Device name", "PAGENUMBERSTATUS": "Page number", "ACTIONPLAYSTATUS": "Actions that play",
+}
+
+func (f *ng) facts(p Part) []Fact {
+	var facts []Fact
+	note := func(text string) { facts = append(facts, Fact{In: InFirst, Value: text}) }
+	look := func(name, value string) { facts = append(facts, Fact{InLook, name, value, notYet}) }
+	switch r := p.Record().record.(type) {
+	case *pcf.Device:
+		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {
+			note("You cannot delete this device, because " + why + ".")
+		}
+		s := r.Settings.Target
+		if s == nil {
+			break
+		}
+		for _, v := range []struct{ name, value string }{
+			{"RF channel", s.Channel.Value},
+			{"RF extender", s.Extender.Value},
+			{"Device type", s.DeviceType.Value},
+			{"Code set", s.CodeSet.Value},
+			{"Brand", s.Brand.Value},
+		} {
+			facts = append(facts, Fact{InSending, v.name, cmp.Or(v.value, "None"), "Prontosaurus cannot change the settings of this model yet."})
+		}
+	case *pcf.Item:
+		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {
+			note("You cannot copy or delete it, because " + why + ".")
+		}
+		if r.Status != "" {
+			look("Shows", cmp.Or(statusWords[r.Status], "A status that Prontosaurus does not know"))
+		}
+		if r.SystemObject.Value != "" {
+			look("System function", plainWords(r.SystemObject.Value))
+		}
+		if font := r.Font.Value; font.Size > 0 {
+			look("Font", font.Name+", "+count(font.Size, "point"))
+		} else {
+			look("Font", noFont)
+		}
+		if r.TextAlignment.Value != "" {
+			look("Alignment", alignment(r.TextAlignment.Value))
+		}
+		look("Colours", pageColours(r.TextColor.Value, r.BGColor.Value))
+		if r.Kind == pcf.ItemButton {
+			look("Image", pageImage(r.BitmapNormal))
+			look("Colours, pressed", pageColours(r.TextColorPressed.Value, r.BGColorPressed.Value))
+			look("Image, pressed", pageImage(r.BitmapPressed))
+			break
+		}
+		if len(r.Bitmaps) == 0 {
+			look("Image", "None")
+		}
+		for n, image := range r.Bitmaps {
+			name := "Image"
+			if len(r.Bitmaps) > 1 {
+				name = fmt.Sprintf("Image %d", n+1)
+			}
+			look(name, pageImage(image))
 		}
 	}
-	return b.String()
+	return facts
+}
+
+// plainWords returns a name of the file such as FirmKey4 as "Firm key 4".
+func plainWords(name string) string {
+	var b strings.Builder
+	for i, r := range name {
+		if i > 0 && (unicode.IsUpper(r) || unicode.IsDigit(r)) {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return Capital(b.String())
+}
+
+// alignment returns a value of the file such as "CENTER TOP" as "Centre, top".
+func alignment(value string) string {
+	return Capital(strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(value), "center", "centre"), " ", ", "))
 }
 
 func pageColours(text, background pcf.Color) string {
@@ -516,12 +518,12 @@ func pageColours(text, background pcf.Color) string {
 
 func pageImage(r pcf.Ref[pcf.Bitmap]) string {
 	if r.Target == nil {
-		return "none"
+		return "None"
 	}
 	img, err := r.Target.Image()
 	if err != nil {
-		return "not readable"
+		return "An image that Prontosaurus cannot read"
 	}
 	size := img.Bounds().Size()
-	return fmt.Sprintf("%d x %d, %s", size.X, size.Y, cmp.Or(r.Target.Transparency, "no transparency mode"))
+	return fmt.Sprintf("%d × %d", size.X, size.Y)
 }

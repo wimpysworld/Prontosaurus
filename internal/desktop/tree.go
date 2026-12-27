@@ -39,6 +39,17 @@ type tree struct {
 	scrolled float64         // The part of a row that is left to scroll.
 	over     int             // The row under the pointer, or -1.
 	icons    map[treeIcon]*ebiten.Image
+
+	renames bool // The entry name is over the selected line.
+	name    field
+	named   named       // What the entry renames.
+	accept  func() bool // Puts the entry in the document, or shows why not.
+}
+
+// named is a part, or a hard key of a device.
+type named struct {
+	part document.Part
+	list int
 }
 
 type treeIcon struct {
@@ -57,6 +68,7 @@ type treeSource struct {
 var nodeIcons = map[document.NodeKind]string{
 	document.NodeFile: "file", document.NodeHome: "home", document.NodeDevice: "device", document.NodeMacroGroup: "macro",
 	document.NodePanel: "panel", document.NodeFrame: "frame", document.NodeButton: "button",
+	document.NodeKeys: "key", document.NodeKey: "key",
 }
 
 func (v *tree) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -67,6 +79,8 @@ func (v *tree) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteInt(v.turns)
 	k.WriteInt(v.top)
 	k.WriteInt(v.visible)
+	k.WriteBool(v.renames)
+	k.WriteString(v.name.failure)
 }
 
 // update brings the lines up to date. A large file has thousands of them.
@@ -116,7 +130,35 @@ func (v *tree) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		t.SetEllipsisString("…")
 		t.SetVerticalAlign(bw.VerticalAlignMiddle)
 	}
+	if v.renames = v.renames && v.named == (named{v.doc.Part(), v.doc.List}); v.renames {
+		// The entry of the inspector has more lines too, so nothing gets lost.
+		v.name.input.SetMultiline(true)
+		v.name.build(a, "Name", v.named, v.doc.SelectionName(), v.rename)
+		v.name.end = func(keep bool) {
+			if !keep || v.accept() {
+				v.renames = false
+			}
+		}
+	}
 	return nil
+}
+
+// startRename opens an entry over the name of the selected line. It reports
+// whether the line shows.
+func (v *tree) startRename() bool {
+	if len(v.nodes) == 0 || !v.isSelected(v.nodes[v.at()]) {
+		return false
+	}
+	v.renames, v.named, v.name.stale = true, named{v.doc.Part(), v.doc.List}, true
+	return true
+}
+
+func (v *tree) rename(name string) error {
+	// Guigui also commits an entry that goes away, after another selection.
+	if !v.renames || v.named != (named{v.doc.Part(), v.doc.List}) {
+		return nil
+	}
+	return v.doc.RenameSelection(name)
 }
 
 // inks returns the colours of a name with its icon, and of the marks beside it.
@@ -131,7 +173,7 @@ func (v *tree) inks(n document.Node) (name, mark color.Color) {
 }
 
 func selectable(n document.Node) bool {
-	return n.Kind != document.NodeFile && n.Kind != document.NodeHeading
+	return n.Kind != document.NodeHeading && n.Kind != document.NodeKeys
 }
 
 func (v *tree) isSelected(n document.Node) bool {
@@ -145,7 +187,7 @@ func (v *tree) isSelected(n document.Node) bool {
 }
 
 func isNodeOf(n document.Node, s document.Selection) bool {
-	return selectable(n) && n.Part.Device == s.Device && n.Part.Panel == s.Panel && n.Index == s.Control
+	return selectable(n) && n.Part.Device == s.Device && n.Part.Panel == s.Panel && n.Index == s.Control && n.List == s.List
 }
 
 // px returns a length of the design in device pixels.
@@ -161,6 +203,9 @@ func (v *tree) row(i int) image.Rectangle {
 
 // arrow returns where the space for the fold arrow of a line starts.
 func (v *tree) arrow(n document.Node) int { return v.area.Min.X + v.px(6+14*n.Depth) }
+
+// text returns where the name of a line starts.
+func (v *tree) text(n document.Node) int { return v.arrow(n) + v.px(14+5+14+5) }
 
 func (v *tree) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	v.area, v.unit = b.Bounds(), bw.UnitSize(c)
@@ -184,12 +229,19 @@ func (v *tree) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Child
 		if n.Kind == document.NodeHeading {
 			r.Min.X += v.px(9)
 		} else {
-			r.Min.X = v.arrow(n) + v.px(14+5+14+5)
+			r.Min.X = v.text(n)
 		}
 		if n.Hidden {
 			r.Max.X -= v.px(14 + 5)
 		}
 		l.LayoutWidget(t, r)
+	}
+	if v.renames {
+		i := v.at()
+		r := v.row(i)
+		r.Min.X = v.text(v.nodes[i]) - v.px(3) // Beside the icon.
+		r.Max.Y = min(r.Min.Y+v.name.input.Measure(c, guigui.FixedWidthConstraints(r.Dx())).Y, v.area.Max.Y)
+		l.LayoutWidget(&v.name.input, r)
 	}
 }
 
@@ -206,6 +258,12 @@ func (v *tree) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) gu
 		return guigui.HandleInputResult{}
 	}
 	if _, delta := ebiten.ScrollDelta(); delta != 0 {
+		if v.renames { // The line goes away under the entry.
+			if !v.accept() {
+				return guigui.HandleInputByWidget(v)
+			}
+			v.renames = false
+		}
 		v.scrolled -= delta * c.DeviceScale() / float64(v.unit)
 		rows := int(v.scrolled)
 		v.scrolled -= float64(rows)
@@ -252,7 +310,7 @@ func (v *tree) CursorShape(_ *guigui.Context, b *guigui.WidgetBounds) (ebiten.Cu
 
 func (v *tree) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {
 	// With a modifier, an arrow key belongs to a command.
-	if len(v.nodes) == 0 || ebiten.IsKeyPressed(ebiten.KeyAlt) || ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta) {
+	if len(v.nodes) == 0 || v.renames || ebiten.IsKeyPressed(ebiten.KeyAlt) || ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta) {
 		return guigui.HandleInputResult{}
 	}
 	last := len(v.nodes)
@@ -282,8 +340,8 @@ func (v *tree) at() int {
 	return 0
 }
 
-// move selects the line that is some rows away, and passes over the file and
-// the headings.
+// move selects the line that is some rows away, and passes over the headings
+// and the lines "Hard keys".
 func (v *tree) move(by int) {
 	at, step := v.at(), 1
 	if by < 0 {
@@ -303,26 +361,45 @@ func (v *tree) move(by int) {
 	}
 }
 
-func (v *tree) choose(i int) {
-	if v.doc.SelectNode(v.nodes[i]) {
+func (v *tree) choose(i int) bool {
+	ok := v.doc.SelectNode(v.nodes[i])
+	if ok {
 		v.bringIntoView(i)
 	}
+	return ok
 }
 
-// enter opens the branch of the selection.
+// enter opens the branch of the selection. On a device that is open, it opens
+// the hard keys, because their line cannot be the selection.
 func (v *tree) enter() {
-	if n := v.nodes[v.at()]; n.Folds && !n.Open && v.filter == "" {
+	n := v.nodes[v.at()]
+	if n.Open && n.Part.Panel.IsZero() {
+		if i := slices.IndexFunc(v.nodes, func(k document.Node) bool {
+			return k.Kind == document.NodeKeys && k.Part == n.Part
+		}); i >= 0 {
+			n = v.nodes[i]
+		}
+	}
+	if n.Folds && !n.Open && v.filter == "" {
 		v.fold(n.Fold, true)
 	}
 }
 
 // leave closes the branch of the selection, or selects the line above it in the
-// structure.
+// structure. From a hard key, it does both.
 func (v *tree) leave() {
 	i := v.at()
 	if n := v.nodes[i]; n.Open && v.filter == "" {
 		v.fold(n.Fold, false)
-	} else if i = v.parent(i); i >= 0 {
+		return
+	}
+	i = v.parent(i)
+	if i >= 0 && v.nodes[i].Kind == document.NodeKeys {
+		keys := v.nodes[i]
+		if i = v.parent(i); v.choose(i) && v.filter == "" {
+			v.fold(keys.Fold, false)
+		}
+	} else if i >= 0 {
 		v.choose(i)
 	}
 }
@@ -354,9 +431,10 @@ func (v *tree) reveal() {
 	}
 	if v.filter == "" && !v.isSelected(v.nodes[v.at()]) {
 		s := v.doc.Selection
-		// Open the whole panel to find the frames around a control.
+		// Open the whole panel to find the frames around a control, or the whole
+		// device to find a hard key.
 		inside := func(p document.Part) bool {
-			return p == document.Part{} || p.Device == s.Device && (p.Panel.IsZero() || p.Panel == s.Panel)
+			return p == document.Part{} || p.Device == s.Device && (p.Panel.IsZero() || p.Panel == s.Panel || s.List > 0)
 		}
 		shown := v.nodes
 		v.nodes = v.doc.Tree(inside, "")

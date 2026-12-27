@@ -74,9 +74,9 @@ type tipBody struct {
 }
 
 func (v *tipBody) set(text, keys string) {
-	const small = 0.875
-	setText(&v.text, text, theme.ink, small, false)
-	setText(&v.keys, keys, theme.ink, small, true)
+	v.text.SetMultiline(true) // First, because a single line drops the line ends.
+	setText(&v.text, text, theme.ink, smallText, false)
+	setText(&v.keys, keys, theme.ink, smallText, true)
 	v.text.SetVerticalAlign(bw.VerticalAlignMiddle)
 	v.keys.SetVerticalAlign(bw.VerticalAlignMiddle)
 }

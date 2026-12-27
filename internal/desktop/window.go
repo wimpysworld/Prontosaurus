@@ -158,12 +158,21 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		w.back = &w.structure.tree // The commands are for the tree from now on.
 		w.menu.show(w.actions.items(c, treeMenu), image.Rectangle{Min: at, Max: at})
 	}
+	w.structure.tree.accept = func() bool { return w.accept(w.commitFields()) }
+	name := &w.structure.tree.name
+	name.turn, name.input.command = w.turn, w.command
 	w.buildCanvas(c)
 	w.buildStart(c)
 	form := &w.properties.form
-	form.choose, form.turn, form.change, form.remove = w.importImage, w.turn, w.change, w.remove
-	form.double = w.duplicate
-	form.steps.settle = func() bool { return w.accept(w.commitFields()) }
+	form.choose, form.turn, form.change, form.hide = w.importImage, w.turn, w.change, w.hide
+	form.aim = func(at guigui.Widget) { w.focus = at }
+	steps := &form.steps
+	steps.settle, steps.aim = func() bool { return w.accept(w.commitFields()) }, form.aim
+	steps.actions = actions{state: w.stepState, run: w.runStep}
+	steps.offer = func(items []menuItem) {
+		w.menu.back = &steps.add // It can have the focus for the first time.
+		w.menu.show(items, form.bounds[&steps.add].Add(form.corner).Inset(ringRoom(c)))
+	}
 	form.command, w.structure.filter.command = w.command, w.command
 	w.canvas.screen.ring, form.ring = w.ring, w.ring
 	w.canvas.strip.actions, w.canvas.strip.ring = &w.actions, w.ring
@@ -294,8 +303,8 @@ func (w *window) panes() [4][]guigui.Widget {
 	if showsRemote(&w.doc) {
 		panes[1] = append(w.canvas.strip.stops(), &w.canvas.screen)
 	}
-	if !w.rightOff && w.properties.editable() {
-		panes[2] = w.properties.form.stops()
+	if !w.rightOff {
+		panes[2] = w.properties.form.stops
 	}
 	if w.showsProblems() {
 		panes[3] = w.problems.stops()
@@ -312,11 +321,21 @@ func (w *window) stops() []guigui.Widget {
 	return slices.Concat(stops, panes[0], panes[1], panes[2], panes[3])
 }
 
+// fields returns the entries in view for what is in the document.
+func (w *window) fields() []*field {
+	var fields []*field
+	if !w.rightOff {
+		fields = append(fields, w.properties.form.fields...)
+	}
+	if !w.leftOff && w.structure.tree.renames {
+		fields = append(fields, &w.structure.tree.name)
+	}
+	return fields
+}
+
 // unfinished reports whether an entry has text that is not in the document.
 func (w *window) unfinished() bool {
-	form := &w.properties.form
-	return w.doc.Editable() && !w.rightOff && form.doc != nil &&
-		slices.ContainsFunc(form.fields(), func(f *field) bool { return f.input.Value() != f.value })
+	return slices.ContainsFunc(w.fields(), func(f *field) bool { return !f.stale && f.input.Value() != f.value })
 }
 
 // commitEntries puts an unfinished entry in the document. When one is not
@@ -331,7 +350,7 @@ func (w *window) commitEntries() (guigui.Widget, string) {
 // unfinishedStep returns the widget where an action waits for a target, or nil.
 func (w *window) unfinishedStep() (guigui.Widget, string) {
 	steps := &w.properties.form.steps
-	if !w.doc.Editable() || w.rightOff || steps.doc == nil {
+	if w.rightOff || steps.doc == nil { // Nil before the first build.
 		return nil, ""
 	}
 	at, missing := steps.unfinished()
@@ -340,16 +359,19 @@ func (w *window) unfinishedStep() (guigui.Widget, string) {
 
 // commitFields is commitEntries without the choices for an action.
 func (w *window) commitFields() (guigui.Widget, string) {
-	form := &w.properties.form
-	if !w.doc.Editable() || w.rightOff || form.doc == nil { // Nil before the first build.
-		return nil, ""
+	for _, f := range w.fields() {
+		if !f.stale { // The next build replaces its text.
+			f.input.CommitWithCurrentInputValue()
+		}
 	}
-	for _, f := range form.fields() {
-		f.input.CommitWithCurrentInputValue()
-	}
-	for _, f := range form.fields() {
+	return w.wrongField()
+}
+
+// wrongField returns the first entry whose last commit failed, or nil.
+func (w *window) wrongField() (guigui.Widget, string) {
+	for _, f := range w.fields() {
 		if f.failure != "" {
-			return &f.input, fmt.Sprintf("Correct the entry %q first. %s", f.label.Value(), f.failure)
+			return &f.input, fmt.Sprintf("Correct the entry %q first. %s", f.name, f.failure)
 		}
 	}
 	return nil, ""
@@ -396,10 +418,16 @@ func (w *window) refuse(at guigui.Widget, title, text string) {
 	w.refused, w.refusal, w.focus = at, text, at
 }
 
-// isRefused reports whether an entry is still not good.
-func (w *window) isRefused(at guigui.Widget) bool {
-	step, _ := w.unfinishedStep()
-	return step == at || slices.ContainsFunc(w.properties.form.fields(), func(f *field) bool { return &f.input == at && f.failure != "" })
+// refusalOf returns why an entry is still not good, or an empty string. After
+// Esc, it can be another reason than before.
+func (w *window) refusalOf(at guigui.Widget) string {
+	if wrong, problem := w.wrongField(); wrong == at {
+		return problem
+	}
+	if step, problem := w.unfinishedStep(); step == at {
+		return problem
+	}
+	return ""
 }
 
 // change runs an edit of the structure and shows its result. The edit can select
@@ -483,7 +511,7 @@ func (w *window) command(c *guigui.Context) bool {
 	if !ok {
 		return false
 	}
-	if input, ok := w.back.(*entry); ok && c.IsFocusedOrHasFocusedDescendant(input) {
+	if w.typing(c) {
 		if !commands[id].chords(c)[0].primary || isTextKey(id) {
 			return false // These keys are for the text.
 		}
@@ -494,6 +522,13 @@ func (w *window) command(c *guigui.Context) bool {
 		w.ring = w.ring || w.focus != nil
 	}
 	return true
+}
+
+// typing reports whether an entry has the focus.
+func (w *window) typing(c *guigui.Context) bool {
+	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input), func(v *entry) bool {
+		return c.IsFocusedOrHasFocusedDescendant(v)
+	})
 }
 
 // step moves the focus. In one group, it goes to the next stop. With more
@@ -543,20 +578,38 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		w.menu.hide()
 		w.bar.menu.hide()
 	} else if stops := w.stops(); slices.ContainsFunc(stops, c.IsFocusedOrHasFocusedDescendant) {
-		w.back = stops[slices.IndexFunc(stops, c.IsFocusedOrHasFocusedDescendant)]
+		stop := stops[slices.IndexFunc(stops, c.IsFocusedOrHasFocusedDescendant)]
+		if stop != w.back {
+			w.doc.EndDrag() // A series of Up and Down in one entry is one step of the history.
+		}
+		w.back = stop
 		panes := w.panes()
 		w.away = slices.Contains(panes[1], w.back) || slices.Contains(panes[2], w.back) || slices.Contains(panes[3], w.back)
 	} else if w.focus == nil && w.back != nil && !slices.Contains(stops, w.back) && !w.menu.shown() && !w.bar.menu.shown() {
 		w.focus = &w.structure.tree // An edit or another file took the widget away.
-	}
-	form := &w.properties.form
-	if w.refused != nil && !w.isRefused(w.refused) {
-		if w.notice.text == w.refusal { // Another message stays.
-			w.notice = notice{}
+		if steps := &w.properties.form.steps; steps.edits(w.back) && slices.Contains(stops, guigui.Widget(&steps.list)) {
+			w.focus = &steps.list
 		}
-		w.refused = nil
 	}
-	for _, p := range []*picker{&form.add, &form.move, &form.list, &form.extender, &form.steps.kind, &form.steps.device, &form.steps.panel, &form.steps.target} {
+	form, tree := &w.properties.form, &w.structure.tree
+	if tree.renames && w.focus == nil && !c.IsFocusedOrHasFocusedDescendant(&tree.name.input) && tree.accept() {
+		tree.renames = false
+	}
+	if w.refused != nil {
+		if now := w.refusalOf(w.refused); now != w.refusal {
+			if w.notice.text == w.refusal { // Another message stays.
+				w.notice.text = now
+				if now == "" {
+					w.notice = notice{}
+				}
+			}
+			w.refusal = now
+		}
+		if w.refusal == "" {
+			w.refused = nil
+		}
+	}
+	for _, p := range form.pickers() {
 		if p.menu.shown() && !slices.Contains(w.stops(), guigui.Widget(p)) {
 			p.menu.hide() // It would open again with the picker.
 		}
@@ -594,12 +647,18 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 // focus. A menu that is open does not change this, but the list can be gone.
 func (w *window) inActions() bool {
 	steps := &w.properties.form.steps
-	in := w.back == &steps.list || slices.ContainsFunc(steps.controls(), func(v *control) bool { return w.back == v })
+	in := w.back == &steps.list || w.back == &steps.add || steps.edits(w.back)
+	for i := range steps.tools {
+		in = in || w.back == &steps.tools[i]
+	}
 	return in && slices.Contains(w.stops(), w.back)
 }
 
 // state returns what a command is now.
 func (w *window) state(c *guigui.Context, id commandID) commandState {
+	if isStepCommand(id) && w.inActions() {
+		return w.stepState(c, id)
+	}
 	d := &w.doc
 	file, shown := !d.File().IsZero(), showsRemote(d)
 	add := func(kind document.PartKind) commandState {
@@ -610,13 +669,6 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{checked: c.PreferredColorMode() == colorModes[t]}
 	}
 	move := func(down bool) commandState {
-		if w.inActions() {
-			to := d.Step - 1
-			if down {
-				to = d.Step + 1
-			}
-			return commandState{off: to < 0 || to >= len(d.Steps(d.Actions()))}
-		}
 		_, ok := d.Neighbour(down)
 		return commandState{off: !ok}
 	}
@@ -633,18 +685,15 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdRedo:
 		return commandState{off: !d.CanRedo(), why: "Nothing to redo."}
 	case cmdDuplicate:
-		return commandState{off: w.inActions() || !d.Rights().Copy || !w.forPart()}
+		return commandState{off: !d.Rights().Copy || !w.forPart()}
 	case cmdDelete:
-		if w.inActions() {
-			return commandState{off: len(d.Steps(d.Actions())) == 0}
-		}
 		return commandState{off: !d.Rights().Delete || !w.forPart()}
 	case cmdDeselect:
 		step, _ := w.unfinishedStep()
 		_, key := d.Key()
 		return commandState{off: len(d.Roots()) == 0 && !key && step == nil}
 	case cmdRename:
-		return commandState{off: !d.Rights().Rename}
+		return commandState{off: !d.CanRename()}
 	case cmdHide:
 		return commandState{off: !d.Rights().Hide, checked: d.Hidden()}
 	case cmdMoveUp:
@@ -708,12 +757,14 @@ func (w *window) whyNot(reason string) string {
 
 // run runs a command that is not off.
 func (w *window) run(c *guigui.Context, id commandID) {
+	if isStepCommand(id) && w.inActions() {
+		w.runStep(c, id)
+		return
+	}
 	part, form := w.doc.Part(), &w.properties.form
 	add := func(kind document.PartKind) { w.change(func() error { return w.doc.AddPart(kind) }) }
-	move := func(down bool, act func()) {
-		if w.inActions() {
-			act()
-		} else if slot, ok := w.doc.Neighbour(down); ok {
+	move := func(down bool) {
+		if slot, ok := w.doc.Neighbour(down); ok {
 			w.change(func() error { return w.doc.MovePart(part, slot) })
 		}
 	}
@@ -739,11 +790,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdDuplicate:
 		w.duplicate()
 	case cmdDelete:
-		if w.inActions() {
-			form.steps.remove.act()
-		} else {
-			w.remove()
-		}
+		w.remove()
 	case cmdDeselect:
 		if step, _ := w.unfinishedStep(); step != nil {
 			form.steps.drop()
@@ -752,21 +799,20 @@ func (w *window) run(c *guigui.Context, id commandID) {
 			w.structure.tree.reveal() // After a hard key, the panel can be in a closed branch.
 		}
 	case cmdRename:
-		w.rightOff, w.focus = false, &form.name.input
+		w.rename()
 	case cmdHide:
-		hidden := w.doc.Hidden()
-		w.change(func() error {
-			w.doc.SetHidden(part, !hidden)
-			return nil
-		})
+		w.hide()
 	case cmdMoveUp:
-		move(false, func() { form.steps.up.act() })
+		move(false)
 	case cmdMoveDown:
-		move(true, func() { form.steps.down.act() })
+		move(true)
 	case cmdFind:
 		w.leftOff, w.focus = false, &w.structure.filter
 
 	case cmdStructurePane:
+		if !w.settle() { // As for the other pane, because of a rename.
+			return
+		}
 		w.leftOff = !w.leftOff
 		w.focus = w.back // It can be in the pane.
 	case cmdPropertiesPane:
@@ -808,8 +854,10 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdAddButton:
 		add(document.PartButton)
 	case cmdAddAction:
-		if form.steps.insert() {
-			w.rightOff, w.focus = false, &form.steps.list
+		if w.settle() {
+			_, actions := form.titles()
+			form.unfold(actions)
+			w.rightOff, w.focus, form.steps.asks = false, &form.steps.add, true
 		}
 
 	case cmdShortcuts:
@@ -822,6 +870,35 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	default:
 		w.arrange(id)
 	}
+}
+
+// rename opens an entry over the selected line of the tree.
+func (w *window) rename() {
+	if !w.settle() {
+		return
+	}
+	left := &w.structure
+	left.tree.reveal()
+	if w.leftOff = false; !left.tree.startRename() {
+		left.tree.clear()             // The filter hides the line.
+		if !left.tree.startRename() { // The list is too long for the line.
+			form := &w.properties.form
+			first, _ := form.titles()
+			form.unfold(first)
+			w.rightOff, w.focus = false, &form.name.input
+			return
+		}
+	}
+	w.focus = &left.tree.name.input
+}
+
+// hide hides the selection on the remote, or shows it again.
+func (w *window) hide() {
+	part, hidden := w.doc.Part(), w.doc.Hidden()
+	w.change(func() error {
+		w.doc.SetHidden(part, !hidden)
+		return nil
+	})
 }
 
 // useTheme changes the colours, and keeps the choice for the next session.

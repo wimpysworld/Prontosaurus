@@ -25,6 +25,8 @@ const (
 	NodePanel
 	NodeFrame
 	NodeButton
+	NodeKeys // "Hard keys", with a line for each key under it.
+	NodeKey
 )
 
 // Node is a line of the tree.
@@ -32,13 +34,17 @@ type Node struct {
 	Kind   NodeKind
 	Text   string
 	Depth  int  // 0 for the file and a heading, 1 for a device, 2 for a panel.
-	Part   Part // Zero for the file and a heading.
+	Part   Part // Zero for the file and a heading. The device for hard keys.
+	List   int  // The List of a HardKey, or 0.
 	Fold   Part // The key for open. An edit makes new controls, but it keeps their frames.
 	Index  int  // The index of a control in the placed controls of its panel, or -1.
 	Hidden bool
 	Folds  bool // It has lines under it. Always false for a heading.
 	Open   bool // It shows them.
 }
+
+// keysBranch is in the place of the panel in the Fold of a line "Hard keys".
+type keysBranch struct{}
 
 // Tree returns the lines of the tree. open reports whether a line shows the
 // lines under it, from its Fold. With a filter, the result has each line whose text contains
@@ -50,7 +56,7 @@ func (d *Document) Tree(open func(fold Part) bool, filter string) []Node {
 	b := treeBuilder{open: open, filter: strings.ToLower(filter)}
 	b.add(Node{Kind: NodeFile, Text: d.FileName(), Index: -1})
 	examined := 0
-	for _, r := range d.Rows {
+	for i, r := range d.Rows {
 		n := Node{Kind: r.Kind, Text: r.Text, Part: Part{Device: r.Device, Panel: r.Panel}, Index: -1, Hidden: r.Hidden}
 		n.Fold = n.Part
 		switch r.Kind {
@@ -70,11 +76,29 @@ func (d *Document) Tree(open func(fold Part) bool, filter string) []Node {
 				d.addControls(&b, n.Part, controls)
 			}
 		}
+		if !r.Device.IsZero() && (i+1 == len(d.Rows) || d.Rows[i+1].Kind != NodePanel) {
+			b.addKeys(r.Device, d.format.hardKeys(r.Device))
+		}
 		if b.full {
 			break
 		}
 	}
 	return b.nodes
+}
+
+func (b *treeBuilder) addKeys(device ID, keys []HardKey) {
+	if len(keys) == 0 {
+		return
+	}
+	p := Part{Device: device}
+	b.add(Node{Kind: NodeKeys, Text: "Hard keys", Depth: 2, Part: p, Fold: Part{Device: device, Panel: ID{keysBranch{}}}, Index: -1})
+	for _, k := range keys {
+		text := k.Name
+		if k.Label != "" {
+			text += " “" + label(k.Label) + "”"
+		}
+		b.add(Node{Kind: NodeKey, Text: text, Depth: 3, Part: p, Fold: Part{Device: device, Panel: ID{k.List}}, List: k.List, Index: -1})
+	}
 }
 
 func (d *Document) addControls(b *treeBuilder, p Part, controls []panel.Control) {
@@ -93,11 +117,24 @@ func (d *Document) addControls(b *treeBuilder, p Part, controls []panel.Control)
 	}
 }
 
-// SelectNode selects what a line shows. The file and a heading select nothing.
-// It reports whether the selection could change.
+// SelectNode selects what a line shows. A heading and the line "Hard keys"
+// select nothing. It reports whether the selection could change.
 func (d *Document) SelectNode(n Node) bool {
-	if n.Kind == NodeFile || n.Kind == NodeHeading || !d.Settled() {
+	if n.Kind == NodeFile {
+		return d.SelectFile()
+	}
+	if n.Kind == NodeKeys { // The line is not the device, so Delete must not act on that.
+		d.chosen = ID{}
+	}
+	if n.Kind == NodeHeading || n.Kind == NodeKeys || !d.Settled() {
 		return false
+	}
+	if n.Kind == NodeKey { // The canvas stays on the same panel of the device.
+		if n.Part.Device != d.Device {
+			d.Show(n.Part.Device, ID{})
+		}
+		d.selectList(n.List)
+		return true
 	}
 	if n.Part.Device != d.Device || n.Part.Panel != d.Panel {
 		d.Show(n.Part.Device, n.Part.Panel)

@@ -92,12 +92,13 @@ type format interface {
 	list(owner ID, index int) ID
 	hasSystemFunction(owner ID, index int) bool
 	hardKeys(device ID) []HardKey
+	renameKey(device ID, list int, name string) (changes, error)
 	keyList(device ID, object any) int // The index of the list of a key, or 0.
 	// kinds returns what the action at an index can become.
 	kinds(list ID, i int) (kinds []Kind, names []string)
 	stepNote(list ID) string
 	steps(list ID) []Step
-	stepTexts(list ID) []string
+	stepTexts(list ID) []StepText
 	// These return the index that the action gets, which can differ from the
 	// wanted one. An edit that the format does not allow changes nothing.
 	insertStep(list ID, i int, s Step) (at int, undo changes)
@@ -106,14 +107,14 @@ type format interface {
 	removeStep(list ID, i int) changes
 	setCommand(list ID, i int, s Step, hex string) (changes, error)
 
-	// Extender and route.
+	// Extender.
 	extender(device ID) uint8
 	setExtender(device ID, value uint8) changes
-	route(device ID) string // Empty when the form shows none.
 
 	// Text for the window.
 	traits() Traits
-	describe(c *panel.Control, device ID) string // c is nil for a device.
+	facts(p Part) []Fact // What only this format knows about a control or a device.
+	kindWord(control ID) string
 	sizeNote(control ID) string
 
 	// Validation and saving.
@@ -125,7 +126,6 @@ type format interface {
 // Traits holds the fixed facts of a format that the window shows.
 type Traits struct {
 	PanelWord   string // The name of a screen: "panel" or "page".
-	SelectHint  string // The note when nothing is selected.
 	MaxSize     int    // The largest width or height of a button.
 	HasImages   bool   // The images of a button can change.
 	HasExtender bool   // Each device has a radio setting.
@@ -167,6 +167,8 @@ type HardKey struct {
 	Name    string // For example "Volume up" or "Firm key 1".
 	Label   string // The name that the person gave it, or empty.
 	Actions int
+	// Nameable tells that the remote shows a name for this key.
+	Nameable bool
 }
 
 // Text returns the name for a sentence, for example `Left key "Guide"`.
@@ -213,7 +215,9 @@ type Document struct {
 	disk    []byte     // The content of the file at Path, when Prontosaurus last read or wrote it.
 	moving  drag       // What the last step moves, while the gesture lasts.
 	chosen  ID         // The part of the last choice in the tree, until another choice.
+	waits   bool       // The last step added an action that still waits for its target.
 	clip    *clipboard // Nil before the first copy.
+	step    *Step      // The copied action, or nil.
 }
 
 // Open replaces the document and shows its first panel.
@@ -286,7 +290,7 @@ func (d *Document) Show(device, p ID) {
 func (d *Document) placeShown() {
 	if !d.Panel.IsZero() {
 		d.Shown = d.Panel
-	} else if panels, _ := d.Panels(d.Device); len(panels) == 0 {
+	} else if panels, _ := d.Panels(d.Device); len(panels) == 0 || d.Device.IsZero() { // Without a device, they are of the macro editor.
 		d.Shown = ID{}
 	} else if !slices.Contains(panels, d.Shown) {
 		d.Shown = panels[0]
@@ -412,7 +416,15 @@ func (d *Document) Bounds(control ID) (at, size image.Point) { return d.format.b
 
 // SizeNote returns what else the size of a control depends on or changes, or an
 // empty string.
-func (d *Document) SizeNote(control ID) string { return d.format.sizeNote(control) }
+func (d *Document) SizeNote(control ID) string {
+	note := d.format.sizeNote(control)
+	if c := d.placed(); c != nil && recordOf(*c) == control {
+		if at, _ := d.Bounds(control); at != c.Bounds.Min {
+			note += fmt.Sprintf("\nOn the screen it is at %d, %d.", c.Bounds.Min.X, c.Bounds.Min.Y)
+		}
+	}
+	return strings.TrimPrefix(note, "\n")
+}
 
 // Rename changes the name of a control, a device or a panel.
 func (d *Document) Rename(record ID, name string) error {
@@ -485,8 +497,17 @@ func (d *Document) owner() (owner ID, index int) {
 // Actions returns the action list of the selection, or zero when the selection
 // cannot have one that changes.
 func (d *Document) Actions() ID {
+	if d.ReadOnly() != "" {
+		return ID{}
+	}
+	return d.ShownActions()
+}
+
+// ShownActions returns the action list of the selection, also in a file that
+// cannot change.
+func (d *Document) ShownActions() ID {
 	owner, index := d.owner()
-	if owner.IsZero() || d.ReadOnly() != "" {
+	if owner.IsZero() {
 		return ID{}
 	}
 	return d.format.list(owner, index)
@@ -499,7 +520,7 @@ func (d *Document) HasSystemFunction() bool { return d.format.hasSystemFunction(
 func (d *Document) Steps(list ID) []Step { return d.format.steps(list) }
 
 // StepTexts returns the actions of a list in words.
-func (d *Document) StepTexts(list ID) []string { return d.format.stepTexts(list) }
+func (d *Document) StepTexts(list ID) []StepText { return d.format.stepTexts(list) }
 
 // StepNote returns a limit that the format sets on the present actions of a
 // list, or an empty string.
@@ -512,13 +533,29 @@ func (d *Document) InsertStep(list ID, i int, s Step) {
 	d.Message = "Added an action"
 }
 
+// AwaitTarget joins the next change of an action with the InsertStep before it,
+// as one step of the history. Another edit, Undo or StopWaiting ends this.
+func (d *Document) AwaitTarget() { d.waits = true }
+
+// StopWaiting keeps the new action as it is.
+func (d *Document) StopWaiting() { d.waits = false }
+
 // stepped selects the action that an edit changed.
 func (d *Document) stepped(at int, undo changes) {
 	if len(undo) > 0 {
 		from := d.Selection
 		d.Step = at
-		d.edited(from, d.Selection, undo)
+		d.editedStep(from, undo)
 	}
+}
+
+func (d *Document) editedStep(from Selection, undo changes) {
+	if d.waits {
+		d.done--
+		added := d.history[d.done]
+		from, undo = added.from, slices.Concat(added.undo, undo)
+	}
+	d.edited(from, d.Selection, undo)
 }
 
 // RemoveStep removes an action, and selects the one that takes its place.
@@ -539,8 +576,11 @@ func (d *Document) MoveStep(list ID, from, to int) {
 // SetStep replaces an action, and selects it. In a Classic file, an action that
 // becomes a jump goes to the end.
 func (d *Document) SetStep(list ID, i int, s Step) {
-	d.stepped(d.format.setStep(list, i, s))
-	d.Message = "Changed an action"
+	if s != d.Steps(list)[i] { // The same action again could drop data that Step does not have.
+		d.stepped(d.format.setStep(list, i, s))
+		d.Message = "Changed an action"
+	}
+	d.StopWaiting() // It is complete, also when nothing changed.
 }
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
@@ -548,7 +588,7 @@ func (d *Document) SetStep(list ID, i int, s Step) {
 func (d *Document) SetCommand(list ID, i int, s Step, hex string) error {
 	undo, err := d.format.setCommand(list, i, s, hex)
 	if len(undo) > 0 {
-		d.edited(d.Selection, d.Selection, undo)
+		d.editedStep(d.Selection, undo)
 		d.Message = "Changed an action"
 	}
 	return err
@@ -648,19 +688,6 @@ func (d *Document) Outline() *panel.Outline {
 	return d.format.outline()
 }
 
-// Lists returns the names of the action lists of a device, in the order of
-// Document.List.
-func (d *Document) Lists(device ID) []string {
-	_, keys := d.Keys(device)
-	names := append([]string{"The device itself"}, keys...)
-	for i := range names {
-		if n := len(d.Steps(d.format.list(device, i))); n > 0 {
-			names[i] += ", " + count(n, "action")
-		}
-	}
-	return names
-}
-
 // Extender returns the stored radio setting of a device.
 func (d *Document) Extender(device ID) uint8 { return d.format.extender(device) }
 
@@ -670,18 +697,4 @@ func (d *Document) SetExtender(device ID, value uint8) {
 		d.edited(d.Selection, d.Selection, d.format.setExtender(device, value))
 		d.Message = d.said("Changed the RF extender of", Part{Device: device})
 	}
-}
-
-// Route describes the stored radio settings of a device. It is empty when there
-// is nothing to show.
-func (d *Document) Route(device ID) string { return d.format.route(device) }
-
-// Describe returns the properties of the selected control, or of the selected
-// device in a Pronto NG file. The form shows the name, the position, the stored
-// size and the actions of a control that can change.
-func (d *Document) Describe() string {
-	if n := len(d.SelectedControls()); n > 1 {
-		return count(n, "control") + " are selected."
-	}
-	return d.format.describe(d.placed(), d.Device)
 }

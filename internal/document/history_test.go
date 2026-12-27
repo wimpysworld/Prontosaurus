@@ -114,7 +114,7 @@ func TestUndoMixedEdits(t *testing.T) {
 					if d.Traits().HasExtender {
 						step(func() { d.SetExtender(device, d.Extender(device)+1) })
 					}
-					for i := range d.Lists(device) {
+					for i := range 1 + len(d.HardKeys()) {
 						d.SelectList(i)
 						editList()
 					}

@@ -102,6 +102,14 @@ func start(data []byte) (Configuration, error) {
 // Model names each remote that the file can be for, and tells when the file is
 // read-only.
 func (d *Document) Model() string {
+	text := d.remotes()
+	if d.ReadOnly() != "" {
+		text += " · read-only"
+	}
+	return text
+}
+
+func (d *Document) remotes() string {
 	kind := ""
 	switch f := d.format.(type) {
 	case *classic:
@@ -121,9 +129,6 @@ func (d *Document) Model() string {
 	text = strings.TrimPrefix(text, ", ")
 	if i := strings.LastIndex(text, ", "); i >= 0 {
 		text = text[:i] + " or " + text[i+2:]
-	}
-	if d.ReadOnly() != "" {
-		text += " · read-only"
 	}
 	return text
 }

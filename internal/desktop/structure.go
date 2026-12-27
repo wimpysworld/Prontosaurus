@@ -59,6 +59,8 @@ func (v *structure) stops() []guigui.Widget {
 		return nil
 	case len(v.tree.nodes) == 0:
 		return []guigui.Widget{&v.filter, &v.tree.reset}
+	case v.tree.renames:
+		return []guigui.Widget{&v.filter, &v.tree.name.input}
 	}
 	return []guigui.Widget{&v.filter, &v.tree}
 }

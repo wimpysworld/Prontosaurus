@@ -33,7 +33,7 @@ func (d *Document) edited(from, to Selection, undo changes) {
 	d.last++
 	d.history = append(d.history[:d.done:d.done], edit{undo, from, to, d.last})
 	d.done++
-	d.moving = drag{}
+	d.moving, d.waits = drag{}, false
 	d.refresh()
 }
 
@@ -74,7 +74,7 @@ func (d *Document) Undo() {
 	d.done--
 	e := d.history[d.done]
 	e.undo.back()
-	d.Selection, d.moving = e.from, drag{}
+	d.Selection, d.moving, d.waits = e.from, drag{}, false
 	d.refresh()
 	d.Message = "Undid the last change"
 }
@@ -89,7 +89,7 @@ func (d *Document) Redo() {
 	for _, change := range e.undo {
 		change()
 	}
-	d.Selection, d.moving = e.to, drag{}
+	d.Selection, d.moving, d.waits = e.to, drag{}, false
 	d.refresh()
 	d.Message = "Made the change again"
 }

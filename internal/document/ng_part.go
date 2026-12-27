@@ -47,13 +47,18 @@ func nameRef(record ID) *pcf.Ref[pcf.String] {
 	return nil
 }
 
-func (f *ng) rename(record ID, name string) (changes, error) {
+func (f *ng) rename(record ID, name string) (changes, error) { return f.setText(nameRef(record), name) }
+
+func (f *ng) renameKey(device ID, list int, name string) (changes, error) {
+	return f.setText(&keysIn(device.record.(*pcf.Device))[list-1].Label, name)
+}
+
+func (f *ng) setText(r *pcf.Ref[pcf.String], name string) (changes, error) {
 	// The file has both characters for the end of a line.
 	raw, err := latin1(strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n").Replace(name))
 	if err != nil {
 		return nil, err
 	}
-	r := nameRef(record)
 	undo := changes{keep(r), keep(r.Target)} // SetText can change either.
 	f.file.SetText(r, raw)
 	if err := f.file.Full(); err != nil {

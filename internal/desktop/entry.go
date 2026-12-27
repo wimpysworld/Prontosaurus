@@ -10,6 +10,7 @@ import (
 	"github.com/guigui-gui/guigui/textwidget"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 // entry is a text entry with the colours of the theme. Guigui's own TextInput
@@ -19,6 +20,8 @@ type entry struct {
 	guigui.DefaultWidget
 	hint string // Shows while the entry is empty.
 	icon string // An icon before the text, or empty.
+	mono bool   // The text has the font for Pronto Hex.
+	bare bool   // An entry that cannot change has no lock, as in a read-only file.
 	// command runs a command of the window, and reports whether it did. The text
 	// comes after it, because Guigui also takes keys such as Ctrl+Shift+A.
 	command func(c *guigui.Context) bool
@@ -71,6 +74,18 @@ func (v *entry) load(text string) {
 	_, _ = v.view.text.ReadValueFrom(strings.NewReader(text))
 }
 
+// reload does the same, and keeps the caret or the selection.
+func (v *entry) reload(text string) {
+	start, end := v.view.text.Selection()
+	all := end > start && end-start == len(v.Value())
+	v.load(text)
+	if all {
+		v.SelectAll()
+		return
+	}
+	v.view.text.SetSelection(min(start, len(text)), min(end, len(text)))
+}
+
 // Undo undoes the last edit, but not the one of load.
 func (v *entry) Undo() {
 	v.view.text.Undo()
@@ -83,6 +98,7 @@ func (v *entry) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteString(v.hint)
 	k.WriteString(v.icon)
 	k.WriteBool(v.locked)
+	k.WriteBool(v.bare)
 	k.WriteBool(v.failed)
 }
 
@@ -94,6 +110,7 @@ func (v *entry) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	c.SetClipChildren(&v.view, true)
 	c.DelegateFocus(v, &v.view.text)
 	v.view.text.SetEditable(!v.locked)
+	v.view.mono = v.mono
 	setText(&v.empty, v.hint, theme.subtle, 1, false)
 	v.empty.SetVerticalAlign(bw.VerticalAlignMiddle)
 	c.SetPassthrough(&v.empty, true)
@@ -104,14 +121,26 @@ func (v *entry) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 func (v *entry) shape(c *guigui.Context, r image.Rectangle) (icon, view image.Rectangle) {
 	u := bw.UnitSize(c)
 	view = r.Inset(int(2 * c.Scale())) // The widest border.
-	if v.icon == "" && !v.locked {
+	if v.icon == "" && (!v.locked || v.bare) {
 		return image.Rectangle{}, view
 	}
 	size := 14 * u / 27
-	icon.Min = r.Min.Add(image.Pt(8*u/27, (r.Dy()-size)/2))
+	icon.Min = r.Min.Add(image.Pt(8*u/27, (min(r.Dy(), u)-size)/2)) // Beside the first line.
 	icon.Max = icon.Min.Add(image.Pt(size, size))
 	view.Min.X = icon.Max.X
 	return icon, view
+}
+
+// Measure returns the height for all lines of the text.
+func (v *entry) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
+	u := bw.UnitSize(c)
+	width, _ := constraints.FixedWidth()
+	_, view := v.shape(c, image.Rect(0, 0, width, u))
+	var limits guigui.Constraints
+	if v.view.text.WrapMode() != textwidget.WrapModeNone {
+		limits = guigui.FixedWidthConstraints(entryText(c, view).Dx())
+	}
+	return image.Pt(width, max(u, v.view.text.Measure(c, limits).Y+u-bw.LineHeight(c)))
 }
 
 func (v *entry) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
@@ -174,6 +203,7 @@ func entryText(c *guigui.Context, view image.Rectangle) image.Rectangle {
 type entryView struct {
 	guigui.DefaultWidget
 	text textwidget.Text
+	mono bool            // See entry.
 	x, y float64         // How far the text is scrolled.
 	room image.Rectangle // What entryText returned for the last layout.
 	size image.Point     // Of the text, at least that of room.
@@ -184,7 +214,16 @@ func (v *entryView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	t := &v.text
 	t.SetSelectable(true) // Also when it cannot change.
 	t.SetKeepTailingSpace(t.WrapMode() == textwidget.WrapModeNone)
-	t.SetFontSize(bw.FontSize(c))
+	var style textwidget.Style
+	var family *textwidget.FontFamily // Nil gives Inter.
+	size := bw.FontSize(c)
+	if v.mono {
+		style.SetWeight(text.WeightNormal)
+		family, size = monoFamily(), size*12.5/13.5
+	}
+	t.SetBaseStyle(&style)
+	t.SetFontFamily(family)
+	t.SetFontSize(size)
 	t.SetLineHeight(float64(bw.LineHeight(c)))
 	t.SetLanguage(c.FirstLocale())
 	t.SetTextColor(theme.ink)

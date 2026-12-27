@@ -13,13 +13,13 @@ import (
 
 // A picker chooses one of many names from a list that opens over the window.
 // Guigui's Select does not open with the keyboard or take the colours of the
-// palette. The bounds include the room for the focus ring.
+// palette. The bounds include the room for the focus ring. The label is not a
+// part of it.
 type picker struct {
 	guigui.DefaultWidget
-	label, value bw.Text
-	menu         menu
+	value bw.Text
+	menu  menu
 
-	text    string
 	names   []string
 	current int // An index in names, or -1.
 	pick    func(i int)
@@ -27,11 +27,11 @@ type picker struct {
 	over    bool
 }
 
-func (v *picker) set(text string, names []string, current int, pick func(i int)) {
+func (v *picker) set(names []string, current int, pick func(i int)) {
 	if v.menu.shown() && !slices.Equal(v.names, names) {
 		v.menu.left = true // Another file came, so the lines are wrong.
 	}
-	v.text, v.names, v.current, v.pick = text, names, current, pick
+	v.names, v.current, v.pick = names, current, pick
 }
 
 func (v *picker) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -41,10 +41,8 @@ func (v *picker) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 }
 
 func (v *picker) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	a.AddWidget(&v.label)
 	a.AddWidget(&v.value)
 	c.SetPassthrough(&v.value, true)
-	setText(&v.label, v.text, theme.ink, 1, false)
 	switch {
 	case v.current >= 0:
 		setText(&v.value, v.names[v.current], theme.ink, 1, false)
@@ -78,9 +76,7 @@ func (v *picker) open(c *guigui.Context, b *guigui.WidgetBounds) {
 
 // box returns the space for the value.
 func (v *picker) box(c *guigui.Context, b *guigui.WidgetBounds) image.Rectangle {
-	r := b.Bounds().Inset(ringRoom(c))
-	r.Min.Y = r.Max.Y - 5*bw.UnitSize(c)/4
-	return r
+	return b.Bounds().Inset(ringRoom(c))
 }
 
 // anchor returns the box with the gap between it and the list.
@@ -93,7 +89,6 @@ func (v *picker) anchor(c *guigui.Context, b *guigui.WidgetBounds) image.Rectang
 
 func (v *picker) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	u, box := bw.UnitSize(c), v.box(c, b)
-	l.LayoutWidget(&v.label, image.Rect(box.Min.X, b.Bounds().Min.Y, box.Max.X, box.Min.Y))
 	value := box
 	value.Min.X += u / 3
 	value.Max.X -= u
@@ -109,7 +104,7 @@ func (v *picker) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 
 func (v *picker) Measure(c *guigui.Context, _ guigui.Constraints) image.Point {
 	u := bw.UnitSize(c)
-	return image.Pt(6*u, v.label.Measure(c, guigui.Constraints{}).Y+5*u/4+2*ringRoom(c))
+	return image.Pt(6*u, u+2*ringRoom(c))
 }
 
 func (v *picker) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {

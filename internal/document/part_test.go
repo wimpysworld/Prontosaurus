@@ -109,7 +109,7 @@ func TestEditCopiedButton(t *testing.T) {
 		name    string
 		size    [2]uint16
 		pixels  [4][]uint8
-		actions []string
+		actions []StepText
 	}
 	read := func(f *ccf.File, c ccf.Child) content {
 		b := c.Button

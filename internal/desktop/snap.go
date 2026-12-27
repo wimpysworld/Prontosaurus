@@ -10,9 +10,9 @@ type guide struct {
 	far     bool // It is a right or a bottom edge, so it is on the pixel before it.
 }
 
-// lines returns the near edge, the centre and the far edge of a rectangle on
+// edges returns the near edge, the centre and the far edge of a rectangle on
 // each axis, in half pixels.
-func lines(r image.Rectangle) [2][3]int {
+func edges(r image.Rectangle) [2][3]int {
 	return [2][3]int{
 		{2 * r.Min.X, r.Min.X + r.Max.X, 2 * r.Max.X},
 		{2 * r.Min.Y, r.Min.Y + r.Max.Y, 2 * r.Max.Y},
@@ -39,7 +39,7 @@ func moves(handle image.Point, axis, line int) bool {
 // means no grid.
 func snap(r image.Rectangle, handle image.Point, others []image.Rectangle, step, reach int) image.Point {
 	var by [2]int
-	for axis, own := range lines(r) {
+	for axis, own := range edges(r) {
 		best, first, moved := reach+1, 0, false
 		for i, line := range own {
 			if !moves(handle, axis, i) {
@@ -49,7 +49,7 @@ func snap(r image.Rectangle, handle image.Point, others []image.Rectangle, step,
 				first, moved = line, true
 			}
 			for _, other := range others {
-				for _, to := range lines(other)[axis] {
+				for _, to := range edges(other)[axis] {
 					// Half a pixel is not a place for a control.
 					if way := to - line; way%2 == 0 && max(way, -way) < max(best, -best) {
 						best = way
@@ -72,13 +72,13 @@ func snap(r image.Rectangle, handle image.Point, others []image.Rectangle, step,
 // rectangle now.
 func guides(r image.Rectangle, handle image.Point, others []image.Rectangle) []guide {
 	var met []guide
-	for axis, own := range lines(r) {
+	for axis, own := range edges(r) {
 		for i, line := range own {
 			if !moves(handle, axis, i) {
 				continue
 			}
 			for _, other := range others {
-				if to := lines(other)[axis]; line == to[0] || line == to[1] || line == to[2] {
+				if to := edges(other)[axis]; line == to[0] || line == to[1] || line == to[2] {
 					met = append(met, guide{at: line, upright: axis == 0, far: i == 2})
 					break
 				}

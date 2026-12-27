@@ -131,6 +131,42 @@ var icons = map[string]func(line, solid *vector.Path){
 	"ok":    func(l, _ *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M5.25 8.25l2 2 3.5-4") },
 	"warn":  func(l, s *vector.Path) { sketch(l, "M8 2 14.5 13.5h-13zM8 6.5v3.25"); circle(s, 8, 11.6, 0.8) },
 	"error": func(l, s *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M8 4.75v4"); circle(s, 8, 11, 0.8) },
+
+	// The rows and the tools of the inspector.
+	"info": func(l, s *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M8 7.25v4"); circle(s, 8, 5, 0.8) },
+	"grip": func(_, s *vector.Path) {
+		for _, y := range []float32{4, 8, 12} {
+			circle(s, 6, y, 0.9)
+			circle(s, 10, y, 0.9)
+		}
+	},
+	"more": func(_, s *vector.Path) {
+		for _, x := range []float32{3.5, 8, 12.5} {
+			circle(s, x, 8, 1.1)
+		}
+	},
+	"copy": func(l, _ *vector.Path) { sketch(l, "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3") },
+	"trash": func(l, _ *vector.Path) {
+		sketch(l, "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9.5h6.6l.7-9.5M6.75 7v4.5M9.25 7v4.5")
+	},
+	"up":     func(l, _ *vector.Path) { sketch(l, "M8 13V3M4 7l4-4 4 4") },
+	"down":   func(l, _ *vector.Path) { sketch(l, "M8 3v10M4 9l4 4 4-4") },
+	"signal": func(l, _ *vector.Path) { sketch(l, "M1.5 11h2V5H6v6h2V5h1.5v6H12V5h2.5") },
+	"jump":   func(l, _ *vector.Path) { sketch(l, "M2.5 8h8.5M8 4.5 11.5 8 8 11.5M13.75 3v10") },
+	"link": func(l, _ *vector.Path) {
+		sketch(l, "M6.5 9.5l3-3M7 5l1.2-1.2a2.5 2.5 0 0 1 3.5 3.5L10.5 8.5M9 11l-1.2 1.2a2.5 2.5 0 0 1-3.5-3.5L5.5 7.5")
+	},
+	"wait": func(l, _ *vector.Path) {
+		sketch(l, "M4 2h8M4 14h8")
+		for _, x := range []float32{4.75, 11.25} {
+			l.MoveTo(x, 2)
+			l.CubicTo(x, 5, 8, 6, 8, 8)
+			l.CubicTo(8, 10, x, 11, x, 14)
+		}
+	},
+	"beep": func(l, _ *vector.Path) {
+		sketch(l, "M4 11V7.5a4 4 0 0 1 8 0V11l1.25 1.5H2.75zM6.75 14.25h2.5")
+	},
 }
 
 // drawIcon draws an icon of the design in one colour. size is the side of
