@@ -207,6 +207,8 @@ func nameOf(record ID) **ccf.String {
 			return &r.Frame.Name
 		}
 		return &r.Button.Name
+	case *ccf.Frame:
+		return &r.Name
 	case *ccf.Button:
 		return &r.Name
 	case *ccf.Device:
@@ -315,25 +317,70 @@ func shownState(button ID, pressed bool) *ccf.ButtonState {
 	return &b.States[panel.State(b, pressed)]
 }
 
-func (f *classic) image(button ID, pressed bool) ID { return idOf(shownState(button, pressed).Icon) }
-
-func (f *classic) imageText(button ID, pressed bool) string {
-	return f.icon(shownState(button, pressed).Icon)
+// lasting returns the ID of the frame or the button itself. A Child is only a
+// place in a list, and an edit can put another control there.
+func lasting(control ID) ID {
+	if c, ok := control.record.(*ccf.Child); ok {
+		if c.Frame != nil {
+			return idOf(c.Frame)
+		}
+		return idOf(c.Button)
+	}
+	return control
 }
 
-func (f *classic) imageReader(button ID, pressed bool) func(path string) (ID, error) {
-	background, inColor := shownState(button, pressed).Colors.Background(), f.file.HasColor()
+// iconOf returns the field with the image that a button shows now, or with that
+// of a frame, and the background behind it.
+func iconOf(control ID, pressed bool) (icon **ccf.Icon, background uint8) {
+	control = lasting(control)
+	if frame, ok := control.record.(*ccf.Frame); ok {
+		return &frame.Icon, frame.Colors.Background()
+	}
+	state := shownState(control, pressed)
+	return &state.Icon, state.Colors.Background()
+}
+
+func (f *classic) image(control ID, pressed bool) ID {
+	icon, _ := iconOf(control, pressed)
+	return idOf(*icon)
+}
+
+func (f *classic) imageText(control ID, pressed bool) string {
+	icon, _ := iconOf(control, pressed)
+	return f.icon(*icon)
+}
+
+func (f *classic) picture(control ID, pressed bool) (image.Image, error) {
+	field, _ := iconOf(control, pressed)
+	icon, inColor := *field, f.file.HasColor()
+	if icon == nil {
+		return nil, errNoImage
+	}
+	pixels, err := panel.Pixels(icon, inColor)
+	if err != nil {
+		return nil, err
+	}
+	width := int(icon.Width)
+	return &image.Paletted{Pix: pixels, Stride: width, Rect: image.Rect(0, 0, width, int(icon.Height)), Palette: panel.Palette(inColor)}, nil
+}
+
+func (f *classic) imageReader(control ID, pressed bool) func(path string) (ID, error) {
+	_, background := iconOf(control, pressed)
+	inColor := f.file.HasColor()
 	return func(path string) (ID, error) {
-		icon, err := readImage(path, background, inColor)
-		return idOf(icon), err
+		img, err := openImage(path, image.Pt(ccf.PanelWidth, ccf.PanelHeight))
+		if err != nil {
+			return ID{}, err
+		}
+		return idOf(newIcon(img, background, inColor)), nil
 	}
 }
 
-func (f *classic) setImage(button ID, pressed bool, image ID) changes {
-	state := shownState(button, pressed)
-	undo := changes{keep(&state.Icon)}
-	state.Icon, _ = image.record.(*ccf.Icon)
-	return undo
+func (f *classic) setImage(control ID, pressed bool, img ID) (changes, error) {
+	icon, _ := iconOf(control, pressed)
+	undo := changes{keep(icon)}
+	*icon, _ = img.record.(*ccf.Icon)
+	return undo, nil
 }
 
 func (f *classic) extender(device ID) uint8 { return device.record.(*ccf.Device).RFExtender }

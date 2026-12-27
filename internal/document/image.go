@@ -8,38 +8,52 @@ import (
 	"image/draw"
 	"image/png"
 
+	"golang.org/x/image/bmp"
+
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
-// readImage converts a PNG file to the nearest colours of the screen, pixel for
-// pixel. The background shows through transparent pixels, because an icon has
-// none.
-func readImage(path string, background uint8, inColor bool) (*ccf.Icon, error) {
+// openImage reads a PNG or a BMP file that is not larger than the limit.
+func openImage(path string, limit image.Point) (image.Image, error) {
 	data, err := read(path)
 	if large := tooLargeError(0); errors.As(err, &large) || errors.Is(err, ccf.ErrNotRegular) {
-		return nil, fmt.Errorf("%w: %w", errNotPNG, err)
+		return nil, fmt.Errorf("%w: %w", errNotImage, err)
 	}
 	if err != nil {
 		return nil, err
 	}
+	decodeConfig, decode := png.DecodeConfig, png.Decode
+	if bytes.HasPrefix(data, []byte("BM")) {
+		decodeConfig, decode = bmp.DecodeConfig, bmp.Decode
+	}
 	// A small file can hold a huge image, so check the size first.
-	config, err := png.DecodeConfig(bytes.NewReader(data))
+	config, err := decodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errNotPNG, err)
+		return nil, fmt.Errorf("%w: %w", errNotImage, err)
 	}
-	if config.Width > ccf.PanelWidth || config.Height > ccf.PanelHeight {
-		return nil, fmt.Errorf("it has %d × %d pixels, and the screen has %d × %d. Use a smaller image", config.Width, config.Height, ccf.PanelWidth, ccf.PanelHeight)
+	if config.Width < 1 || config.Height < 1 {
+		return nil, fmt.Errorf("%w: it has no pixels", errNotImage)
 	}
-	source, err := png.Decode(bytes.NewReader(data))
+	if config.Width > limit.X || config.Height > limit.Y {
+		return nil, fmt.Errorf("it has %d × %d pixels, and the screen has %d × %d. Use a smaller image", config.Width, config.Height, limit.X, limit.Y)
+	}
+	img, err := decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errNotPNG, err)
+		return nil, fmt.Errorf("%w: %w", errNotImage, err)
 	}
-	size, palette := image.Rect(0, 0, config.Width, config.Height), panel.Palette(inColor)
-	newIcon := ccf.NewIcon
+	return img, nil
+}
+
+// newIcon converts an image to the nearest colours of the screen, pixel for
+// pixel. The background shows through transparent pixels, because an icon has
+// none.
+func newIcon(source image.Image, background uint8, inColor bool) *ccf.Icon {
+	size, palette := image.Rectangle{Max: source.Bounds().Size()}, panel.Palette(inColor)
+	icon := ccf.NewIcon
 	var flat draw.Image = image.NewGray(size)
 	if inColor {
-		newIcon, flat = ccf.NewColorIcon, image.NewRGBA(size)
+		icon, flat = ccf.NewColorIcon, image.NewRGBA(size)
 	}
 	draw.Draw(flat, size, image.NewUniform(palette[background]), image.Point{}, draw.Src)
 	draw.Draw(flat, size, source, source.Bounds().Min, draw.Over)
@@ -49,5 +63,17 @@ func readImage(path string, background uint8, inColor bool) (*ccf.Icon, error) {
 			pixels = append(pixels, uint8(palette.Index(flat.At(x, y)))) //nolint:gosec // A palette has at most 256 colours.
 		}
 	}
-	return newIcon(uint16(config.Width), uint16(config.Height), pixels), nil //nolint:gosec // The screen limits the size.
+	return icon(uint16(size.Dx()), uint16(size.Dy()), pixels) //nolint:gosec // The screen limits the size.
+}
+
+// writeImage writes a PNG file.
+func writeImage(path string, img image.Image) error {
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return err
+	}
+	return reason(ccf.WriteChecked(path, out.Bytes(), nil, func(data []byte) error {
+		_, err := png.Decode(bytes.NewReader(data))
+		return err
+	}))
 }

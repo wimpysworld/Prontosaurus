@@ -156,6 +156,9 @@ func (c *checker) file(f *File) {
 		}
 	}
 	used := map[*Member]bool{}
+	for _, b := range f.images { // A save leaves out the images of deleted records.
+		used[b.Member] = true
+	}
 	for _, b := range f.Bitmaps {
 		used[b.Member] = true
 		if !c.placed[b] {
@@ -270,7 +273,7 @@ func (c *checker) bitmap(o owner, r Ref[Bitmap]) {
 		b.checked = true
 	}
 	if b.problem != nil {
-		c.report(ccf.Fault, o, "An image of this item is missing or damaged.", "Delete this item, or open a good copy of the file.",
+		c.report(ccf.Fault, o, "An image of this item is missing or damaged.", "Choose another image, or open a good copy of the file.",
 			"Bitmap %d: %v. Choose another image.", b.ID, b.problem)
 	}
 }

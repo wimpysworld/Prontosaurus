@@ -46,7 +46,7 @@ func (f *File) Encode() ([]byte, error) {
 	if len(faults) > 0 {
 		return nil, &ccf.ValidationError{Faults: faults}
 	}
-	text, err := f.encodeXML()
+	text, images, err := f.encodeXML()
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (f *File) Encode() ([]byte, error) {
 	if reason := f.ReadOnly(); reason != "" {
 		return nil, fmt.Errorf("the file is read-only, because %s", reason)
 	}
-	return f.archive(text)
+	return f.archive(text, images...)
 }
 
 // eol returns the line end that the XML has most.
@@ -69,22 +69,18 @@ func (f *File) eol() string {
 
 // archive returns the archive with another ConfigEdit.xml, or with the original
 // one when text is nil. Another one leaves out the images of deleted records.
-func (f *File) archive(text []byte) ([]byte, error) {
+// The new images go to the end.
+func (f *File) archive(text []byte, images ...*Member) ([]byte, error) {
 	r, err := zip.NewReader(bytes.NewReader(f.Archive), int64(len(f.Archive)))
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, err
 	}
 	deleted := map[string]bool{}
 	if text != nil {
-		for _, images := range [][]*Bitmap{f.images, f.Bitmaps} {
-			for _, b := range images {
-				if b.Member != nil {
-					deleted[memberKey(b.Member.Name)] = !slices.Contains(f.Bitmaps, b)
-				}
-			}
-		}
+		deleted = f.deletedMembers()
 	}
 	var out bytes.Buffer
+	var header zip.FileHeader // Of ConfigEdit.xml.
 	w := zip.NewWriter(&out)
 	for _, m := range r.File {
 		key := memberKey(strings.TrimPrefix(m.Name, "/"))
@@ -97,7 +93,18 @@ func (f *File) archive(text []byte) ([]byte, error) {
 			}
 			continue
 		}
-		if err := writeXML(w, m.FileHeader, text); err != nil {
+		header = m.FileHeader
+		if err := writeMember(w, header, text); err != nil {
+			return nil, err
+		}
+	}
+	slash := ""
+	if strings.HasPrefix(header.Name, "/") { // Then every image has one too.
+		slash = "/"
+	}
+	for _, m := range images {
+		header.Name = slash + m.Name
+		if err := writeMember(w, header, m.Data); err != nil {
 			return nil, err
 		}
 	}
@@ -110,14 +117,14 @@ func (f *File) archive(text []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// writeXML adds ConfigEdit.xml to an archive. The header has its name and date.
-func writeXML(w *zip.Writer, h zip.FileHeader, text []byte) error {
+// writeMember adds a member to an archive. The header has its name and date.
+func writeMember(w *zip.Writer, h zip.FileHeader, data []byte) error {
 	var packed bytes.Buffer
 	c, err := flate.NewWriter(&packed, flate.DefaultCompression)
 	if err != nil {
 		return err
 	}
-	if _, err := c.Write(text); err != nil {
+	if _, err := c.Write(data); err != nil {
 		return err
 	}
 	if err := c.Close(); err != nil {
@@ -125,8 +132,8 @@ func writeXML(w *zip.Writer, h zip.FileHeader, text []byte) error {
 	}
 	// Real files have no data descriptor, and CreateRaw adds none.
 	h.Method, h.Flags, h.Extra = zip.Deflate, 0, nil
-	h.CRC32 = crc32.ChecksumIEEE(text)
-	h.CompressedSize64, h.UncompressedSize64 = uint64(packed.Len()), uint64(len(text)) //nolint:gosec // No length is negative.
+	h.CRC32 = crc32.ChecksumIEEE(data)
+	h.CompressedSize64, h.UncompressedSize64 = uint64(packed.Len()), uint64(len(data)) //nolint:gosec // No length is negative.
 	member, err := w.CreateRaw(&h)
 	if err != nil {
 		return err
@@ -162,6 +169,7 @@ type writer struct {
 	patches []patch
 	ids     map[any]int // The ids of the new records.
 	tables  map[string]*table
+	images  []*Member // The files of the new image records.
 	eol     string
 	err     error // The first error in a new record.
 }
@@ -170,23 +178,28 @@ type writer struct {
 // can write.
 var ErrEncode = errors.New("the edits cannot be written")
 
-func (f *File) encodeXML() ([]byte, error) {
-	text, err := (&writer{file: f, ids: map[any]int{}, eol: f.eol()}).encode()
+// encodeXML also returns the members for the new image records.
+func (f *File) encodeXML() ([]byte, []*Member, error) {
+	w := &writer{file: f, ids: map[any]int{}, eol: f.eol()}
+	text, err := w.encode()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrEncode, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrEncode, err)
 	}
-	return text, nil
+	return text, w.images, nil
 }
 
-// Full says why the file has no place for a new part or a longer name, or
+// Full says why the file has no place for a new part, image or longer name, or
 // returns nil. It keeps 1 MiB free, because nothing checks the small edits.
 func (f *File) Full() error {
 	const limit = maxXMLSize - 1<<20
-	text, err := f.encodeXML()
+	text, images, err := f.encodeXML()
 	if err == nil && len(text) > limit {
 		err = fmt.Errorf("the file has no space for it, because its text can have only %d MiB", limit>>20)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return f.tooMany(text, images)
 }
 
 func (w *writer) encode() ([]byte, error) {
@@ -222,6 +235,7 @@ func (w *writer) encode() ([]byte, error) {
 			}
 		}
 	}
+	writeTable(w, f.Bitmaps, "Bitmaps")
 	writeTable(w, f.Items, "Items")
 	writeTable(w, f.Keys, "Keys")
 	writeTable(w, f.Pages, "Pages")
@@ -279,6 +293,9 @@ func (w *writer) record(r any, e *Element) {
 		if old, _ := parseSize(f.oldText(e, "Dimension")); old != r.Size.Value {
 			w.value(e, "Dimension", fmt.Sprintf("%d %d", r.Size.Value.Width, r.Size.Value.Height))
 		}
+		setRef(w, e, "BitmapNormal", r.BitmapNormal, "Bitmaps")
+		setRef(w, e, "BitmapPressed", r.BitmapPressed, "Bitmaps")
+		setRefs(w, e, "Bitmap", r.Bitmaps, "Bitmaps")
 		setRef(w, e, "Label", r.Label, "Strings")
 		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
 		setRefs(w, e, "Item", r.Items, "Items")
@@ -371,7 +388,7 @@ func (w *writer) insert(e *Element, at int, text string) {
 // each in the order of real files.
 var order = []string{
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
-	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "BitmapNormal", "BitmapPressed",
+	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "Bitmap", "BitmapNormal", "BitmapPressed",
 	"Label", "UDP_FunctionID", "ActionList", "KeyActionList", "Key",
 	ItemButton, ItemPanel, "TextAlignment",
 	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
@@ -486,11 +503,13 @@ func refID[T any, P recorder[T]](w *writer, r Ref[T], name string) int {
 	// The record can refer to itself or to later ones, so its id and its place
 	// come before its text.
 	t := w.tables[name]
-	t.last++
-	id, n := t.last, len(t.texts)
+	id, n, text := t.last+1, len(t.texts), ""
+	if image, ok := any(r.Target).(*Bitmap); ok {
+		id, text = w.newImage(image, id)
+	}
+	t.last = id
 	w.ids[r.Target] = id
 	t.texts = append(t.texts, "")
-	text := ""
 	switch target := any(r.Target).(type) {
 	case *String:
 		text = "<Value>" + escape(target.Raw.Value) + "</Value>"

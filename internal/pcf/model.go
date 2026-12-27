@@ -106,9 +106,10 @@ type File struct {
 	Devices     []*Device
 	Timers      []*Timer
 
-	source  []byte    // XML, and after it the text of parts.
-	parts   *Element  // The records that an added part starts from.
-	images  []*Bitmap // The original Bitmaps.
+	source  []byte             // XML, and after it the text of parts.
+	parts   *Element           // The records that an added part starts from.
+	images  []*Bitmap          // The original Bitmaps.
+	members map[string]*Member // The original members by memberKey.
 	damaged []*Member
 	foreign []int // The ids in elements that the model does not know.
 }

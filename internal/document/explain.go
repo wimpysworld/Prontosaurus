@@ -15,9 +15,10 @@ import (
 var ErrChanged = ccf.ErrChanged
 
 var (
-	errDamaged = errors.New("the file is damaged")
-	errNotPNG  = errors.New("it is not a PNG image that Prontosaurus can read")
-	errStart   = errors.New("the new configuration cannot be read")
+	errDamaged  = errors.New("the file is damaged")
+	errNotImage = errors.New("it is not a PNG or BMP image that Prontosaurus can read")
+	errNoImage  = errors.New("there is no image to export")
+	errStart    = errors.New("the new configuration cannot be read")
 )
 
 // tooLargeError has the limit in bytes that a file exceeds.
@@ -65,8 +66,8 @@ func Explain(err error, saving bool) Message {
 		m.Text = "This is a folder. Open a .ccf or .pcf file."
 	case errors.Is(err, ccf.ErrNotRegular):
 		m.Text = "This is not an ordinary file. Open a .ccf or .pcf file."
-	case errors.Is(err, errNotPNG): // Its cause can be the size of the file.
-		m.Text = "It is not a PNG image that Prontosaurus can read."
+	case errors.Is(err, errNotImage): // Its cause can be the size of the file.
+		m.Text = "It is not a PNG or BMP image that Prontosaurus can read."
 	case errors.As(err, &large):
 		m.Text = Capital(large.Error()) + ", so it is not a Pronto configuration."
 	case errors.Is(err, ccf.ErrOtherFile):

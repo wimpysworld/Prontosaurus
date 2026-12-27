@@ -65,7 +65,7 @@ func Decode(data []byte) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &File{Variant: variant, Comment: comment, Archive: data, XML: source.Data, Root: root}
+	f := &File{Variant: variant, Comment: comment, Archive: data, XML: source.Data, Root: root, members: members}
 	for _, m := range members {
 		if m.err != nil {
 			f.damaged = append(f.damaged, m)

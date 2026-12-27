@@ -30,6 +30,7 @@ func (f *ng) traits() Traits {
 	return Traits{
 		PanelWord: "page",
 		MaxSize:   math.MaxInt16,
+		HasImages: true,
 	}
 }
 
@@ -55,7 +56,7 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Images{}
 	}
-	return panel.DrawPage(controls, pressed, f.images)
+	return panel.DrawPage(controls, pressed, f.images, f.file.Variant.Grey())
 }
 
 func (f *ng) outline() *panel.Outline {
@@ -103,17 +104,7 @@ func (f *ng) sizeFixed(control ID) bool {
 
 func (f *ng) imageSized(control ID) bool { return f.sizeFixed(control) }
 
-// The form offers no images, extender or Pronto Hex for a Pronto NG file.
-
-func (f *ng) image(ID, bool) ID { return ID{} }
-
-func (f *ng) imageText(ID, bool) string { return "" }
-
-func (f *ng) imageReader(ID, bool) func(path string) (ID, error) {
-	return func(string) (ID, error) { return ID{}, errors.ErrUnsupported }
-}
-
-func (f *ng) setImage(ID, bool, ID) changes { return nil }
+// The form offers no extender or Pronto Hex for a Pronto NG file.
 
 func (f *ng) setCommand(ID, int, Step, string) (changes, error) {
 	return nil, errors.ErrUnsupported
