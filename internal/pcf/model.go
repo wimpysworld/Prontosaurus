@@ -197,6 +197,7 @@ type Item struct {
 	Label            Ref[String]
 	ActionList       Ref[ActionList]
 	Items            []Ref[Item] // The items of a frame.
+	NoFill           bool        // The page shows through a panel. Only version 4.1 has it.
 	System           bool        // A system function (GID) takes the place of the actions.
 }
 
@@ -264,7 +265,7 @@ type Action struct {
 	Kind       string
 	Name       Ref[String]   // The name of an IR code.
 	Code       Value[string] // An IR code in an undocumented Philips form.
-	FunctionID Value[string] // The function of a database code. A ProntoNEO control has it.
+	FunctionID Value[string] // The function of a database code or of a SPECIALACTION. A ProntoNEO control has it.
 	Settings   Ref[Settings] // The database of a database code.
 	Device     Ref[Device]   // The device of a jump or an alias.
 	Page       Ref[Page]
@@ -276,7 +277,7 @@ type Action struct {
 	Beep  Value[string]
 
 	// Kept is the element of a version 4.1 action that Prontosaurus can only copy,
-	// move and delete, such as SOUNDACTION. Kind is then empty.
+	// move and delete, such as SOUNDACTION. Kind is then empty, except for an IR code.
 	Kept string
 	// Texts are the name, brand, device, model and function of a MYDBCODE.
 	Texts [5]Ref[String]

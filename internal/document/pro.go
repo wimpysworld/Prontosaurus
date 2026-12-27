@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -51,9 +50,8 @@ func isProfessional(data []byte) bool {
 }
 
 func openProfessional(data []byte, path string) (Configuration, error) {
-	// A gallery and a file of the vendor editor have the same comment.
-	if path != "" && !strings.EqualFold(filepath.Ext(path), ".xcf") {
-		return Configuration{}, fmt.Errorf("%w: only a Professional file with the extension .xcf is a configuration", ccf.ErrOtherFile)
+	if err := needsXCF(path); err != nil {
+		return Configuration{}, err
 	}
 	file, err := xcf.Decode(data)
 	if err != nil {

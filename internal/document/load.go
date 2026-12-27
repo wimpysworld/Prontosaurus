@@ -99,6 +99,11 @@ func decode(data []byte, path string) (Configuration, error) {
 		if err != nil {
 			return Configuration{}, damaged(err)
 		}
+		if file.Variant.Family() == pcf.Pro41 {
+			if err := needsXCF(path); err != nil {
+				return Configuration{}, err
+			}
+		}
 		return Configuration{format: &ng{file: file, locked: file.ReadOnly()}, path: path, diagnostics: file.Validate()}, nil
 	}
 	file, err := ccf.Decode(data)

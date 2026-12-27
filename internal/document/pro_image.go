@@ -89,4 +89,3 @@ func (f *professional) setImage(control ID, pressed bool, img ID) (changes, erro
 	}
 	return f.checked(f.file.SetImage(lookIn(control), pressed, i))
 }
-

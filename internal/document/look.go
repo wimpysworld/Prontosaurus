@@ -259,6 +259,11 @@ func (f *ng) fonts() []string {
 		return []string{"None", "8 points", "10 points", "12 points", "14 points", "16 points", "18 points", "20 points"}
 	case f.neo():
 		return []string{"8 points", "10 points", "12 points"}
+	case f.pro41():
+		return []string{
+			"None", "8 points", "10 points", "12 points", "14 points", "16 points",
+			"18 points", "20 points", "22 points", "24 points", "28 points",
+		}
 	}
 	return []string{"None", "8 points", "10 points", "12 points", "14 points", "16 points"}
 }
@@ -269,6 +274,8 @@ func (f *ng) storedFonts() []pcf.Font {
 		return iprontoFonts
 	case f.neo():
 		return neoFonts
+	case f.pro41():
+		return pro41Fonts
 	}
 	return pageFonts
 }

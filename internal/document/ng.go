@@ -59,12 +59,12 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Images{}
 	}
-	return panel.DrawPage(controls, pressed, f.images, f.area(), f.greys(), f.ipronto())
+	return panel.DrawPage(controls, pressed, f.images, f.area(), f.greys(), f.ipronto() || f.pro41())
 }
 
 func (f *ng) outline() *panel.Outline {
 	switch {
-	case f.ipronto():
+	case f.ipronto(), f.pro41():
 		return panel.PlainRemote(f.area().Size())
 	case f.neo():
 		return panel.NEORemote
@@ -173,7 +173,7 @@ func (f *ng) keyList(device ID, object any) int {
 func (f *ng) kinds(ID, int) (kinds []Kind, names []string) {
 	kinds = []Kind{KindWait, KindButton, KindKey, KindPanel}
 	names = []string{"Wait", "Press a button", "Press a key", "Go to a page"}
-	if f.ipronto() { // No real file shows how an action names a hard key.
+	if f.ipronto() || f.pro41() { // No real file shows how an action names a hard key.
 		return []Kind{KindWait, KindButton, KindPanel}, []string{names[0], names[1], names[3]}
 	}
 	return kinds, names
@@ -210,8 +210,7 @@ func keepList(list ID) changes {
 
 func (f *ng) setPageSteps(list ID, steps []pcf.Ref[pcf.Action]) changes {
 	undo := keepList(list)
-	f.file.SetActions(list.record.(*pageList), steps)
-	return undo
+	return append(undo, f.file.SetActions(list.record.(*pageList), steps)...)
 }
 
 func (f *ng) insertStep(list ID, i int, s Step) (int, changes) {
@@ -419,7 +418,7 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 	case pcf.ActionBeep:
 		return StepText{Icon: "beep", Verb: "Beep"}
 	}
-	return unknownText()
+	return keptText(a)
 }
 
 // sizeNote says that an edit shows on other pages. It can be empty.
@@ -443,7 +442,8 @@ func (f *ng) kindWord(control ID) string { return itemWords[control.record.(*pcf
 // statusWords says what a status field shows.
 var statusWords = map[string]string{
 	"TIMESTATUS": "Time", "DATESTATUS": "Date", "BATTERYLEVELSTATUS": "Battery level",
-	"MODULENAMESTATUS": "Device name", "PAGENUMBERSTATUS": "Page number", "ACTIONPLAYSTATUS": "Actions that play",
+	"MODULENAMESTATUS": "Device name", "ACTIVITYNAMESTATUS": "Activity name", "WIFISTATUS": "Wi-Fi signal", "USBSTATUS": "USB connection",
+	"PAGENUMBERSTATUS": "Page number", "ACTIONPLAYSTATUS": "Actions that play",
 }
 
 func (f *ng) facts(p Part) []Fact {
@@ -483,6 +483,9 @@ func (f *ng) facts(p Part) []Fact {
 		}
 		if r.Status != "" {
 			look("Shows", cmp.Or(statusWords[r.Status], "A status that Prontosaurus does not know"))
+		}
+		if r.NoFill {
+			look("Background", "None. The page shows through.")
 		}
 		if r.SystemObject.Value != "" {
 			look("System function", plainWords(r.SystemObject.Value))

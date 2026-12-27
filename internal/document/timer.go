@@ -116,11 +116,16 @@ func (d *Document) SystemFields() []Field {
 // PartFields returns the settings of the selected device or hard key of a
 // Professional file, or nothing for any other selection.
 func (d *Document) PartFields() []Field {
-	f, ok := d.format.(*professional)
-	if !ok || !d.Panel.IsZero() {
+	if !d.Panel.IsZero() {
 		return nil
 	}
-	return d.unlessLocked(f.partFields(d.Device, d.List))
+	switch f := d.format.(type) {
+	case *professional:
+		return d.unlessLocked(f.partFields(d.Device, d.List))
+	case *ng: // Version 4.1.
+		return d.unlessLocked(f.keyFields(d.Device, d.List))
+	}
+	return nil
 }
 
 func (d *Document) unlessLocked(fields []Field) []Field {

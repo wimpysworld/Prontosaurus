@@ -382,6 +382,7 @@ func (d *decoder) item(i *Item) {
 		i.Label = ref(d, e, "Label", d.strings)
 		i.ActionList = ref(d, e, "ActionList", d.lists)
 		i.Items = refs(d, e, "Item", d.items)
+		i.NoFill = e.Child("NoFill") != nil
 		i.System = e.Child("GID") != nil
 		for _, s := range e.Children {
 			if i.Kind == ItemStatus && strings.HasSuffix(s.Name, "STATUS") {

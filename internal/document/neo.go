@@ -50,6 +50,9 @@ func (f *ng) ipronto() bool { return f.file.Variant.Family() == pcf.IPronto }
 // area returns the screen, and greys the number of its greys, or 0 for colour.
 func (f *ng) area() image.Rectangle {
 	size := f.file.PageSize()
+	if f.pro41() {
+		size = f.pro41Size()
+	}
 	return image.Rect(0, 0, size.Width, size.Height)
 }
 
@@ -67,6 +70,8 @@ func (f *ng) greys() int {
 
 func (f *ng) keyName(id int) string {
 	switch {
+	case f.pro41():
+		return pro41KeyName(id)
 	case !f.neo():
 		return keyNames[id]
 	case f.ipronto():

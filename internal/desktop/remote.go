@@ -79,7 +79,7 @@ func (v *screen) buildKeys(c *guigui.Context, a *guigui.ChildAdder) {
 	add(&card.title)
 	add(&card.detail)
 	setText(&card.title, "Keys without a place", theme.ink, 1, true)
-	setNote(&card.detail, "The drawing does not show these keys.")
+	setNote(&card.detail, "The outline does not show these keys.")
 	card.detail.SetScale(0.875)
 	for i, k := range loose {
 		name, count, subtle := card.names.At(i), card.counts.At(i), theme.subtle

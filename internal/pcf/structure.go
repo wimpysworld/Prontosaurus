@@ -190,7 +190,7 @@ func (f *File) AddDevice(name []byte) (*Device, []func()) {
 			continue
 		}
 		k := fresh(e, read.key)
-		if k.Kind == KeyFirm {
+		if k.Label.Element != nil {
 			k.Label.Target = newText(nil)
 		}
 		if k.ActionList.Element != nil {

@@ -27,11 +27,14 @@ type model struct {
 }
 
 // modelOf returns the name and the kind of a Professional remote from its type.
-func (f *professional) modelOf() string {
-	if strings.HasPrefix(f.file.Type, "TSW") {
-		return f.file.Type
+func modelOf(typ string) string {
+	switch {
+	case strings.HasPrefix(typ, "TSW"):
+		return typ
+	case typ == "9001":
+		return "RC9001"
 	}
-	return "TSU" + f.file.Type
+	return "TSU" + typ
 }
 
 // models holds the remotes that New makes a file for. Remotes that share a kind
@@ -67,6 +70,7 @@ var otherModels = []model{
 	{"TSU9200", projectMCF, 0, false},
 	{"TSU9300", "TSU9300", 0, false},
 	{"TSW9500", "TSW9500", 0, false},
+	{"RC9001", "RC9001", 0, false},
 }
 
 // Models returns the names of the remotes that New makes a file for.
@@ -117,10 +121,13 @@ func (d *Document) possible() []model {
 		}
 	case *ng:
 		kinds = []string{f.file.Variant.Type}
+		if f.pro41() {
+			kinds[0] = modelOf(kinds[0])
+		}
 	case *project:
 		kinds = []string{projectMCF}
 	case *professional:
-		kinds = []string{f.modelOf()}
+		kinds = []string{modelOf(f.file.Type)}
 	}
 	var possible []model
 	for _, m := range slices.Concat(models, otherModels) {
@@ -141,6 +148,9 @@ func (d *Document) RemoteFacts() string {
 		}
 		return "240 × 220 pixels, 4 greys, 7 hard keys"
 	case *ng:
+		if f.pro41() {
+			return f.pro41Facts()
+		}
 		if f.neo() {
 			keys := map[int]bool{}
 			for _, k := range f.file.Keys {

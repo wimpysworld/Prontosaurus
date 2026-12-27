@@ -85,7 +85,7 @@ func DrawPage(controls []Control, pressed bool, images Images, area image.Rectan
 		right, below := c.Bounds, c.Bounds
 		right.Min.X, below.Min.Y, below.Max.X = covered.Max.X, covered.Max.Y, min(covered.Max.X, c.Bounds.Max.X)
 		for _, r := range []image.Rectangle{right, below} {
-			if r.Min.X < r.Max.X && r.Min.Y < r.Max.Y {
+			if !i.NoFill && r.Min.X < r.Max.X && r.Min.Y < r.Max.Y {
 				draw.Draw(clip, r, image.NewUniform(opaque(background)), image.Point{}, draw.Src)
 			}
 		}

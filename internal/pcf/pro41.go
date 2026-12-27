@@ -84,8 +84,13 @@ func (d *decoder) pro41Action(a *Action) bool {
 			a.Kind = ActionDelay
 			a.Delay = value(d, parent, pro41Delay, strconv.Atoi)
 			return true
+		case ActionIRCode:
+			a.Kept = e.Name
 		case pro41Database, "UEICODE", "SOUNDACTION", "SPECIALACTION":
 			a.Kept = e.Name
+			if a.Kept == "SPECIALACTION" {
+				a.FunctionID = value(d, parent, a.Kept, parseText)
+			}
 			if a.Kept == pro41Database {
 				for n, name := range pro41Texts {
 					a.Texts[n] = ref(d, e, name, d.strings)
@@ -173,11 +178,8 @@ func (f *File) pro41Parts(items string) string {
 			if r.Target == nil || r.Target.Kind == "" {
 				continue
 			}
-			label := ""
-			if r.Target.Kind == KeyFirm {
-				label = "<Label id=\"0\"/>\n"
-			}
-			fmt.Fprintf(&b, "<KEY id=\"0\">\n<%s>\n%s</%[1]s>\n<KeyID>%[3]d</KeyID>\n</KEY>", r.Target.Kind, label, r.Target.KeyID.Value)
+			// A firm key of a real file without actions has no label.
+			fmt.Fprintf(&b, "<KEY id=\"0\">\n<%s>\n</%[1]s>\n<KeyID>%[2]d</KeyID>\n</KEY>", r.Target.Kind, r.Target.KeyID.Value)
 		}
 	}
 	b.WriteString("</Parts>")
