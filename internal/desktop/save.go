@@ -15,12 +15,13 @@ import (
 )
 
 // saveFile saves the document, as another file when the person asks for one.
+// A new file has no path, so its first save asks for one.
 // It runs then only when the file is safe on the disk.
 func (w *window) saveFile(another bool, then func()) {
 	if w.doc.File().IsZero() || w.busy() {
 		return
 	}
-	name := filepath.Base(w.doc.Path)
+	name := w.doc.FileName()
 	if at, problem := w.commitEntries(); at != nil {
 		w.failure = fmt.Sprintf("Cannot save %s. %s", name, problem)
 		w.focus = at
@@ -38,7 +39,9 @@ func (w *window) saveFile(another bool, then func()) {
 	}
 	edits, path := w.doc.Edits, w.doc.Path
 	find := func() (string, error) { return path, nil }
-	if another {
+	if path == "" {
+		find = choose(configurations("Save the configuration").SetStartFile(name).Save)
+	} else if another {
 		chooser := configurations("Save a copy of the configuration").SetStartFile(name)
 		if dir, err := filepath.Abs(filepath.Dir(path)); err == nil {
 			chooser.SetStartDir(dir)
@@ -66,7 +69,7 @@ func (w *window) leave(discard, again func()) {
 		discard()
 		return
 	}
-	w.question.removing, w.question.name = false, filepath.Base(w.doc.Path)
+	w.question.removing, w.question.name = false, w.doc.FileName()
 	w.question.discarded, w.question.again = discard, again
 }
 

@@ -21,6 +21,7 @@ type picker struct {
 	list         bw.List[int]
 
 	text    string
+	prompt  string // Takes the place of "Choose", for a list of commands.
 	names   []string
 	current int // An index in names, or -1.
 	pick    func(i int)
@@ -47,6 +48,8 @@ func (v *picker) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		setText(&v.value, v.names[v.current], theme.ink, 1, false)
 	case len(v.names) == 0:
 		setText(&v.value, "None to choose", theme.subtle, 1, false)
+	case v.prompt != "":
+		setText(&v.value, v.prompt, theme.ink, 1, false)
 	default:
 		setText(&v.value, "Choose", theme.subtle, 1, false)
 	}

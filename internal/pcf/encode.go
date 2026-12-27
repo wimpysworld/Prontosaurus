@@ -97,27 +97,7 @@ func (f *File) archive(text []byte) ([]byte, error) {
 			}
 			continue
 		}
-		var packed bytes.Buffer
-		c, err := flate.NewWriter(&packed, flate.DefaultCompression)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := c.Write(text); err != nil {
-			return nil, err
-		}
-		if err := c.Close(); err != nil {
-			return nil, err
-		}
-		// Real files have no data descriptor, and CreateRaw adds none.
-		h := m.FileHeader
-		h.Method, h.Flags, h.Extra = zip.Deflate, 0, nil
-		h.CRC32 = crc32.ChecksumIEEE(text)
-		h.CompressedSize64, h.UncompressedSize64 = uint64(packed.Len()), uint64(len(text)) //nolint:gosec // No length is negative.
-		member, err := w.CreateRaw(&h)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := member.Write(packed.Bytes()); err != nil {
+		if err := writeXML(w, m.FileHeader, text); err != nil {
 			return nil, err
 		}
 	}
@@ -128,6 +108,31 @@ func (f *File) archive(text []byte) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// writeXML adds ConfigEdit.xml to an archive. The header has its name and date.
+func writeXML(w *zip.Writer, h zip.FileHeader, text []byte) error {
+	var packed bytes.Buffer
+	c, err := flate.NewWriter(&packed, flate.DefaultCompression)
+	if err != nil {
+		return err
+	}
+	if _, err := c.Write(text); err != nil {
+		return err
+	}
+	if err := c.Close(); err != nil {
+		return err
+	}
+	// Real files have no data descriptor, and CreateRaw adds none.
+	h.Method, h.Flags, h.Extra = zip.Deflate, 0, nil
+	h.CRC32 = crc32.ChecksumIEEE(text)
+	h.CompressedSize64, h.UncompressedSize64 = uint64(packed.Len()), uint64(len(text)) //nolint:gosec // No length is negative.
+	member, err := w.CreateRaw(&h)
+	if err != nil {
+		return err
+	}
+	_, err = member.Write(packed.Bytes())
+	return err
 }
 
 // patch replaces a range of File.source.
@@ -218,6 +223,8 @@ func (w *writer) encode() ([]byte, error) {
 	writeTable(w, f.ActionLists, "ActionLists")
 	writeTable(w, f.Actions, "Actions")
 	roots := f.Root.child("Roots").child("ROOT").child("UserCF")
+	setRef(w, roots, "SystemModule", f.SystemDevice, "Modules")
+	setRef(w, roots, "Home", f.Home, "Modules")
 	setRef(w, roots, "Device", f.FirstDevice, "Modules")
 	setRef(w, roots, "TemplateModule", f.TemplateDevice, "Modules")
 	if w.err != nil {

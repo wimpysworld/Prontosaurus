@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -150,7 +151,7 @@ type Selection struct {
 // configuration data. They read the exported fields, and change them only
 // through the methods. Only the goroutine of the window uses it.
 type Document struct {
-	Path     string
+	Path     string // Empty until the first save of a new file.
 	Changed  bool
 	Edits    uint64 // The number of the present state. Undo and redo bring an old one back.
 	Revision uint64 // Grows with each change that a widget can show.
@@ -182,6 +183,18 @@ func (d *Document) Open(c Configuration) {
 
 // File returns the open file, or zero. Each load makes another one.
 func (d *Document) File() ID { return ID{d.format} }
+
+// FileName returns the name of the file, or a name to start from when it has no
+// path.
+func (d *Document) FileName() string {
+	if d.Path != "" {
+		return filepath.Base(d.Path)
+	}
+	if _, ok := d.format.(*ng); ok {
+		return "untitled.pcf"
+	}
+	return "untitled.ccf"
+}
 
 // ReadOnly returns why the file cannot change, or an empty string.
 func (d *Document) ReadOnly() string {

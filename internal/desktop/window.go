@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -31,7 +30,7 @@ func Run(path string) error {
 	return guigui.Run(w, &guigui.RunOptions{
 		Title:          appName,
 		RunGameOptions: &ebiten.RunGameOptions{X11ClassName: "prontosaurus", X11InstanceName: "prontosaurus"},
-		WindowSize:     image.Pt(1150, 760), WindowMinSize: image.Pt(940, 560), AppScale: 1.125,
+		WindowSize:     image.Pt(1150, 760), WindowMinSize: image.Pt(1020, 560), AppScale: 1.125,
 	})
 }
 
@@ -41,6 +40,7 @@ type window struct {
 	loading          <-chan loaded // Nil when no file is on its way.
 	failure          string
 	name, file       bw.Text
+	create           picker // The models that a new file can be for.
 	open, save, copy control
 	undo, redo       control
 	mocha, latte     control
@@ -74,7 +74,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&w.file)
 	if !w.doc.File().IsZero() {
 		// The mark comes first, because a narrow window cuts a long name.
-		if name := filepath.Base(w.doc.Path); w.doc.ReadOnly() != "" {
+		if name := w.doc.FileName(); w.doc.ReadOnly() != "" {
 			setText(&w.file, "Read-only: "+name, theme.subtle, 1, false)
 		} else if w.doc.Changed {
 			setText(&w.file, "Changed: "+name, theme.ink, 1, true)
@@ -85,6 +85,9 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		w.file.SetVerticalAlign(bw.VerticalAlignMiddle)
 	}
 
+	a.AddWidget(&w.create)
+	w.create.prompt, w.create.ring = "New", w.ring
+	w.create.set("", document.Models(), -1, w.newFile)
 	w.open.text = "Open"
 	w.open.act = func() { w.openFile(choose(configurations("Open a configuration").Load)) }
 	w.save.text, w.copy.text = "Save", "Save As"
@@ -117,7 +120,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	return nil
 }
 
-// controls returns the controls of the top bar.
+// controls returns the controls of the top bar, after the list of models.
 func (w *window) controls() []*control {
 	if w.doc.File().IsZero() {
 		return []*control{&w.open, &w.mocha, &w.latte}
@@ -127,7 +130,7 @@ func (w *window) controls() []*control {
 
 // stops returns the widgets in the order that Tab visits them.
 func (w *window) stops() []guigui.Widget {
-	var stops []guigui.Widget
+	stops := []guigui.Widget{&w.create}
 	for _, v := range w.controls() {
 		stops = append(stops, v)
 	}
@@ -323,6 +326,9 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		at.Y = bar.Min.Y + (bar.Dy()-size.Y)/2
 		l.LayoutWidget(stops[i], image.Rectangle{Min: at, Max: at.Add(size)})
 	}
+	size := image.Pt(3*u, w.open.Measure(c, guigui.Constraints{}).Y)
+	at.X -= size.X
+	l.LayoutWidget(&w.create, image.Rectangle{Min: at, Max: at.Add(size)}) // Its label gets no height.
 	name := image.Rect(bar.Min.X+u, bar.Min.Y, bar.Min.X+u+w.name.Measure(c, guigui.Constraints{}).X, bar.Max.Y)
 	l.LayoutWidget(&w.name, name)
 	l.LayoutWidget(&w.file, image.Rect(name.Max.X+u, bar.Min.Y, at.X-u/2, bar.Max.Y))

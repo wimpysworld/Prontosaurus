@@ -27,6 +27,20 @@ func (w *window) openFile(find func() (string, error)) {
 	})
 }
 
+// newFile opens a starting configuration for a model.
+func (w *window) newFile(model int) {
+	if w.busy() {
+		return
+	}
+	c, err := document.New(model)
+	if err != nil {
+		w.failure = "Cannot make a new configuration. " + document.Capital(err.Error()) + "."
+		return
+	}
+	w.failure = ""
+	w.leave(func() { w.doc.Open(c) }, func() { w.newFile(model) })
+}
+
 // importImage replaces one image of a button with a file that the person
 // chooses.
 func (w *window) importImage(button document.ID, pressed bool) {

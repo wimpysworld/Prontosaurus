@@ -33,6 +33,57 @@ func Load(path string) (Configuration, error) {
 	if err != nil {
 		return Configuration{}, err
 	}
+	return decode(data, path)
+}
+
+// models holds the remotes that New makes a file for. Remotes that share a kind
+// of Classic file have the same starting configuration.
+var models = []struct {
+	name  string
+	start func() ([]byte, error)
+}{
+	{"TS1000", greyCCF},
+	{"RU890", greyCCF},
+	{"RU940", greyCCF},
+	{"TSU6000", colorCCF},
+	{"RU970", colorCCF},
+	{"TSU3000", startNG("003")},
+	{"RU950", startNG("005")},
+	{"TSU3500", startNG("011")},
+	{"RU960", startNG("012")},
+	{"TSU7000", startNG("007")},
+	{"RU980", startNG("008")},
+	{"TSU7500", startNG("013")},
+	{"RU990", startNG("014")},
+}
+
+func greyCCF() ([]byte, error)  { return ccf.New(false) }
+func colorCCF() ([]byte, error) { return ccf.New(true) }
+
+func startNG(typ string) func() ([]byte, error) {
+	return func() ([]byte, error) { return pcf.New(typ) }
+}
+
+// Models returns the names of the remotes that New makes a file for.
+func Models() []string {
+	names := make([]string, len(models))
+	for i, m := range models {
+		names[i] = m.name
+	}
+	return names
+}
+
+// New returns a starting configuration for a model, by its index in Models. It
+// has no path.
+func New(model int) (Configuration, error) {
+	data, err := models[model].start()
+	if err != nil {
+		return Configuration{}, err
+	}
+	return decode(data, "")
+}
+
+func decode(data []byte, path string) (Configuration, error) {
 	if isNG(data) {
 		file, err := pcf.Decode(data)
 		if err != nil {
