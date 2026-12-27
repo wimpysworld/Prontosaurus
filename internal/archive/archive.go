@@ -163,6 +163,9 @@ func split(data []byte, comment string) ([]record, error) {
 	if end < 0 || !bytes.HasPrefix(data[end:], []byte("PK\x05\x06")) {
 		return nil, errForm
 	}
+	if !bytes.Equal(data[end+4:end+8], make([]byte, 4)) || !bytes.Equal(data[end+8:end+10], data[end+10:end+12]) {
+		return nil, errForm // The archive has more than one disk.
+	}
 	size, directory := binary.LittleEndian.Uint32(data[end+12:]), binary.LittleEndian.Uint32(data[end+16:])
 	if uint64(directory)+uint64(size) != uint64(end) {
 		return nil, errForm
