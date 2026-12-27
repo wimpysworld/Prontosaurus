@@ -23,7 +23,8 @@ var wrappers = map[string]string{
 
 // decoder keeps the first error and ignores later ones.
 type decoder struct {
-	err error
+	err     error
+	variant Variant
 
 	bitmaps  map[int]*Bitmap
 	settings map[int]*Settings
@@ -83,8 +84,12 @@ func Decode(data []byte) (*File, error) {
 			f.damaged = append(f.damaged, m)
 		}
 	}
-	d := &decoder{}
-	d.file(f, members)
+	d := &decoder{variant: variant}
+	if f.neo() {
+		d.neoFile(f, members)
+	} else {
+		d.file(f, members)
+	}
 	if d.err != nil {
 		return nil, prefixed(d.err)
 	}
@@ -277,10 +282,14 @@ func parseFont(s string) (Font, error) {
 	return Font{name, n[0]}, err
 }
 
+// memberOf returns the member of an image, or nil. The records have Windows paths.
+func memberOf(members map[string]*Member, path string) *Member {
+	return members[archive.Key(strings.ReplaceAll(strings.TrimPrefix(path, `.\`), `\`, "/"))]
+}
+
 func (d *decoder) bitmap(b *Bitmap, members map[string]*Member) {
 	b.FileName = value(d, b.Element, "FileName", parseText)
-	name := strings.ReplaceAll(strings.TrimPrefix(b.FileName.Value, `.\`), `\`, "/")
-	b.Member = members[archive.Key(name)]
+	b.Member = memberOf(members, b.FileName.Value)
 	for _, e := range b.Element.Children {
 		switch e.Name {
 		case "AlphaTransparency", "NoTransparency", "UpperLeftTransparency", "TransparentColorIndex":

@@ -11,6 +11,9 @@ import (
 // ReadOnly says why Encode cannot write an edit of this file. It returns an
 // empty string for a file that can change.
 func (f *File) ReadOnly() string {
+	if f.neo() {
+		return f.neoReadOnly()
+	}
 	for _, table := range []string{"ModuleExtDatas", "Actions", "ActionLists", "Strings", "Items", "Keys", "Pages", "Modules"} {
 		if f.Root.Child(table) == nil {
 			return "it has no " + table + " table"
@@ -210,6 +213,9 @@ func (f *File) canRewrite(a *Action) bool {
 	if a.Element == nil || a.edited {
 		return true
 	}
-	content := squeeze(f.actionContent(a, a.Device.ID, cmp.Or(a.Button.ID, a.Page.ID)))
+	content := squeeze(f.actionContent(a, a.Device.ID, cmp.Or(a.Button.ID, a.Page.ID, a.Name.ID)))
+	if f.neo() {
+		content = squeeze(f.neoActionContent(a, neoIDs{a.Device.ID, a.Page.ID, a.Button.ID}))
+	}
 	return content != "" && content == squeeze(f.text(a.Element.Content))
 }

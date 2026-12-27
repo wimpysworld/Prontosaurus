@@ -1,4 +1,5 @@
-// Package pcf reads, checks and writes Pronto NG (PCF) configurations.
+// Package pcf reads, checks and writes Pronto NG (PCF) configurations, and the
+// ProntoNEO (NCF) ones, which have the same records in another XML dialect.
 //
 // A PCF file is a ZIP archive with one XML file and its images. The archive
 // comment selects the variant. The XML holds tables of records that refer to
@@ -65,7 +66,7 @@ type Variant struct {
 }
 
 // older reports whether the file has the element forms of version 001.000.
-func (v Variant) older() bool { return v.Version == "001.000" }
+func (v Variant) older() bool { return v.Version == "001.000" && v.Family() == NG }
 
 // File is a decoded configuration.
 type File struct {
@@ -75,7 +76,7 @@ type File struct {
 	XML     []byte // The original ConfigEdit.xml.
 	Root    *Element
 
-	SystemDevice   Ref[Device]
+	SystemDevice   Ref[Device] // Pronto NG only.
 	Home           Ref[Device]
 	FirstDevice    Ref[Device]
 	TemplateDevice Ref[Device]
@@ -94,6 +95,7 @@ type File struct {
 	Devices     []*Device
 	Timers      []*Timer
 
+	lines   string             // The line end of the XML, or nothing.
 	source  []byte             // XML, and after it the text of parts.
 	parts   *Element           // The records that an added part starts from.
 	images  []*Bitmap          // The original Bitmaps.
@@ -253,7 +255,7 @@ type Action struct {
 	Kind       string
 	Name       Ref[String]   // The name of an IR code.
 	Code       Value[string] // An IR code in an undocumented Philips form.
-	FunctionID Value[string] // The function of a database code.
+	FunctionID Value[string] // The function of a database code. A ProntoNEO control has it.
 	Settings   Ref[Settings] // The database of a database code.
 	Device     Ref[Device]   // The device of a jump or an alias.
 	Page       Ref[Page]
@@ -263,6 +265,8 @@ type Action struct {
 	KeyID Value[int]
 	Delay Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
 	Beep  Value[string]
+
+	database *Settings // Of the device of a ProntoNEO database code.
 
 	edited bool // SetAction changed the record in its place.
 }

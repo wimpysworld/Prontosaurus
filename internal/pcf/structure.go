@@ -42,6 +42,10 @@ func (f *File) include(undo *[]func(), added *File) {
 
 // addParts puts the text that an added part starts from after the XML.
 func (f *File) addParts() error {
+	f.lines = f.eol()
+	if f.neo() {
+		return f.setParts([]byte(f.neoParts()))
+	}
 	system := ""
 	if f.Variant.Version == "003.001" {
 		system = "<SystemObject></SystemObject>\n"
@@ -109,7 +113,10 @@ func (f *File) addParts() error {
 		}
 		source = strings.NewReplacer(wrap...).Replace(source)
 	}
-	parts := []byte(strings.ReplaceAll(source, "\n", f.eol()))
+	return f.setParts([]byte(strings.ReplaceAll(source, "\n", f.lines)))
+}
+
+func (f *File) setParts(parts []byte) error {
 	root, err := archive.ParseXML(parts)
 	if err != nil {
 		return prefixed(err)
@@ -145,7 +152,7 @@ func fresh[T any, P recorder[T]](e *Element, read func(*T)) *T {
 func newText(raw []byte) *String { return &String{Raw: Value[[]byte]{Value: raw}} }
 
 func (f *File) newPage(name []byte) *Page {
-	p := fresh[Page](f.parts.Child("PAGE"), nil)
+	p := fresh[Page](cmp.Or(f.parts.Child("PAGE"), f.parts.Child("page")), nil)
 	p.Name.Target = newText(name)
 	return p
 }
@@ -153,6 +160,9 @@ func (f *File) newPage(name []byte) *Page {
 // AddDevice adds a device with the keys of a real one and with one page, at the
 // end of the main chain.
 func (f *File) AddDevice(name []byte) (*Device, []func()) {
+	if f.neo() {
+		return f.addNEODevice(name)
+	}
 	read := &decoder{}
 	s := fresh(f.parts.Child("MODULEEXTDATA"), read.setting)
 	p := f.newPage([]byte("New page"))
@@ -190,8 +200,14 @@ func (f *File) AddPage(d *Device, name []byte) (*Page, []func()) {
 
 // AddItem adds an ItemButton or an ItemPanel on top of the other items.
 func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
-	at := slices.IndexFunc(f.parts.Children, func(e *Element) bool { return e.Child(kind) != nil })
-	i := fresh(f.parts.Children[at], (&decoder{}).item)
+	var i *Item
+	if f.neo() {
+		i = fresh(f.parts.Child("item"), (&decoder{}).neoItem)
+		i.Kind = kind // The writer refuses a panel.
+	} else {
+		at := slices.IndexFunc(f.parts.Children, func(e *Element) bool { return e.Child(kind) != nil })
+		i = fresh(f.parts.Children[at], (&decoder{}).item)
+	}
 	i.Label.Target = newText(name)
 	if kind == ItemButton {
 		i.ActionList.Target = &ActionList{}
@@ -206,6 +222,8 @@ func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
 // an empty string. No known file has two timers.
 func (f *File) CannotAddTimer() string {
 	switch {
+	case f.neo():
+		return "This kind of file has no timers."
 	case f.Variant.older():
 		return "A Pronto NG file of version 001.000 cannot hold a new timer."
 	case len(f.Timers) > 0:
@@ -551,8 +569,8 @@ func CloneItems(items []*Item) []*Item {
 }
 
 // PasteItems puts copies of the items from CloneItems on top of a page. It
-// leaves out each action whose target is no longer in the file, and returns the
-// number of them.
+// leaves out each action whose target is no longer in the file, and each ProntoNEO
+// database code from another code database. It returns the number of them.
 func (f *File) PasteItems(d *Device, p *Page, items []*Item) (pasted []*Item, left int, undo []func()) {
 	c := &copier{made: map[any]any{}}
 	pasted = c.items(items)
@@ -565,6 +583,9 @@ func (f *File) PasteItems(d *Device, p *Page, items []*Item) (pasted []*Item, le
 		case ActionButtonAlias:
 			if _, ok := c.made[a.Button.Target]; ok {
 				a.Device.Target = d
+				if f.neo() {
+					a.Page.Target = p
+				}
 			} else if !slices.Contains(f.Items, a.Button.Target) {
 				return true
 			}
@@ -573,6 +594,8 @@ func (f *File) PasteItems(d *Device, p *Page, items []*Item) (pasted []*Item, le
 				return true
 			}
 		case ActionKeyAlias:
+		case ActionDatabaseCode:
+			return f.neo() && !sameDatabase(a.database, d.Settings.Target)
 		default:
 			return false
 		}
@@ -837,11 +860,17 @@ func (f *File) CannotDelete(part any) string {
 			return "it has a system function"
 		}
 	case *Device:
-		if part == f.SystemDevice.Target || part == f.Home.Target {
+		if part == f.SystemDevice.Target || part == f.Home.Target || f.neo() && part == f.startDevice() {
 			return "the remote needs it"
 		}
 		if _, all := f.chainOf(part); len(all) == 1 {
 			return "it is the only device in its list"
+		}
+	case *Page:
+		for _, d := range f.Devices {
+			if pages := d.PageChain(); f.neo() && len(pages) == 1 && pages[0] == part {
+				return "it is the only page of its device"
+			}
 		}
 	case *Timer:
 		if len(f.Timers) > 1 {
@@ -856,6 +885,9 @@ func (f *File) CannotDelete(part any) string {
 func (f *File) CannotCopy(part any) string {
 	if i, ok := part.(*Item); ok && i.System {
 		return "it has a system function"
+	}
+	if d, ok := part.(*Device); ok && f.neo() && d == f.startDevice() {
+		return "a remote can have only one start device"
 	}
 	return ""
 }

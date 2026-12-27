@@ -31,3 +31,18 @@ No vendor specification of the format is public. Each structure below follows re
 | IR `Code` form: a decimal count, then that number of hexadecimal bytes | All six files |
 
 The bytes in the example `Code` are invented and are not a valid signal. The example has fewer keys for each device than the 17 that a real file has.
+
+# ProntoNEO reference example
+
+`neo-example.ncf` is test data for a ProntoNEO (NCF) configuration, with the comment `Type:002`, `Version:001.000`. `neo.py` writes it, and needs only the Python standard library:
+
+```
+python3 -I neo.py ..
+```
+
+Prontosaurus wrote the labels, images and layout. The bytes of the learned code and the numbers of the code database are invented. Each structure follows real NCF files, which are not in this repository, with these exceptions:
+
+| Structure | Source |
+| --- | --- |
+| Action `0D33` | The vendor editor can write it. No real file has one |
+| Action `0DFF` | Invented, to test that an unknown action keeps its bytes |

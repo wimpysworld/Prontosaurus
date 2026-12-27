@@ -51,6 +51,7 @@ type checker struct {
 	placed map[any]bool
 	// use gets each action of each control, also when controls share a list.
 	use func(o owner, n int, a *Action)
+	neo bool // The file is a ProntoNEO one.
 }
 
 const goodCopy = "Open a good copy of the file."
@@ -110,12 +111,13 @@ func link[T any](c *checker, o owner, target string, r Ref[T]) {
 }
 
 func (c *checker) file(f *File) {
+	c.neo = f.neo()
 	file := owner{path: "file", place: ccf.WholeFile}
 	for _, root := range []struct {
 		name string
 		ref  Ref[Device]
 	}{{"system device", f.SystemDevice}, {"home device", f.Home}, {"first device", f.FirstDevice}} {
-		if root.ref.Target == nil {
+		if root.ref.Target == nil && (!c.neo || root.name != "system device") {
 			c.report(ccf.Fault, file, "The file has no "+root.name+".", goodCopy, "The %s does not exist. Open a good copy.", root.name)
 		}
 	}
@@ -250,6 +252,11 @@ func (c *checker) item(parent owner, i *Item) {
 	if i.Kind == "" {
 		c.report(ccf.Warning, o, "Prontosaurus does not know the kind of this control.", ccf.NoFix+" A save keeps the control.", "Its kind is unknown.")
 	}
+	if at, size := i.Position.Value, i.Size.Value; c.neo && i.Kind != "" &&
+		(at.X < 0 || at.Y < 0 || at.X+size.Width > neoWidth || at.Y+size.Height > neoHeight) {
+		c.report(ccf.Warning, o, "A part of this control is outside the page.", "Move the control, or make it smaller.",
+			"It is outside the page of %d x %d.", neoWidth, neoHeight)
+	}
 	link(c, o, "string", i.Label)
 	c.bitmap(o, i.BitmapNormal)
 	c.bitmap(o, i.BitmapPressed)
@@ -311,11 +318,16 @@ func (c *checker) action(o owner, n int, a *Action) {
 	link(c, o, "string", a.Name)
 	switch a.Kind {
 	case ActionIRCode:
-		if a.Code.Value == "" {
+		switch {
+		case a.Code.Value != "":
+		case c.neo: // A real file has one.
+			c.report(ccf.Warning, o, fmt.Sprintf("Action %d has no infrared code.", number), ccf.NoFix+" A save keeps the action.",
+				"Action %d has no IR code.", n)
+		default:
 			missing("IR code")
 		}
 	case ActionDatabaseCode:
-		if a.Settings.Target == nil {
+		if a.Settings.Target == nil && !c.neo {
 			missing("code database")
 		}
 	case ActionButtonAlias, ActionJump, ActionKeyAlias:
@@ -328,6 +340,9 @@ func (c *checker) action(o owner, n int, a *Action) {
 			missing("button")
 		case a.Kind == ActionJump && a.Page.Target == nil:
 			missing("page")
+		case a.Kind == ActionKeyAlias && a.Key() == nil && c.neo: // Real files have the number 0.
+			c.report(ccf.Warning, o, fmt.Sprintf("The hard key of action %d is not known.", number), "Choose another hard key, or delete the action.",
+				"Action %d points to the key %d, which its device does not have.", n, a.KeyID.Value)
 		case a.Kind == ActionKeyAlias && a.Key() == nil:
 			missing("key")
 		}

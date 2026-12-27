@@ -36,6 +36,9 @@ func parseComment(comment string) (Variant, error) {
 		return Variant{}, fmt.Errorf("%w: pcf: the archive comment %q is not a Pronto NG variant", ccf.ErrOtherFile, comment)
 	}
 	v := Variant{Type: match[1], Version: match[2]}
+	if v.Family() == NEO {
+		return v, nil
+	}
 	switch v.Version {
 	case "003.000", "003.001":
 		if slices.Contains(types, v.Type) {

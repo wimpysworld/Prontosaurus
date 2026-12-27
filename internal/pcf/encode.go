@@ -57,8 +57,11 @@ func (f *File) Encode() ([]byte, error) {
 	return f.archive(text, images...)
 }
 
-// eol returns the line end that the XML has most.
+// eol returns the line end that the XML has most. Some ProntoNEO files have none.
 func (f *File) eol() string {
+	if f.neo() && !bytes.Contains(f.XML, []byte("\n")) {
+		return ""
+	}
 	if 2*bytes.Count(f.XML, []byte("\r\n")) > bytes.Count(f.XML, []byte("\n")) {
 		return "\r\n"
 	}
@@ -93,7 +96,8 @@ type writer struct {
 	file   *File
 	ids    map[any]int // The ids of the new records.
 	tables map[string]*table
-	images []*Member // The files of the new image records.
+	pages  map[*Item]*Page // The page of each ProntoNEO button.
+	images []*Member       // The files of the new image records.
 	eol    string
 	err    error // The first error in a new record.
 }
@@ -128,6 +132,9 @@ func (f *File) Full() error {
 
 func (w *writer) encode() ([]byte, error) {
 	f := w.file
+	if f.neo() {
+		return w.encodeNEO()
+	}
 	w.tables = map[string]*table{
 		"Bitmaps":        newTable("BITMAP", f.Bitmaps),
 		"ModuleExtDatas": newTable("MODULEEXTDATA", f.Settings),
@@ -215,6 +222,10 @@ func writeTable[T any, P recorder[T]](w *writer, records []*T, name string) {
 // order of the calls, so the calls have the order of real files.
 func (w *writer) record(r any, e *Element) {
 	f := w.file
+	if f.neo() {
+		w.neoRecord(r, e)
+		return
+	}
 	switch r := r.(type) {
 	case *Item:
 		if r.Kind == "" {
@@ -319,6 +330,10 @@ var order = []string{
 	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
 	"StartActionList", "StopActionList", "Active",
 	"SETTINGS", "SystemModule", "Home", "Device", "TemplateModule", "UserTimer",
+	// The records of the ProntoNEO dialect.
+	"type", "color_normal", "color_txt_normal", "color_pressed", "color_txt_pressed", "font",
+	"position_x", "position_y", "dimension_width", "dimension_height", "bitmap_normal", "bitmap_pressed",
+	"name", "firstpage", "item", "next", "extdata", "key", "label", "udp_functionid", "gid", "actionlist", "chars", "action",
 }
 
 // place returns the offset of a new element in a control.
@@ -417,6 +432,10 @@ func refID[T any, P recorder[T]](w *writer, r Ref[T], name string) int {
 	}
 	if id, ok := w.ids[r.Target]; ok {
 		return id
+	}
+	if w.file.neo() { // Every new record has an id already.
+		w.err = cmp.Or(w.err, errNoRecord)
+		return 0
 	}
 	// The record can refer to itself or to later ones, so its id and its place
 	// come before its text.
