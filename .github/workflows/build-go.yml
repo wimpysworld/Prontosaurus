@@ -208,6 +208,7 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.apk
+            dist/*.pkg.tar.zst
             dist/*_checksums.txt
           if-no-files-found: error
 

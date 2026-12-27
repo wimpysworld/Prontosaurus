@@ -1,0 +1,65 @@
+package panel
+
+import (
+	"image"
+	"image/color"
+	"strings"
+	"sync"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
+)
+
+// dpi makes the labels as wide as Tonto's bitmap font on average.
+const dpi = 100
+
+// The font of the remote has no free licence, so the letters differ from it.
+var labelFont = sync.OnceValue(func() *opentype.Font {
+	f, err := opentype.Parse(gobold.TTF)
+	if err != nil {
+		panic(err) // The font is part of the program.
+	}
+	return f
+})
+
+// symbol replaces the characters that are pictures on the remote, such as a
+// clock or a sun, with the box for a missing letter. Latin-1 has unrelated
+// signs there.
+func symbol(r rune) rune {
+	if r >= 0x80 && r < 0xc0 {
+		return '\uffff'
+	}
+	return r
+}
+
+type labels map[int]font.Face
+
+func (l labels) face(points int) font.Face {
+	if l[points] == nil {
+		face, err := opentype.NewFace(labelFont(), &opentype.FaceOptions{Size: float64(points), DPI: dpi, Hinting: font.HintingFull})
+		if err != nil {
+			panic(err) // NewFace has no failing case.
+		}
+		l[points] = face
+	}
+	return l[points]
+}
+
+// draw centres each line. A long line is cut and never wraps.
+func (l labels) draw(dst *image.Paletted, bounds image.Rectangle, label string, points int, ink color.Color) {
+	face := l.face(points)
+	m := face.Metrics()
+	height := (m.Ascent + m.Descent).Ceil()
+	lines := strings.Split(strings.Map(symbol, label), "\n")
+	y := bounds.Min.Y + (bounds.Dy()-height*len(lines))/2 + m.Ascent.Ceil()
+	// The palette of dst turns soft edges into its nearest grey.
+	d := font.Drawer{Dst: dst, Src: image.NewUniform(ink), Face: face}
+	for _, line := range lines {
+		width := d.MeasureString(line).Ceil()
+		d.Dot = fixed.P(bounds.Min.X+(bounds.Dx()-width)/2, y)
+		d.DrawString(line)
+		y += height
+	}
+}

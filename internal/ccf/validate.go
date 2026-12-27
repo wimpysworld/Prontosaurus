@@ -16,7 +16,8 @@ const (
 	PanelHeight = 220
 
 	maxCount = 0xff   // Strings, children and actions have a one-byte count.
-	maxSize  = 0xffff // Icons and IR codes have a two-byte size.
+	maxSize  = 0xffff // Icons have a two-byte size.
+	maxIR    = 0x7fff // IR codes too, but Tonto reads it as a signed number.
 )
 
 // Severity tells whether a diagnostic prevents a save.
@@ -145,7 +146,7 @@ func (f *File) check() ([]Diagnostic, []byte) {
 
 	data, err := f.encode()
 	if err != nil {
-		c.report(Fault, file, "%v. Undo the edit.", err)
+		c.report(Fault, file, "%v. Open the file again, and change only positions and sizes.", err)
 	} else if len(data) > ru940Memory {
 		c.report(Fault, file, "The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", len(data), ru940Memory)
 	}
@@ -188,7 +189,7 @@ func (c *checker) children(parent owner, children []Child, width, height int) {
 		var o owner
 		var w, h uint16
 		if (child.Frame != nil && child.Type != ChildFrame) || (child.Button != nil && child.Type != ChildButton) {
-			c.report(Fault, parent, "Control %d has the wrong type, so a save loses it. Undo the edit.", i+1)
+			c.report(Fault, parent, "Control %d has the wrong type, so a save loses it. Open the file again.", i+1)
 		}
 		switch {
 		case child.Frame != nil:
@@ -276,7 +277,7 @@ func (c *checker) checkActions(owned ownedActions) {
 				continue
 			}
 			c.name(owned.owner, "IR code name", a.IRCode.Name)
-			if fixedSizes[kindIRCode]+len(a.IRCode.Data) > maxSize {
+			if fixedSizes[kindIRCode]+len(a.IRCode.Data) > maxIR {
 				c.report(Fault, owned.owner, "The IR code of action %d is too long. Shorten it.", i+1)
 			}
 		case ActionTimer:

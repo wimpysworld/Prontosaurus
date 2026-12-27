@@ -7,6 +7,19 @@ const (
 	iconCompressed = 0x8000
 )
 
+// NewIcon returns an uncompressed image with four levels. pixels has the form
+// that Pixels returns, and Validate limits the size.
+func NewIcon(width, height uint16, pixels []uint8) *Icon {
+	w := int(width)
+	stride := (w + 7) / 8 * 2
+	data := make([]byte, stride*int(height))
+	for i, level := range pixels {
+		x, y := i%w, i/w
+		data[y*stride+x/4] |= (level & 3) << (6 - x%4*2)
+	}
+	return &Icon{Width: width, Height: height, Type: iconFourLevels, Data: data}
+}
+
 // Compressed reports whether Data is run-length encoded.
 func (i *Icon) Compressed() bool { return i.Type&iconCompressed != 0 }
 
@@ -23,11 +36,10 @@ func (i *Icon) Pixels() ([]uint8, error) {
 	case fourLevels:
 		pixels = i.unpackRows((int(i.Width)+7)/8*2, 2, [4]uint8{0, 1, 2, 3})
 	default:
-		// The bit meaning is unresolved: ccf-schema.txt says that 1 is the
-		// foreground, and Tonto draws 1 as the background. This follows the
-		// schema.
+		// Tonto draws a set bit as the background. ccf-schema.txt says the
+		// opposite, but then the drawings of a real layout are negatives.
 		foreground, background := uint8(i.Type>>9&3), uint8(i.Type>>11&3)
-		pixels = i.unpackRows((int(i.Width)+7)/8, 1, [4]uint8{background, foreground})
+		pixels = i.unpackRows((int(i.Width)+7)/8, 1, [4]uint8{foreground, background})
 	}
 	if int64(len(pixels)) != int64(i.Width)*int64(i.Height) {
 		return nil, i.fail("size", int64(i.Length), "too little data for the width and height")

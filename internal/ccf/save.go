@@ -2,6 +2,7 @@ package ccf
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,14 +17,18 @@ func (f *File) Save(path string) (err error) {
 	if err != nil {
 		return err
 	}
-	mode := fs.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	// The umask of the person limits a new file. A copy of an existing file is
+	// private until it gets the mode of that file.
+	existing, err := os.Stat(path)
+	mode := fs.FileMode(0o600)
+	if errors.Is(err, fs.ErrNotExist) {
+		mode = 0o666
+	} else if err != nil {
 		return err
 	}
 
-	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	name := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+rand.Text())
+	temp, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // The person chose the path.
 	if err != nil {
 		return err
 	}
@@ -36,9 +41,6 @@ func (f *File) Save(path string) (err error) {
 	if _, err := temp.Write(data); err != nil {
 		return err
 	}
-	if err := temp.Chmod(mode); err != nil {
-		return err
-	}
 	if err := temp.Sync(); err != nil {
 		return err
 	}
@@ -47,6 +49,11 @@ func (f *File) Save(path string) (err error) {
 	}
 	if err := checkCopy(temp.Name(), data); err != nil {
 		return fmt.Errorf("the saved copy is not valid, so %s is unchanged: %w", path, err)
+	}
+	if existing != nil {
+		if err := os.Chmod(temp.Name(), existing.Mode().Perm()); err != nil {
+			return err
+		}
 	}
 	return os.Rename(temp.Name(), path)
 }

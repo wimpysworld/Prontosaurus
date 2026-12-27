@@ -96,7 +96,7 @@ After a load, `postDecode` calls `setCapability`. That call sets `attrPos` to 64
 | `size` | N2 | Includes its own 8-byte header. Unsigned, so the maximum data is 65,527 bytes. |
 | Row padding, four levels | "Padded to the byte boundary" | Padded to a **16-bit** boundary. Real file: all 413 uncompressed four-level icons fit this rule, and 184 of them do not fit the byte rule. |
 | Row padding, two levels | Byte boundary | Byte boundary. One extra byte makes the total data length even. Real file: widths 35 and 135. |
-| Two-level bits | 1 = foreground | `load2Color` maps 1 to the **background** value. Unresolved. The example has no two-level icon. |
+| Two-level bits | 1 = foreground | `load2Color` maps 1 to the **background** value. Real file: the drawings are negatives with the schema's meaning, so the reader follows Tonto. The example has no two-level icon. |
 | Compressed run | High bit set, bits 2-6 are the count minus 4, colour in bits 0-1 | The same, 4 to 35 pixels. Tonto's encoder stops at 32. |
 | Compressed literal | Three pixels in bits 5-4, 3-2 and 1-0 | The same. Bit 6 is ignored. |
 
@@ -161,4 +161,4 @@ Tonto checks the memory limit only on download to a remote, not on save. It does
 
 - No physical RU940 or ProntoEdit has opened the example.
 - "Real file" above means one RU940 configuration from the Remote Central archive. It has no licence, so it is not in this repository.
-- The header without timers and the bit meaning of two-level icons are unresolved.
+- The header without timers is unresolved.
