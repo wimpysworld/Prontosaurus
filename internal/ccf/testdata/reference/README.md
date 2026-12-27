@@ -119,7 +119,7 @@ After a load, `postDecode` calls `setCapability`. That call sets `attrPos` to 64
 
 ### Timers
 
-- Both sources agree on the 34-byte record. `Z1` means an inline record, which the schema legend omits.
+- Both sources agree on the 30-byte record. `Z1` means an inline record, which the schema legend omits.
 
 ### IR codes
 

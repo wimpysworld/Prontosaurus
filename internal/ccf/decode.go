@@ -1,0 +1,330 @@
+package ccf
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// FormatError describes a value that Decode or Icon.Pixels cannot accept.
+type FormatError struct {
+	Offset int    // File offset of the bad value.
+	Record string // Record that holds the value, with its name if it has one.
+	Field  string
+	Value  int64
+	Reason string
+}
+
+func (e *FormatError) Error() string {
+	return fmt.Sprintf("ccf: offset %d: %s: %s is %d: %s", e.Offset, e.Record, e.Field, e.Value, e.Reason)
+}
+
+type recordKind uint8
+
+const (
+	kindNone recordKind = iota
+	kindHeader
+	kindString
+	kindIcon
+	kindIRCode
+	kindActionList
+	kindButton
+	kindFrame
+	kindPanel
+	kindDevice
+	kindTimer
+)
+
+var kindNames = [...]string{
+	kindNone: "", kindHeader: "header", kindString: "string", kindIcon: "icon",
+	kindIRCode: "IR code", kindActionList: "action list", kindButton: "button",
+	kindFrame: "frame", kindPanel: "panel", kindDevice: "device", kindTimer: "timer",
+}
+
+// fixedSizes excludes string bytes, image and IR data, and list items.
+var fixedSizes = [...]int{
+	kindHeader: 74, kindString: 1, kindIcon: 8, kindIRCode: 6, kindActionList: 2,
+	kindButton: 38, kindFrame: 20, kindPanel: 10, kindDevice: 65, kindTimer: 30,
+}
+
+const (
+	itemSize = 9 // An action or a child.
+	crcSize  = 2
+	// tontoHeaderSize is the header length that Tonto writes. ProntoEdit
+	// files have records from offset 74.
+	tontoHeaderSize = 76
+
+	timerHeaderAttrPos = 64
+	// unsupportedCapabilities are the colour, Marantz and UDB bits. Each one
+	// changes the size of a record.
+	unsupportedCapabilities = 0x00040b00
+)
+
+type record interface {
+	decode(c *cursor)
+	setSpan(s Span)
+}
+
+func (s *Span) setSpan(v Span) { *s = v }
+
+type pending struct {
+	record record
+	cursor *cursor
+}
+
+// decoder keeps the first error and ignores later ones.
+type decoder struct {
+	data    []byte
+	end     int          // Offset of the CRC. Records end before it.
+	owner   []recordKind // The kind of record that covers each byte.
+	objects map[int]record
+	queue   []pending
+	// nested holds the links that must not form a cycle, by the offset of the
+	// record that contains them.
+	nested map[int][]ref
+	err    error
+}
+
+// Decode reads a configuration. It returns a *FormatError for a file with a
+// structural fault or an unsupported format.
+func Decode(data []byte) (*File, error) {
+	if err := checkFormat(data); err != nil {
+		return nil, err
+	}
+	data = bytes.Clone(data)
+	end := len(data) - crcSize
+	d := &decoder{
+		data:    data,
+		end:     end,
+		owner:   make([]recordKind, end),
+		objects: map[int]record{},
+		nested:  map[int][]ref{},
+	}
+	f := &File{data: data, StoredCRC: binary.BigEndian.Uint16(data[end:])}
+	d.claim(Span{Length: fixedSizes[kindHeader]}, kindHeader)
+	f.Header.decode(&cursor{d: d, kind: kindHeader})
+	// A queue keeps the stack flat when frames nest deeply.
+	for len(d.queue) > 0 && d.err == nil {
+		last := len(d.queue) - 1
+		next := d.queue[last]
+		d.queue = d.queue[:last]
+		next.record.decode(next.cursor)
+	}
+	if d.err == nil {
+		d.checkCycles()
+	}
+	if d.err != nil {
+		return nil, d.err
+	}
+	f.Header.Span = d.headerSpan()
+	f.Header.ReservedTail = slices.Clip(data[72:f.Header.Length])
+	f.Opaque = d.opaque()
+	return f, nil
+}
+
+func checkFormat(data []byte) error {
+	fail := func(offset int, field string, value int64, format string, args ...any) error {
+		return &FormatError{offset, "header", field, value, fmt.Sprintf(format, args...)}
+	}
+	u32 := func(offset int) uint32 { return binary.BigEndian.Uint32(data[offset:]) }
+
+	if len(data) >= 12 && string(data[8:12]) == "MLZO" {
+		return fail(8, "magic", int64(u32(8)), "compressed CCF is not supported")
+	}
+	if len(data) < fixedSizes[kindHeader]+crcSize {
+		return fail(0, "file size", int64(len(data)), "the file is too short for a header and a CRC")
+	}
+	if string(data[8:16]) != "@\xa5Z@_CCF" {
+		return fail(8, "magic", int64(u32(8)), "this is not a CCF file")
+	}
+	if string(data[32:36]) != "CCF\x00" {
+		return fail(32, "second magic", int64(u32(32)), "this is not a CCF file")
+	}
+	if v := u32(36); v&unsupportedCapabilities != 0 {
+		return fail(36, "capability", int64(v), "unsupported colour, Marantz or UDB model (0x%08x)", v)
+	}
+	if v := u32(44); v != timerHeaderAttrPos {
+		return fail(44, "attribute position", int64(v), "unsupported header without timers")
+	}
+	for _, offset := range []int{16, 40} {
+		if v := int64(u32(offset)); v != int64(len(data)-crcSize) {
+			return fail(offset, "CRC position", v, "does not match the file of %d bytes", len(data))
+		}
+	}
+	return nil
+}
+
+func (d *decoder) headerSpan() Span {
+	length := fixedSizes[kindHeader]
+	if d.end >= tontoHeaderSize && d.owner[length] == kindNone && d.owner[length+1] == kindNone {
+		length = tontoHeaderSize
+		d.claim(Span{Length: length}, kindHeader)
+	}
+	return Span{Length: length}
+}
+
+func (d *decoder) opaque() []Span {
+	var spans []Span
+	for i, kind := range d.owner {
+		switch {
+		case kind != kindNone:
+		case i > 0 && d.owner[i-1] == kindNone:
+			spans[len(spans)-1].Length++
+		default:
+			spans = append(spans, Span{Offset: i, Length: 1})
+		}
+	}
+	return spans
+}
+
+func (d *decoder) claim(s Span, kind recordKind) {
+	for i := range s.Length {
+		d.owner[s.Offset+i] = kind
+	}
+}
+
+// ref is a pointer field that is not yet resolved.
+type ref struct {
+	owner  *cursor
+	offset int
+	field  string
+	target uint32
+}
+
+func (r ref) fail(format string, args ...any) {
+	r.owner.fail(r.offset, r.field, int64(r.target), format, args...)
+}
+
+// load returns the object at the target of r, or nil for a null pointer. A new
+// object is only placed here, and the queue decodes its fields later.
+func load[T any, P interface {
+	*T
+	record
+}](r ref, kind recordKind) P {
+	d := r.owner.d
+	if r.target == 0 || d.err != nil {
+		return nil
+	}
+	if int64(r.target) >= int64(len(d.data)) {
+		r.fail("target is outside the file of %d bytes", len(d.data))
+		return nil
+	}
+	start := int(r.target)
+	if known, ok := d.objects[start]; ok {
+		object, ok := known.(P)
+		if !ok {
+			r.fail("target is used as %s and as %s", kindNames[d.owner[start]], kindNames[kind])
+		}
+		return object
+	}
+	c := &cursor{d: d, kind: kind, start: start, pos: start}
+	span, ok := d.place(r, c)
+	if !ok {
+		return nil
+	}
+	object := P(new(T))
+	object.setSpan(span)
+	c.end = start + span.Length
+	d.objects[start] = object
+	if kind == kindString {
+		// Names must be ready at once, because errors use them.
+		object.decode(c)
+	} else {
+		d.queue = append(d.queue, pending{object, c})
+	}
+	return object
+}
+
+// place measures the record that c points to and claims its bytes. Claiming
+// before decoding limits the total work to the size of the file.
+func (d *decoder) place(r ref, c *cursor) (Span, bool) {
+	fixed := fixedSizes[c.kind]
+	if c.start < fixedSizes[kindHeader] {
+		r.fail("target is inside the header")
+		return Span{}, false
+	}
+	if !d.fits(r, c, fixed) {
+		return Span{}, false
+	}
+	length := d.measure(c, fixed)
+	if d.err != nil || !d.fits(r, c, length) {
+		return Span{}, false
+	}
+	span := Span{Offset: c.start, Length: length}
+	for _, kind := range d.owner[c.start : c.start+length] {
+		if kind != kindNone {
+			r.fail("target %s of %d bytes overlaps another record (%s)", kindNames[c.kind], length, kindNames[kind])
+			return Span{}, false
+		}
+	}
+	d.claim(span, c.kind)
+	return span, true
+}
+
+func (d *decoder) fits(r ref, c *cursor, length int) bool {
+	if length > d.end-c.start {
+		r.fail("target %s of %d bytes runs past the end of the data at %d", kindNames[c.kind], length, d.end)
+		return false
+	}
+	return true
+}
+
+func (d *decoder) measure(c *cursor, fixed int) int {
+	switch c.kind {
+	case kindString:
+		return fixed + int(d.data[c.start])
+	case kindIcon, kindIRCode:
+		size := int(binary.BigEndian.Uint16(d.data[c.start:]))
+		if size < fixed {
+			c.fail(c.start, "size", int64(size), "smaller than the %d bytes before the data", fixed)
+		}
+		return size
+	case kindActionList, kindFrame, kindPanel:
+		// The two counts are the last fixed fields of all three records.
+		at := c.start + fixed - 2
+		count1, count2 := d.data[at], d.data[at+1]
+		if count1 != count2 {
+			c.fail(at+1, "second count", int64(count2), "does not match the first count %d", count1)
+		}
+		return fixed + int(count1)*itemSize
+	default:
+		return fixed
+	}
+}
+
+// checkCycles walks the lists and the nested frames depth first.
+func (d *decoder) checkCycles() {
+	type visit struct{ record, next int }
+	const active, done = 1, 2
+	state := map[int]int{}
+	for _, start := range slices.Sorted(maps.Keys(d.nested)) {
+		if state[start] != 0 {
+			continue
+		}
+		state[start] = active
+		stack := []visit{{record: start}}
+		for len(stack) > 0 {
+			top := &stack[len(stack)-1]
+			links := d.nested[top.record]
+			if top.next == len(links) {
+				state[top.record] = done
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			link := links[top.next]
+			top.next++
+			target := int(link.target)
+			switch state[target] {
+			case active:
+				link.fail("target closes a cycle")
+				return
+			case done:
+			default:
+				state[target] = active
+				stack = append(stack, visit{record: target})
+			}
+		}
+	}
+}
