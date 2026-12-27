@@ -64,8 +64,12 @@ const (
 
 type record interface {
 	decode(c *cursor)
+	encode(e *encoded)
+	span() Span
 	setSpan(s Span)
 }
+
+func (s *Span) span() Span { return *s }
 
 func (s *Span) setSpan(v Span) { *s = v }
 
@@ -121,6 +125,10 @@ func Decode(data []byte) (*File, error) {
 	f.Header.Span = d.headerSpan()
 	f.Header.ReservedTail = slices.Clip(data[72:f.Header.Length])
 	f.Opaque = d.opaque()
+	f.starts = map[int]bool{0: true}
+	for start := range d.objects {
+		f.starts[start] = true
+	}
 	return f, nil
 }
 
@@ -136,10 +144,10 @@ func checkFormat(data []byte) error {
 	if len(data) < fixedSizes[kindHeader]+crcSize {
 		return fail(0, "file size", int64(len(data)), "the file is too short for a header and a CRC")
 	}
-	if string(data[8:16]) != "@\xa5Z@_CCF" {
+	if string(data[8:16]) != firstMagic {
 		return fail(8, "magic", int64(u32(8)), "this is not a CCF file")
 	}
-	if string(data[32:36]) != "CCF\x00" {
+	if string(data[32:36]) != secondMagic {
 		return fail(32, "second magic", int64(u32(32)), "this is not a CCF file")
 	}
 	if v := u32(36); v&unsupportedCapabilities != 0 {
@@ -148,7 +156,7 @@ func checkFormat(data []byte) error {
 	if v := u32(44); v != timerHeaderAttrPos {
 		return fail(44, "attribute position", int64(v), "unsupported header without timers")
 	}
-	for _, offset := range []int{16, 40} {
+	for _, offset := range []int{firstCRCPos, secondCRCPos} {
 		if v := int64(u32(offset)); v != int64(len(data)-crcSize) {
 			return fail(offset, "CRC position", v, "does not match the file of %d bytes", len(data))
 		}

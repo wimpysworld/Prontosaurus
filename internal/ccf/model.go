@@ -1,8 +1,11 @@
-// Package ccf reads Classic (CCF) Philips Pronto configurations for the RU940.
+// Package ccf reads, checks and writes Classic (CCF) Philips Pronto
+// configurations for the RU940.
 //
 // Decode returns one Go object for each record in the file, so records that
 // share a target share its pointer. Byte slices in the model refer to the
-// decoder's copy of the file and must not be modified.
+// decoder's copy of the file and must not be modified. To edit the
+// configuration, change a field or replace a record with a new one. A new
+// record has a zero Span.
 package ccf
 
 // Span is the position of a record in the file.
@@ -21,7 +24,8 @@ type File struct {
 	// covers.
 	Opaque []Span
 
-	data []byte
+	data   []byte
+	starts map[int]bool // The offset of each record, with the header.
 }
 
 // Header is the record at the start of the file.
@@ -84,6 +88,11 @@ const (
 	KeyMute
 	keyCount
 )
+
+// KeyNames holds the names of the hard keys.
+var KeyNames = [keyCount]string{
+	"left", "right", "volume down", "volume up", "channel down", "channel up", "mute",
+}
 
 // Device is a home, device or macro entry.
 type Device struct {
@@ -249,9 +258,11 @@ type Icon struct {
 }
 
 // ComputeCRC returns the CRC-16/XMODEM of the bytes before the stored CRC.
-func (f *File) ComputeCRC() uint16 {
+func (f *File) ComputeCRC() uint16 { return crc16(f.data[:f.Header.CRCPos]) }
+
+func crc16(data []byte) uint16 {
 	var crc uint16
-	for _, b := range f.data[:f.Header.CRCPos] {
+	for _, b := range data {
 		crc ^= uint16(b) << 8
 		for range 8 {
 			carry := crc&0x8000 != 0

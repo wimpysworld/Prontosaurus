@@ -139,12 +139,14 @@ func (d *Device) decode(c *cursor) {
 	d.Attributes = c.u8()
 }
 
+// hiddenPanel is a flag in the name pointer of a panel.
+const hiddenPanel = 1 << 31
+
 func (p *Panel) decode(c *cursor) {
-	const hidden = 1 << 31
 	next := c.nestedRef("next panel")
 	name := c.ref("name")
-	p.Hidden = name.target&hidden != 0
-	name.target &^= hidden
+	p.Hidden = name.target&hiddenPanel != 0
+	name.target &^= hiddenPanel
 	p.Name = name.string()
 	c.name = p.Name
 	p.Next = next.panel()
