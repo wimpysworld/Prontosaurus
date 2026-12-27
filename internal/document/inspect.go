@@ -242,7 +242,7 @@ func (d *Document) StepShared(a Axis, n int) error {
 	if err != nil {
 		return err
 	}
-	verb, least, most := "Moved", math.MinInt16, math.MaxInt16
+	verb, least, most := "Moved", math.MinInt16, d.Traits().MaxPlace
 	if a.isSize() {
 		if locked := d.SizeLocked(); locked != "" {
 			return errors.New(strings.TrimSuffix(locked, "."))

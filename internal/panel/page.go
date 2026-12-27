@@ -12,10 +12,13 @@ import (
 // PageBounds is the screen of every Pronto NG remote.
 var PageBounds = image.Rect(0, 0, 240, 320)
 
+// NEOBounds is the page area of every ProntoNEO remote.
+var NEOBounds = image.Rect(0, 0, 100, 129)
+
 // PlacePage lists the items of a page from the bottom to the top. A frame only
 // groups items, so it has no place of its own. Real pages also list the items of
 // a frame themselves, so an item appears once, at its place in the page list.
-func PlacePage(p *pcf.Page) []Control {
+func PlacePage(p *pcf.Page, area image.Rectangle) []Control {
 	var placed []Control
 	onPage, seen := map[*pcf.Item]bool{}, map[*pcf.Item]bool{}
 	for _, r := range p.Items {
@@ -38,7 +41,7 @@ func PlacePage(p *pcf.Page) []Control {
 				seen[i] = true
 				at, size := i.Position.Value, i.Size.Value
 				bounds := image.Rect(at.X, at.Y, at.X+size.Width, at.Y+size.Height)
-				placed = append(placed, Control{Item: i, Bounds: bounds, Visible: bounds.Intersect(PageBounds)})
+				placed = append(placed, Control{Item: i, Bounds: bounds, Visible: bounds.Intersect(area)})
 			}
 		}
 	}
@@ -53,10 +56,11 @@ type Images map[*pcf.Bitmap]image.Image
 // DrawPage returns the screen with the controls from PlacePage. No source says
 // how a remote draws. In real files an image has the size of its control, and
 // its transparent parts show the page. The background shows outside the image.
-// The result has only the 16 greys or the 65536 colours of the remote.
-func DrawPage(controls []Control, pressed bool, images Images, grey bool) *image.RGBA {
-	screen := image.NewRGBA(PageBounds)
-	draw.Draw(screen, PageBounds, image.White, image.Point{}, draw.Src)
+// The result has only the greys of the remote, or its 65536 colours when greys is
+// 0.
+func DrawPage(controls []Control, pressed bool, images Images, area image.Rectangle, greys int) *image.RGBA {
+	screen := image.NewRGBA(area)
+	draw.Draw(screen, area, image.White, image.Point{}, draw.Src)
 	text := labels{}
 	for _, c := range controls {
 		if c.Visible.Empty() {
@@ -75,7 +79,7 @@ func DrawPage(controls []Control, pressed bool, images Images, grey bool) *image
 		}
 		clip := screen.SubImage(c.Visible).(*image.RGBA)
 		covered := image.Rectangle{Min: c.Bounds.Min, Max: c.Bounds.Min}
-		if img := images.get(bitmap, grey); img != nil {
+		if img := images.get(bitmap, greys > 0); img != nil {
 			covered.Max = c.Bounds.Min.Add(img.Bounds().Size())
 			draw.Draw(clip, covered, img, img.Bounds().Min, draw.Over)
 		}
@@ -94,9 +98,10 @@ func DrawPage(controls []Control, pressed bool, images Images, grey bool) *image
 	}
 	for i := 0; i < len(screen.Pix); i += 4 {
 		p := screen.Pix[i : i+3 : i+3]
-		if grey {
+		if greys > 0 {
+			step := 255 / (greys - 1)
 			y := color.GrayModel.Convert(color.RGBA{p[0], p[1], p[2], 255}).(color.Gray).Y
-			y = uint8((int(y) + 8) / 17 * 17) //nolint:gosec // At most 255.
+			y = uint8((int(y) + step/2) / step * step) //nolint:gosec // At most 255.
 			p[0], p[1], p[2] = y, y, y
 			continue
 		}

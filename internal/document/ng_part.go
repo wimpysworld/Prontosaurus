@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -61,6 +60,11 @@ func (f *ng) setText(r *pcf.Ref[pcf.String], name string) (changes, error) {
 	if err != nil {
 		return nil, err
 	}
+	if f.neo() {
+		if err := checkNEOLabel(raw); err != nil {
+			return nil, err
+		}
+	}
 	undo := changes{keep(r), keep(r.Target)} // SetText can change either.
 	f.file.SetText(r, raw)
 	if err := f.file.Full(); err != nil {
@@ -92,6 +96,7 @@ func (f *ng) rights(p Part) Rights {
 	default:
 		return Rights{}
 	}
+	may.Hide = may.Hide && !f.neo()
 	return may
 }
 
@@ -101,7 +106,10 @@ func (f *ng) adds(p Part) (kinds []PartKind, names []string) {
 		kinds, names = append(kinds, PartPanel), append(names, "Page")
 	}
 	if !p.Panel.IsZero() {
-		kinds, names = append(kinds, PartFrame, PartButton), append(names, "Panel", "Button")
+		if !f.neo() {
+			kinds, names = append(kinds, PartFrame), append(names, "Panel")
+		}
+		kinds, names = append(kinds, PartButton), append(names, "Button")
 	}
 	return kinds, names
 }
@@ -175,7 +183,7 @@ func (f *ng) copyPart(p Part, to Slot) (Part, changes, error) {
 	var undo changes
 	switch r := p.Record().record.(type) {
 	case *pcf.Item:
-		copied, undo, err := f.copyControls(p, []ID{p.Control}, beside(f, f.place(p.Panel), []ID{p.Control}, panel.PageBounds))
+		copied, undo, err := f.copyControls(p, []ID{p.Control}, beside(f, f.place(p.Panel), []ID{p.Control}, f.area()))
 		p.Control = copied[0]
 		return p, undo, err
 	case *pcf.Page:

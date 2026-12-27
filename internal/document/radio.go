@@ -155,7 +155,7 @@ func (f *ng) channel() int {
 
 func (f *ng) radio(device ID) (Radio, bool) {
 	d, ok := device.record.(*pcf.Device)
-	if !ok {
+	if !ok || f.neo() {
 		return Radio{}, false
 	}
 	r, s := newRadio(), d.Settings.Target

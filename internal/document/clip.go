@@ -121,7 +121,7 @@ func (d *Document) Paste() (left int, err error) {
 	at := make([]image.Point, len(d.clip.bounds))
 	for n, r := range d.clip.bounds {
 		at[n] = r.Min.Add(by)
-		if at[n] != limit(at[n], math.MinInt16, math.MaxInt16) {
+		if at[n] != limit(at[n], math.MinInt16, d.Traits().MaxPlace) {
 			return 0, errors.New("the copied controls are too far apart")
 		}
 	}

@@ -129,6 +129,8 @@ type format interface {
 type Traits struct {
 	PanelWord string // The name of a screen: "panel" or "page".
 	MaxSize   int    // The largest width or height of a button.
+	MaxPlace  int    // The highest position of a control.
+	OneLine   bool   // A label has one line.
 	// A button cannot have a pressed image without a normal one.
 	PressedNeedsNormal bool
 }
@@ -241,7 +243,10 @@ func (d *Document) FileName() string {
 	if d.Path != "" {
 		return filepath.Base(d.Path)
 	}
-	if _, ok := d.format.(*ng); ok {
+	if f, ok := d.format.(*ng); ok {
+		if f.neo() {
+			return "untitled.ncf"
+		}
 		return "untitled.pcf"
 	}
 	return "untitled.ccf"

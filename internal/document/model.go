@@ -10,7 +10,7 @@ import (
 )
 
 // The kinds of Classic file. Any other kind in models is the type of a Pronto NG
-// variant.
+// or a ProntoNEO variant.
 const (
 	greyCCF    = "grey"
 	tsu2000CCF = "tsu2000"
@@ -21,7 +21,7 @@ const (
 // remote, it is for the file that the vendor software sends, not for the PCF file.
 type model struct {
 	name, kind string
-	limit      int  // In KiB.
+	limit      int  // In KiB, or 0 when no source gives one.
 	sure       bool // Two sources give the limit, and no source gives another one.
 }
 
@@ -42,6 +42,14 @@ var models = []model{
 	{"RU980", "008", 32000, false},
 	{"TSU7500", "013", 32000, false},
 	{"RU990", "014", 32000, false},
+	{"TSU500", "000", 0, false},
+	{"RU930", "002", 0, false},
+}
+
+// otherModels holds the remotes whose files only open.
+var otherModels = []model{
+	{"RC3200", "001", 0, false},
+	{"TSU501", "006", 0, false},
 }
 
 // Models returns the names of the remotes that New makes a file for.
@@ -56,15 +64,19 @@ func Models() []string {
 // Remote is a model that the open file can be for.
 type Remote struct {
 	Name  string
-	Limit string // For example "380 KiB" or "940 KiB, unconfirmed".
+	Limit string // For example "380 KiB" "940 KiB, unconfirmed" or "limit unknown".
 }
 
-// Remotes returns the models that can use the open file, in the order of Models.
+// Remotes returns the models that can use the open file, in the order of
+// Models, and then those that Models does not have.
 func (d *Document) Remotes() []Remote {
 	var remotes []Remote
 	for _, m := range d.possible() {
 		limit := fmt.Sprintf("%d KiB", m.limit)
-		if !m.sure {
+		switch {
+		case m.limit == 0:
+			limit = "limit unknown"
+		case !m.sure:
 			limit += ", unconfirmed"
 		}
 		remotes = append(remotes, Remote{m.name, limit})
@@ -90,7 +102,7 @@ func (d *Document) possible() []model {
 		kinds = []string{f.file.Variant.Type}
 	}
 	var possible []model
-	for _, m := range models {
+	for _, m := range slices.Concat(models, otherModels) {
 		if slices.Contains(kinds, m.kind) {
 			possible = append(possible, m)
 		}
@@ -108,6 +120,13 @@ func (d *Document) RemoteFacts() string {
 		}
 		return "240 × 220 pixels, 4 greys, 7 hard keys"
 	case *ng:
+		if f.neo() {
+			keys := map[int]bool{}
+			for _, k := range f.file.Keys {
+				keys[k.KeyID.Value] = true
+			}
+			return "100 × 129 pixels, 4 greys, " + count(len(keys), "hard key")
+		}
 		if f.file.Variant.Grey() {
 			return "240 × 320 pixels, 16 greys, 17 hard keys"
 		}

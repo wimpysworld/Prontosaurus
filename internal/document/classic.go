@@ -21,6 +21,7 @@ type classic struct {
 func (f *classic) traits() Traits {
 	return Traits{
 		PanelWord: "panel",
+		MaxPlace:  math.MaxInt16,
 		MaxSize:   math.MaxUint16,
 	}
 }

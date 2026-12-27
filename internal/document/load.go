@@ -12,7 +12,7 @@ import (
 )
 
 // A TSU6000 holds the most of a CCF file, 5952 KiB. So a larger file is not one,
-// nor an image for its screen. A Pronto NG file can be larger, and package pcf
+// nor an image for its screen. A Pronto NG or a ProntoNEO file can be larger, and package pcf
 // limits what it expands to.
 const (
 	maxFile = 8 << 20
@@ -115,7 +115,8 @@ func Save(data []byte, path string, known []byte) error {
 	return reason(file.Save(path, known))
 }
 
-// isNG reports whether the data is a ZIP archive, as a Pronto NG file is.
+// isNG reports whether the data is a ZIP archive, as a Pronto NG or a
+// ProntoNEO file is.
 func isNG(data []byte) bool { return bytes.HasPrefix(data, []byte("PK\x03\x04")) }
 
 func read(path string) ([]byte, error) {

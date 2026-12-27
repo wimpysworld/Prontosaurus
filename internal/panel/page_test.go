@@ -30,7 +30,7 @@ func TestPlaceFramedItem(t *testing.T) {
 			page.Items = append(page.Items, pcf.Ref[pcf.Item]{Target: f.Items[i]})
 		}
 		var got []int
-		for _, placed := range PlacePage(&page) {
+		for _, placed := range PlacePage(&page, PageBounds) {
 			got = append(got, placed.Item.ID)
 		}
 		if !slices.Equal(got, c.want) {

@@ -44,6 +44,8 @@ var (
 		column(10, 110, "pgup"), column(11, 141, "pgdn"), column(17, 172, "mute"),
 		column(8, 203, "plus"), column(9, 234, "minus"),
 	)
+	// NEORemote has no keys, because no source gives their places.
+	NEORemote = &Outline{Size: image.Pt(140, 260), Screen: image.Pt(20, 26), Radius: 24}
 )
 
 func key(id, x, y, width, height int, sign string) KeyPlace {

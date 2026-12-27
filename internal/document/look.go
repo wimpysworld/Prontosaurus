@@ -254,7 +254,17 @@ var pageFonts = []pcf.Font{
 }
 
 func (f *ng) fonts() []string {
+	if f.neo() {
+		return []string{"8 points", "10 points", "12 points"}
+	}
 	return []string{"None", "8 points", "10 points", "12 points", "14 points", "16 points"}
+}
+
+func (f *ng) storedFonts() []pcf.Font {
+	if f.neo() {
+		return neoFonts
+	}
+	return pageFonts
 }
 
 func (f *ng) font(control ID) (int, string) {
@@ -262,14 +272,14 @@ func (f *ng) font(control ID) (int, string) {
 	if font.Size == 0 { // The name can be absent.
 		return 0, "None"
 	}
-	return slices.Index(pageFonts, font), font.Name + ", " + count(font.Size, "point")
+	return slices.Index(f.storedFonts(), font), font.Name + ", " + count(font.Size, "point")
 }
 
 func (f *ng) setFont(control ID, i int) changes {
 	if old, _ := f.font(control); old == i {
 		return nil
 	}
-	return replace(&control.record.(*pcf.Item).Font.Value, pageFonts[i])
+	return replace(&control.record.(*pcf.Item).Font.Value, f.storedFonts()[i])
 }
 
 // pageGreys holds the 16 greys that the files of the remotes without colour use.
@@ -282,8 +292,10 @@ var pageGreys = func() color.Palette {
 }()
 
 func (f *ng) palette() color.Palette {
-	switch f.file.Variant.Type {
-	case "003", "005", "011", "012":
+	switch f.greys() {
+	case len(neoGreys):
+		return neoGreys
+	case len(pageGreys):
 		return pageGreys
 	}
 	return panel.Colors
@@ -320,6 +332,9 @@ var pageAlignments = []string{
 }
 
 func (f *ng) alignments() []string {
+	if f.neo() {
+		return nil
+	}
 	var names []string
 	for _, value := range pageAlignments {
 		names = append(names, alignment(value))

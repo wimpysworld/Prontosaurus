@@ -220,10 +220,11 @@ func (d *Document) shifted(controls []ID, by image.Point) []placing {
 // limitShift limits a move so that both formats can store each new position. All
 // the controls move by the same amount, so they keep their formation.
 func limitShift(f format, controls []ID, by image.Point) image.Point {
+	most := f.traits().MaxPlace
 	for _, control := range controls {
 		at, _ := f.bounds(control)
-		by.X = max(math.MinInt16-at.X, min(by.X, math.MaxInt16-at.X))
-		by.Y = max(math.MinInt16-at.Y, min(by.Y, math.MaxInt16-at.Y))
+		by.X = max(math.MinInt16-at.X, min(by.X, most-at.X))
+		by.Y = max(math.MinInt16-at.Y, min(by.Y, most-at.Y))
 	}
 	return by
 }
@@ -235,7 +236,7 @@ func (d *Document) placeAll(verb string, places []placing) error {
 	for n, p := range places {
 		at, size := d.Bounds(p.control)
 		records[n], start[n] = p.control, placing{p.control, at, size}
-		if p.at != limit(p.at, math.MinInt16, math.MaxInt16) || p.size != limit(p.size, 0, d.Traits().MaxSize) {
+		if p.at != limit(p.at, math.MinInt16, d.Traits().MaxPlace) || p.size != limit(p.size, 0, d.Traits().MaxSize) {
 			return errors.New("a control would be too far from the screen")
 		}
 	}

@@ -411,14 +411,14 @@ func (v *form) buildName(part document.Part) {
 		return
 	}
 	// Without the lines, an entry would change a name that has some.
-	v.name.input.SetMultiline(control || strings.Contains(name, "\n"))
+	v.name.input.SetMultiline(control && !d.Traits().OneLine || strings.Contains(name, "\n"))
 	type owner struct {
 		part document.Part
 		list int
 	}
 	v.name.build(v.a, label, owner{part, d.List}, name, d.RenameSelection)
 	v.field(label, &v.name, 1, 4)
-	if control {
+	if control && !d.Traits().OneLine {
 		v.note("Press Shift+Enter for a second line.", theme.subtle)
 	}
 }
