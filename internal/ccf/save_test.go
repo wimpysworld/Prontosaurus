@@ -1,0 +1,71 @@
+package ccf
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// TestSaveLongerLabel catches a stale offset, a split shared record and an
+// unrelated change after a label moves later records.
+func TestSaveLongerLabel(t *testing.T) {
+	const label = "Play the disc from the start"
+	f := decodeExample(t)
+	path := filepath.Join(t.TempDir(), "copy.ccf")
+	if err := f.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, f.data) {
+		t.Errorf("an unchanged copy differs from the source (%v)", err)
+	}
+
+	play := f.Header.FirstDevice.Next.FirstPanel.Children[0].Button
+	play.Name = &String{Raw: []byte(label)}
+	if err := f.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := string(readTestdata(t, "ru940-example.expected.txt"))
+	want = strings.Replace(want, `name="Play"`, `name="`+label+`"`, 1)
+	if got, want := withoutOffsets(dump(saved, data)), withoutOffsets(want); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// withoutOffsets removes the values that move with the records. The object
+// numbers stay, and they repeat only for a shared object.
+func withoutOffsets(dump string) string {
+	dump = regexp.MustCompile(`(?m)^(file|crc|header models).*\n`).ReplaceAllString(dump, "")
+	return regexp.MustCompile(`(#\d+)@\d+`).ReplaceAllString(dump, "$1")
+}
+
+// TestSaveInvalidEdit catches a failed save that damages the previous file.
+func TestSaveInvalidEdit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "existing.ccf")
+	previous := []byte("previous content")
+	if err := os.WriteFile(path, previous, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := decodeExample(t)
+	f.Header.FirstDevice.Next.FirstPanel.Children = nil
+	if err := f.Save(path); err == nil {
+		t.Fatal("a file with a dangling alias was saved")
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, previous) {
+		t.Errorf("the previous file is now %q (%v)", got, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Errorf("got %d files, want 1 (%v)", len(entries), err)
+	}
+}
