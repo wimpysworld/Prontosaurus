@@ -14,6 +14,13 @@ func keep[T any](p *T) func() {
 	return func() { *p, old = old, *p }
 }
 
+// back undoes the changes. Each one then meets the state in which it was made.
+func (c changes) back() {
+	for i := len(c) - 1; i >= 0; i-- {
+		c[i]()
+	}
+}
+
 // edit is one step of the history.
 type edit struct {
 	undo     changes
@@ -38,6 +45,7 @@ func (d *Document) refresh() {
 	}
 	d.Changed = d.Edits != d.saved
 	d.diagnostics = d.format.validate()
+	d.Rows = d.format.rows()
 	d.Controls = d.format.place(d.Panel)
 	d.draw()
 }
@@ -55,10 +63,7 @@ func (d *Document) Undo() {
 	}
 	d.done--
 	e := d.history[d.done]
-	// Each change then meets the state in which it was made.
-	for i := len(e.undo) - 1; i >= 0; i-- {
-		e.undo[i]()
-	}
+	e.undo.back()
 	d.Selection, d.moving = e.from, ID{}
 	d.refresh()
 }

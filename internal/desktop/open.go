@@ -36,7 +36,7 @@ func (w *window) importImage(button document.ID, pressed bool) {
 
 // busy reports whether a file is on its way or a question waits for an answer.
 // No other request can start until then.
-func (w *window) busy() bool { return w.loading != nil || w.question.again != nil }
+func (w *window) busy() bool { return w.loading != nil || w.question.waits() }
 
 // load runs find and then use with the path that it returns, away from the
 // goroutine of the window. Tick collects the result. The verb is for messages.

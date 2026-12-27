@@ -72,22 +72,50 @@ func (f *classic) rows() []Row {
 type uses struct {
 	icons   map[*ccf.Icon]int // The number of frames and buttons with the icon.
 	buttons map[ID]place
+	// home holds the device of each device, panel, frame and button in the file. It
+	// is nil in the macro editor.
+	home  map[any]*ccf.Device
+	lists []ownedList
+	// shared tells that two lists end in the same devices or panels. An edit of
+	// one list would then change the other.
+	shared bool
 }
 
-// survey visits each frame and button once.
+// ownedList is an action list with its first owner, or a timer.
+type ownedList struct {
+	list   *ccf.ActionList  // Nil for a timer.
+	field  **ccf.ActionList // Where the owner has the list.
+	timer  *ccf.Timer
+	device *ccf.Device // Nil in the macro editor.
+	key    string      // Empty when the list is not of a key.
+	panel  *ccf.Panel  // Only for the list of a button.
+	button *ccf.Button
+}
+
+// survey visits each record once.
 func survey(f *ccf.File) (uses, error) {
-	found := uses{map[*ccf.Icon]int{}, map[ID]place{}}
+	found := uses{icons: map[*ccf.Icon]int{}, buttons: map[ID]place{}, home: map[any]*ccf.Device{}}
 	seen := map[any]bool{}
+	list := func(field **ccf.ActionList, owner ownedList) {
+		if l := *field; l != nil && !seen[l] {
+			seen[l] = true
+			owner.list, owner.field = l, field
+			found.lists = append(found.lists, owner)
+		}
+	}
+	var device *ccf.Device
+	var shown *ccf.Panel
 	var walk func(children []ccf.Child, in place, depth int) error
 	walk = func(children []ccf.Child, in place, depth int) error {
 		if depth > maxNesting {
 			return fmt.Errorf("its frames nest more than %d deep", maxNesting)
 		}
 		for i := range children {
-			at := place{in.panel, in.at.Add(image.Pt(int(children[i].X), int(children[i].Y)))}
+			at := in
+			at.at = in.at.Add(image.Pt(int(children[i].X), int(children[i].Y)))
 			switch frame, button := children[i].Frame, children[i].Button; {
 			case frame != nil && !seen[frame]:
-				seen[frame] = true
+				seen[frame], found.home[frame] = true, device
 				if frame.Icon != nil {
 					found.icons[frame.Icon]++
 				}
@@ -95,8 +123,9 @@ func survey(f *ccf.File) (uses, error) {
 					return err
 				}
 			case button != nil && !seen[button]:
-				seen[button] = true
+				seen[button], found.home[button] = true, device
 				found.buttons[idOf(button)] = at
+				list(&button.Actions, ownedList{device: device, panel: shown, button: button})
 				for icon := range iconsOf(button) {
 					found.icons[icon]++
 				}
@@ -105,23 +134,40 @@ func survey(f *ccf.File) (uses, error) {
 		return nil
 	}
 	panels := func(p *ccf.Panel) error {
-		for ; p != nil && !seen[p]; p = p.Next {
-			seen[p] = true
-			if err := walk(p.Children, place{panel: idOf(p)}, 0); err != nil {
+		for ; p != nil; p = p.Next {
+			if seen[p] {
+				found.shared = true
+				break
+			}
+			seen[p], found.home[p], shown = true, device, p
+			if err := walk(p.Children, place{device: idOf(device), panel: idOf(p)}, 0); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	for _, list := range []*ccf.Device{f.Header.FirstHome, f.Header.FirstDevice, f.Header.FirstMacro} {
-		for d := list; d != nil && !seen[d]; d = d.Next {
-			seen[d] = true
+	for _, first := range []*ccf.Device{f.Header.FirstHome, f.Header.FirstDevice, f.Header.FirstMacro} {
+		for d := first; d != nil; d = d.Next {
+			if seen[d] {
+				found.shared = true
+				break
+			}
+			seen[d], found.home[d], device = true, d, d
+			list(&d.Actions, ownedList{device: d})
+			for i, key := range f.KeyNames() {
+				list(&d.Keys[i], ownedList{device: d, key: key})
+			}
 			if err := panels(d.FirstPanel); err != nil {
 				return uses{}, err
 			}
 		}
 	}
-	return found, panels(f.Header.MacroPanel)
+	device = nil
+	err := panels(f.Header.MacroPanel)
+	for t := f.Header.FirstTimer; t != nil; t = t.Next {
+		found.lists = append(found.lists, ownedList{timer: t})
+	}
+	return found, err
 }
 
 func iconsOf(b *ccf.Button) map[*ccf.Icon]bool {
@@ -148,14 +194,27 @@ func (f *classic) draw(_ ID, controls []panel.Control, pressed bool) *image.RGBA
 	return out
 }
 
-func (f *classic) name(record ID) string {
+// nameOf returns the field with the name of a record, or nil.
+func nameOf(record ID) **ccf.String {
 	switch r := record.record.(type) {
+	case *ccf.Child:
+		if r.Frame != nil {
+			return &r.Frame.Name
+		}
+		return &r.Button.Name
 	case *ccf.Button:
-		return textOf(r.Name)
+		return &r.Name
 	case *ccf.Device:
-		return textOf(r.Name)
+		return &r.Name
 	case *ccf.Panel:
-		return textOf(r.Name)
+		return &r.Name
+	}
+	return nil
+}
+
+func (f *classic) name(record ID) string {
+	if name := nameOf(record); name != nil {
+		return textOf(*name)
 	}
 	return ""
 }
@@ -169,9 +228,18 @@ func (f *classic) button(control ID) ID {
 
 func (f *classic) bounds(control ID) (at, size image.Point) {
 	if c, ok := control.record.(*ccf.Child); ok {
-		return image.Pt(int(c.X), int(c.Y)), image.Pt(int(c.Button.Width), int(c.Button.Height))
+		width, height := sizeOf(c)
+		return image.Pt(int(c.X), int(c.Y)), image.Pt(int(*width), int(*height))
 	}
 	return at, size
+}
+
+// sizeOf returns the fields with the stored size of a control.
+func sizeOf(c *ccf.Child) (width, height *uint16) {
+	if c.Frame != nil {
+		return &c.Frame.Width, &c.Frame.Height
+	}
+	return &c.Button.Width, &c.Button.Height
 }
 
 func (f *classic) placeOf(button, _ ID) (place, bool) {
@@ -179,14 +247,14 @@ func (f *classic) placeOf(button, _ ID) (place, bool) {
 	return p, ok
 }
 
-func (f *classic) rename(button ID, name string) (changes, error) {
+func (f *classic) rename(record ID, name string) (changes, error) {
 	s, err := newString(name)
 	if err != nil {
 		return nil, err
 	}
-	b := button.record.(*ccf.Button)
-	undo := changes{keep(&b.Name)}
-	b.Name = s
+	old := nameOf(record)
+	undo := changes{keep(old)}
+	*old = s
 	return undo, nil
 }
 
@@ -198,14 +266,21 @@ func (f *classic) move(control ID, to image.Point) changes {
 }
 
 func (f *classic) resize(control ID, size image.Point) changes {
-	b := control.record.(*ccf.Child).Button
-	undo := changes{keep(&b.Width), keep(&b.Height)}
-	b.Width, b.Height = uint16(size.X), uint16(size.Y) //nolint:gosec // The form limits it.
+	width, height := sizeOf(control.record.(*ccf.Child))
+	undo := changes{keep(width), keep(height)}
+	*width, *height = uint16(size.X), uint16(size.Y) //nolint:gosec // The form limits it.
 	return undo
 }
 
-func (f *classic) sizeNote(button ID) string {
-	icon := shownState(button, false).Icon
+func (f *classic) sizeNote(control ID) string {
+	c := control.record.(*ccf.Child)
+	if c.Frame != nil {
+		if c.Frame.Icon == nil {
+			return ""
+		}
+		return fmt.Sprintf("The image sets the size on the screen, %d x %d. The width and height above have no visible effect.", c.Frame.Icon.Width, c.Frame.Icon.Height)
+	}
+	icon := shownState(idOf(c.Button), false).Icon
 	if icon == nil {
 		return ""
 	}
@@ -483,8 +558,6 @@ func (f *classic) describe(c *panel.Control, _ ID) string {
 	}
 	if frame := c.Child.Frame; frame != nil {
 		line("Kind: frame")
-		line("Name: %s", quoted(frame.Name))
-		line("Position: %d, %d", c.Child.X, c.Child.Y)
 		common(frame.Font)
 		line("Colours: %s", colours(frame.Colors))
 		line("Image: %s", f.icon(frame.Icon))
@@ -578,12 +651,15 @@ func (f *classic) actionText(a *ccf.Action) string {
 		if a.Timer == nil {
 			return "Use a missing timer"
 		}
-		start, end := a.Timer.StartTime, a.Timer.EndTime
-		return fmt.Sprintf("Use the timer from %02d:%02d to %02d:%02d", start/60, start%60, end/60, end%60)
+		return "Use the timer " + hours(a.Timer)
 	case ccf.ActionBeep:
 		return fmt.Sprintf("Beep at %d Hz for %d ms with a duty cycle of %d%%", a.P2>>8&0xffff, a.P2>>24*10, a.P2&0xff)
 	}
 	return fmt.Sprintf("Unknown action type %d", a.Type)
+}
+
+func hours(t *ccf.Timer) string {
+	return fmt.Sprintf("from %02d:%02d to %02d:%02d", t.StartTime/60, t.StartTime%60, t.EndTime/60, t.EndTime%60)
 }
 
 func textOf(s *ccf.String) string {

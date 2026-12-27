@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"path/filepath"
+	"strings"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -58,11 +59,14 @@ func (w *window) saveFile(another bool, then func()) {
 // leave runs discard when the document has nothing to lose. If not, it asks.
 // After a save, it runs again, because the person can edit during the save.
 func (w *window) leave(discard, again func()) {
+	if w.question.remove != nil {
+		w.answer() // A file came while the person chose what to delete.
+	}
 	if at, _ := w.commitEntries(); at == nil && !w.doc.Changed {
 		discard()
 		return
 	}
-	w.question.name = filepath.Base(w.doc.Path)
+	w.question.removing, w.question.name = false, filepath.Base(w.doc.Path)
 	w.question.discarded, w.question.again = discard, again
 }
 
@@ -72,7 +76,7 @@ func (w *window) close() { w.leave(func() { w.quit = true }, w.close) }
 func (w *window) answer() (discard, again func()) {
 	q := &w.question
 	discard, again = q.discarded, q.again
-	q.discarded, q.again = nil, nil
+	q.discarded, q.again, q.remove = nil, nil, nil
 	w.focus = w.back
 	return discard, again
 }
@@ -82,14 +86,46 @@ func (w *window) answerSave() {
 	w.saveFile(false, again)
 }
 
-// question asks what to do with the changes before the document goes away.
+// question asks what to do with the changes before the document goes away, or
+// whether to delete a part that actions use.
 type question struct {
 	guigui.DefaultWidget
 	popup                 bw.Popup
 	title, detail         bw.Text
 	save, discard, cancel control
 	name                  string
-	discarded, again      func() // Nil when no question waits for an answer.
+	discarded, again      func() // Nil when no such question waits for an answer.
+
+	remove    func() // Deletes the part. Nil when no such question waits.
+	removing  bool   // The last question was about a part. It stays while the question fades.
+	effect    string // What goes with the part.
+	uses      string // One line for each action.
+	delete    control
+	list      bw.Text
+	usesPanel bw.Panel
+}
+
+// waits reports whether a question waits for an answer.
+func (q *question) waits() bool { return q.again != nil || q.remove != nil }
+
+// askRemove asks whether to delete a part. The uses name the actions that go
+// with it.
+func (q *question) askRemove(kind, name string, uses []string, remove func()) {
+	q.removing, q.remove = true, remove
+	q.name = "this " + kind
+	if name != "" {
+		q.name = fmt.Sprintf("the %s %q", kind, strings.ReplaceAll(name, "\n", " "))
+	}
+	q.effect = "1 action uses it. It is removed too. Undo brings everything back."
+	if len(uses) > 1 {
+		q.effect = fmt.Sprintf("%d actions use it. They are removed too. Undo brings everything back.", len(uses))
+	}
+	const shown = 100
+	if more := len(uses) - shown; more > 0 {
+		uses = append(uses[:shown:shown], fmt.Sprintf("And %d more.", more))
+	}
+	q.uses = strings.Join(uses, "\n")
+	q.usesPanel.ForceSetScrollOffset(0, 0)
 }
 
 func (w *window) buildQuestion(a *guigui.ChildAdder) {
@@ -105,7 +141,7 @@ func (w *window) buildQuestion(a *guigui.ChildAdder) {
 	// after the answer.
 	once := func(act func()) func() {
 		return func() {
-			if q.again != nil {
+			if q.waits() {
 				act()
 			}
 		}
@@ -115,6 +151,12 @@ func (w *window) buildQuestion(a *guigui.ChildAdder) {
 	q.discard.act = once(func() {
 		discard, _ := w.answer()
 		discard()
+	})
+	q.delete.text = "Delete"
+	q.delete.act = once(func() {
+		remove := q.remove
+		w.answer()
+		remove()
 	})
 	q.cancel.act = once(func() { w.answer() })
 }
@@ -128,15 +170,30 @@ func (w *window) layoutQuestion(c *guigui.Context, l *guigui.ChildLayouter) {
 	}
 }
 
-func (q *question) controls() []*control { return []*control{&q.save, &q.discard, &q.cancel} }
+func (q *question) controls() []*control {
+	if q.removing {
+		return []*control{&q.delete, &q.cancel}
+	}
+	return []*control{&q.save, &q.discard, &q.cancel}
+}
 
 func (q *question) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	c.SetButtonInputReceptive(q, true)
 	a.AddWidget(&q.title)
 	a.AddWidget(&q.detail)
-	setNote(&q.title, "Save the changes to "+q.name+"?")
+	if q.removing {
+		setNote(&q.title, "Delete "+q.name+"?")
+		setNote(&q.detail, q.effect)
+		setNote(&q.list, q.uses)
+		setText(&q.list, q.uses, theme.ink, 1, false)
+		a.AddWidget(&q.usesPanel)
+		q.usesPanel.SetContent(&q.list)
+		q.usesPanel.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
+	} else {
+		setNote(&q.title, "Save the changes to "+q.name+"?")
+		setNote(&q.detail, "If you discard the changes, they are lost.")
+	}
 	setText(&q.title, q.title.Value(), theme.ink, 1.25, true)
-	setNote(&q.detail, "If you discard the changes, they are lost.")
 	setText(&q.detail, q.detail.Value(), theme.ink, 1, false)
 	for _, v := range q.controls() {
 		a.AddWidget(v)
@@ -153,6 +210,12 @@ func (q *question) place(c *guigui.Context, width int, put func(w guigui.Widget,
 	for _, t := range []*bw.Text{&q.title, &q.detail} {
 		height := t.Measure(c, guigui.FixedWidthConstraints(width-2*u)).Y
 		put(t, image.Rect(u, y, width-u, y+height))
+		y += height + u/2
+	}
+	if q.removing {
+		const lines = 8
+		height := min(q.list.Measure(c, guigui.FixedWidthConstraints(width-2*u)).Y, lines*bw.LineHeight(c))
+		put(&q.usesPanel, image.Rect(u, y, width-u, y+height))
 		y += height + u/2
 	}
 	x := u - ringRoom(c)
@@ -185,8 +248,12 @@ func (q *question) at(c *guigui.Context) int {
 
 // Tick takes the focus from the widgets behind the question.
 func (q *question) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
-	if q.again != nil && q.at(c) < 0 {
-		c.SetFocused(&q.save, true)
+	if q.waits() && q.at(c) < 0 {
+		first := &q.save
+		if q.removing {
+			first = &q.cancel // Enter must not delete at once.
+		}
+		c.SetFocused(first, true)
 	}
 	return nil
 }
@@ -201,6 +268,12 @@ func (q *question) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) 
 			step = n - 1
 		}
 		c.SetFocused(q.controls()[(q.at(c)+step)%n], true)
+	case q.removing:
+		for key, lines := range map[ebiten.Key]int{ebiten.KeyUp: 1, ebiten.KeyDown: -1} {
+			if d := inpututil.KeyPressDuration(key); d == 1 || d >= 24 && d%3 == 0 {
+				q.usesPanel.ForceSetScrollOffsetByDelta(0, float64(lines*bw.LineHeight(c)))
+			}
+		}
 	}
 	// Nothing behind the question can have the other keys.
 	return guigui.AbortHandlingInputByWidget(q)

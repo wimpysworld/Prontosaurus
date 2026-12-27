@@ -53,7 +53,7 @@ type format interface {
 	button(control ID) ID // Zero when the control is not a button.
 	bounds(control ID) (at, size image.Point)
 	placeOf(button, device ID) (place, bool)
-	rename(button ID, name string) (changes, error)
+	rename(record ID, name string) (changes, error)
 	move(control ID, to image.Point) changes
 	resize(control ID, size image.Point) changes
 
@@ -62,6 +62,18 @@ type format interface {
 	imageText(button ID, pressed bool) string
 	imageReader(button ID, pressed bool) func(path string) (ID, error)
 	setImage(button ID, pressed bool, image ID) changes
+
+	// Parts. On an error, the changes hold what the method did before it failed.
+	rights(p Part) Rights
+	adds(p Part) (kinds []PartKind, names []string)
+	slots(p Part) (slots []Slot, names []string)
+	addPart(kind PartKind, in Part) (Part, changes, error)
+	copyPart(p Part, to Slot) (Part, changes, error)
+	movePart(p Part, to Slot) (Part, changes, error)
+	setHidden(p Part, hidden bool) changes
+	// deletePart also removes each action that needs the part, and names each one.
+	// It does not change what validate and rows keep, because Uses takes it back.
+	deletePart(p Part) (undo changes, uses []string)
 
 	// Actions. The owner is a button or a device. The index is 0 for its own
 	// list, or a key plus 1.
@@ -86,7 +98,7 @@ type format interface {
 	// Text for the window.
 	traits() Traits
 	describe(c *panel.Control, device ID) string // c is nil for a device.
-	sizeNote(button ID) string
+	sizeNote(control ID) string
 
 	// Validation and saving.
 	readOnly() string
@@ -117,8 +129,8 @@ func (r Row) Selectable() bool { return !r.Panel.IsZero() || !r.Device.IsZero() 
 
 // place is the first place of a button.
 type place struct {
-	panel ID
-	at    image.Point
+	device, panel ID
+	at            image.Point
 }
 
 // Selection is what the window shows and edits.
@@ -160,13 +172,8 @@ type Document struct {
 // Open replaces the document and shows its first panel.
 func (d *Document) Open(c Configuration) {
 	*d = Document{format: c.format, Path: c.path, diagnostics: c.diagnostics, Rows: c.format.rows(), Revision: d.Revision}
-	for _, r := range d.Rows {
-		if !r.Panel.IsZero() {
-			d.Show(r.Device, r.Panel)
-			return
-		}
-	}
-	d.Show(ID{}, ID{})
+	first := firstPanel(d.Rows)
+	d.Show(first.Device, first.Panel)
 }
 
 // File returns the open file, or zero. Each load makes another one.
@@ -285,28 +292,28 @@ func (d *Document) ShownDevice() ID {
 }
 
 // Movable reports whether the selected control can move.
-func (d *Document) Movable() bool { return d.ReadOnly() == "" && !d.Button().IsZero() }
+func (d *Document) Movable() bool { return d.Rights().Place }
 
 // Every edit replaces records and never changes their bytes, because other
 // controls can use the same record. An edit that changes nothing leaves the
 // document unmarked.
 
-// Name returns the name of a button, a device or a panel.
+// Name returns the name of a control, a device or a panel.
 func (d *Document) Name(record ID) string { return d.format.name(record) }
 
-// Bounds returns the stored position and size of a button.
+// Bounds returns the stored position and size of a control.
 func (d *Document) Bounds(control ID) (at, size image.Point) { return d.format.bounds(control) }
 
-// SizeNote returns what else the size of a button depends on or changes, or an
+// SizeNote returns what else the size of a control depends on or changes, or an
 // empty string.
-func (d *Document) SizeNote(button ID) string { return d.format.sizeNote(button) }
+func (d *Document) SizeNote(control ID) string { return d.format.sizeNote(control) }
 
-// Rename changes the label of a button.
-func (d *Document) Rename(button ID, name string) error {
-	if name == d.Name(button) {
+// Rename changes the name of a control, a device or a panel.
+func (d *Document) Rename(record ID, name string) error {
+	if name == d.Name(record) {
 		return nil
 	}
-	undo, err := d.format.rename(button, name)
+	undo, err := d.format.rename(record, name)
 	if err != nil {
 		return err
 	}
@@ -343,7 +350,7 @@ func (d *Document) Drag(control ID, to image.Point) {
 	d.moving = control
 }
 
-// Resize changes the stored size of a button. The form limits it to MaxSize.
+// Resize changes the stored size of a control. The form limits it to MaxSize.
 func (d *Document) Resize(control ID, size image.Point) {
 	if _, old := d.Bounds(control); old != size {
 		d.edited(d.Selection, d.Selection, d.format.resize(control, size))
@@ -364,16 +371,16 @@ func (d *Document) ImageText(button ID, pressed bool) string {
 // function can run on another goroutine, so it does not use the document. The
 // function that it returns puts the image in the document.
 func (d *Document) ImportImage(button ID, pressed bool) func(path string) (func(), error) {
-	file, read := d.format, d.format.imageReader(button, pressed)
-	// The person can select another control before the image arrives. Then the
-	// action list can also be shorter.
-	at := d.Selection
-	at.Step = 0
+	file, device, read := d.format, d.Device, d.format.imageReader(button, pressed)
 	return func(path string) (func(), error) {
 		image, err := read(path)
 		return func() {
-			if d.format == file { // Another file can open first.
-				d.setImage(at, button, pressed, image)
+			if d.format != file { // Another file can open first.
+				return
+			}
+			// The person can move or delete the button before the image arrives.
+			if at, ok := file.placeOf(button, device); ok {
+				d.setImage(d.find(Part{at.device, at.panel, button}), button, pressed, image)
 			}
 		}, err
 	}
@@ -543,7 +550,7 @@ func (d *Document) Route(device ID) string { return d.format.route(device) }
 
 // Describe returns the properties of the selected control, or of the selected
 // device in a Pronto NG file. The form shows the name, the position, the stored
-// size and the actions of a button.
+// size and the actions of a control that can change.
 func (d *Document) Describe() string { return d.format.describe(d.placed(), d.Device) }
 
 // HasProblems reports whether Validate found something.
@@ -573,9 +580,14 @@ func (d *Document) Problems() (heading, list string) {
 	return count(faults, "fault") + ", " + count(len(d.diagnostics)-faults, "warning"), b.String()
 }
 
-// ProblemsOf returns what Validate found in one button or device, and whether a
-// fault is there.
+// ProblemsOf returns what Validate found in one control, panel or device, and
+// whether a fault is there.
 func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
+	if c, ok := object.record.(*ccf.Child); ok {
+		if object = idOf(c.Button); c.Frame != nil {
+			object = idOf(c.Frame)
+		}
+	}
 	var lines []string
 	for _, p := range d.diagnostics {
 		if p.Object == object.record {

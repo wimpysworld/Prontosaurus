@@ -108,6 +108,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.navigation.doc, w.canvas.doc, w.properties.doc = &w.doc, &w.doc, &w.doc
 	w.canvas.failure = w.failure
 	w.properties.form.choose, w.properties.form.turn = w.importImage, w.turn
+	w.properties.form.change, w.properties.form.remove = w.change, w.remove
 	w.navigation.ring, w.canvas.screen.ring, w.properties.form.ring = w.ring, w.ring, w.ring
 	for _, v := range slices.Concat(w.controls(), w.canvas.controls()) {
 		v.ring = w.ring
@@ -148,10 +149,10 @@ func (w *window) stops() []guigui.Widget {
 // commitEntries puts an unfinished entry in the document. When one is not
 // valid, it returns the first widget to correct and what to do there.
 func (w *window) commitEntries() (guigui.Widget, string) {
-	if w.doc.Actions().IsZero() {
+	form := &w.properties.form
+	if !w.doc.Editable() || form.doc == nil { // Nil before the first build.
 		return nil, ""
 	}
-	form := &w.properties.form
 	for _, f := range form.fields() {
 		f.input.CommitWithCurrentInputValue()
 	}
@@ -173,10 +174,49 @@ func (w *window) turn(again bool) {
 	if !can {
 		return
 	}
+	w.edit(act)
+}
+
+// edit runs what can change the selection and the rows of the navigation.
+func (w *window) edit(act func()) {
 	w.canvas.screen.held = document.ID{} // A drag must not repeat the move.
 	act()
 	w.properties.form.steps.at = stepPosition{} // Load the draft again.
 	w.navigation.bringIntoView(w.navigation.shown())
+}
+
+// change runs an edit of the structure and shows its result.
+func (w *window) change(act func() error) {
+	w.edit(func() {
+		w.failure = ""
+		if err := act(); err != nil {
+			w.failure = "Cannot change the configuration. " + document.Capital(strings.TrimSuffix(err.Error(), ".")) + "."
+		}
+	})
+}
+
+// remove deletes the selection. It asks first when an action needs it.
+func (w *window) remove() {
+	part := w.doc.Part()
+	act := func() {
+		w.change(func() error { return w.doc.DeletePart(part) })
+		w.focus = &w.navigation // The control for this can go away.
+	}
+	uses := w.doc.Uses(part)
+	if len(uses) == 0 {
+		act()
+		return
+	}
+	kind := "device"
+	switch {
+	case !w.doc.Button().IsZero():
+		kind = "button"
+	case !part.Control.IsZero():
+		kind = "frame"
+	case !part.Panel.IsZero():
+		kind = w.doc.Traits().PanelWord
+	}
+	w.question.askRemove(kind, w.doc.Name(part.Record()), uses, act)
 }
 
 func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
@@ -213,7 +253,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		w.ring = false
 	}
-	if w.question.again == nil {
+	if !w.question.waits() {
 		for _, v := range w.stops() {
 			if c.IsFocusedOrHasFocusedDescendant(v) {
 				w.back = v
@@ -235,7 +275,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		c.SetFocused(w.focus, true)
 		w.focus = nil
 	}
-	w.question.popup.SetOpen(w.question.again != nil)
+	w.question.popup.SetOpen(w.question.waits())
 	return nil
 }
 

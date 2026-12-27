@@ -88,18 +88,22 @@ type artwork struct {
 	choose, remove control
 }
 
-// form edits the selected button, or the actions of the selected device. Its
-// bounds include the room for the focus rings at the sides.
+// form edits what is selected: a control, a panel or a device. Its bounds
+// include the room for the focus rings at the sides.
 type form struct {
 	guigui.DefaultWidget
 	doc    *document.Document
 	choose func(button document.ID, pressed bool)
 	turn   func(again bool) // Undoes the last edit, or does it again.
-	scroll *bw.Panel        // The panel that contains the form.
+	change func(act func() error)
+	remove func()    // Deletes the selection, and can ask first.
+	scroll *bw.Panel // The panel that contains the form.
 
 	ring bool
 
 	name, x, y, width, height field
+	add, move                 picker
+	copy, delete, hide        control
 	list                      picker // The action list of a device.
 	extender                  picker // Only for a colour file.
 	route                     bw.Text
@@ -118,37 +122,84 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	}
 }
 
-// button returns the selected button, or zero when the form shows a device.
-func (v *form) button() document.ID { return v.doc.Button() }
-
 func (v *form) fields() []*field {
-	if v.button().IsZero() {
-		return v.steps.fields()
+	var fields []*field
+	rights := v.doc.Rights()
+	if rights.Rename {
+		fields = append(fields, &v.name)
 	}
-	return append([]*field{&v.name, &v.x, &v.y, &v.width, &v.height}, v.steps.fields()...)
+	if rights.Place {
+		fields = append(fields, &v.x, &v.y, &v.width, &v.height)
+	}
+	return append(fields, v.steps.fields()...)
 }
 
 func (v *form) controls() []*control {
-	return []*control{&v.images[0].choose, &v.images[0].remove, &v.images[1].choose, &v.images[1].remove}
+	return []*control{
+		&v.copy, &v.delete, &v.hide,
+		&v.images[0].choose, &v.images[0].remove, &v.images[1].choose, &v.images[1].remove,
+	}
+}
+
+// partPickers and partControls return what changes the structure of the file.
+func (v *form) partPickers() []*picker {
+	var pickers []*picker
+	if kinds, _ := v.doc.Adds(); len(kinds) > 0 {
+		pickers = append(pickers, &v.add)
+	}
+	if v.doc.Rights().Move {
+		pickers = append(pickers, &v.move)
+	}
+	return pickers
+}
+
+func (v *form) partControls() []*control {
+	var controls []*control
+	rights := v.doc.Rights()
+	if rights.Copy {
+		controls = append(controls, &v.copy)
+	}
+	if rights.Delete {
+		controls = append(controls, &v.delete)
+	}
+	if rights.Hide {
+		controls = append(controls, &v.hide)
+	}
+	return controls
 }
 
 // stops returns the widgets in the order that Tab visits them.
 func (v *form) stops() []guigui.Widget {
-	if v.button().IsZero() {
-		stops := append([]guigui.Widget{&v.list}, v.steps.stops()...)
-		if v.doc.Traits().HasExtender {
-			stops = append([]guigui.Widget{&v.extender}, stops...)
-		}
-		return stops
+	var stops []guigui.Widget
+	rights := v.doc.Rights()
+	if rights.Rename {
+		stops = append(stops, &v.name.input)
 	}
-	stops := []guigui.Widget{&v.name.input, &v.x.input, &v.y.input, &v.width.input, &v.height.input}
-	stops = append(stops, v.steps.stops()...)
-	if !v.doc.Traits().HasImages {
+	if rights.Place {
+		stops = append(stops, &v.x.input, &v.y.input, &v.width.input, &v.height.input)
+	}
+	for _, w := range v.partPickers() {
+		stops = append(stops, w)
+	}
+	for _, w := range v.partControls() {
+		stops = append(stops, w)
+	}
+	if !v.doc.ShownDevice().IsZero() {
+		if v.doc.Traits().HasExtender {
+			stops = append(stops, &v.extender)
+		}
+		stops = append(stops, &v.list)
+	}
+	if !v.doc.Actions().IsZero() {
+		stops = append(stops, v.steps.stops()...)
+	}
+	button := v.doc.Button()
+	if button.IsZero() || !v.doc.Traits().HasImages {
 		return stops
 	}
 	for i := range v.images {
 		stops = append(stops, &v.images[i].choose)
-		if v.doc.HasImage(v.button(), i == 1) {
+		if v.doc.HasImage(button, i == 1) {
 			stops = append(stops, &v.images[i].remove)
 		}
 	}
@@ -157,35 +208,91 @@ func (v *form) stops() []guigui.Widget {
 
 func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.steps.doc = v.doc
-	v.steps.build(c, a, v.ring)
+	if v.doc.Actions().IsZero() {
+		v.steps.at = stepPosition{}
+	} else {
+		v.steps.build(c, a, v.ring)
+	}
 	for _, f := range v.fields() {
 		f.turn = v.turn
 	}
-	if button := v.button(); !button.IsZero() {
-		v.buildButton(a, v.doc.Selected(), button)
-		if v.doc.Traits().HasImages {
-			v.buildImages(c, a, button)
+	for _, w := range v.controls() {
+		w.ring = v.ring
+	}
+	part := v.doc.Part()
+	rights := v.doc.Rights()
+	if rights.Rename {
+		record := part.Record()
+		v.name.input.SetMultiline(true) // Shift and Enter start a line of the label.
+		v.name.build(a, "Label", record, v.doc.Name(record), func(text string) error { return v.doc.Rename(record, text) })
+	}
+	if rights.Place {
+		v.buildPlace(a, part.Control)
+	}
+	v.buildProblems(a, part.Record())
+	v.buildParts(a, part)
+
+	if device := v.doc.ShownDevice(); !device.IsZero() {
+		a.AddWidget(&v.list)
+		v.list.ring = v.ring
+		v.list.set("Actions of", v.doc.Lists(device), v.doc.List, v.doc.SelectList)
+		if v.doc.Traits().HasExtender {
+			v.buildExtender(a, device)
 		}
-		a.AddWidget(&v.detail)
-		setNote(&v.detail, v.doc.Describe())
-		setText(&v.detail, v.detail.Value(), theme.ink, 1, false)
-		v.buildProblems(a, button)
+		route := v.doc.Route(device)
+		setNote(&v.route, route)
+		if route != "" {
+			a.AddWidget(&v.route)
+		}
 		return nil
 	}
-	device := v.doc.ShownDevice()
-	a.AddWidget(&v.list)
-	v.list.ring = v.ring
-	v.list.set("Actions of", v.doc.Lists(device), v.doc.List, v.doc.SelectList)
-	if v.doc.Traits().HasExtender {
-		v.buildExtender(a, device)
+	if button := v.doc.Button(); !button.IsZero() && v.doc.Traits().HasImages {
+		v.buildImages(c, a, button)
 	}
-	route := v.doc.Route(device)
-	setNote(&v.route, route)
-	if route != "" {
-		a.AddWidget(&v.route)
+	a.AddWidget(&v.detail)
+	if part.Control.IsZero() {
+		setNote(&v.detail, v.doc.Traits().SelectHint)
+	} else {
+		setNote(&v.detail, v.doc.Describe())
+		setText(&v.detail, v.detail.Value(), theme.ink, 1, false)
 	}
-	v.buildProblems(a, device)
 	return nil
+}
+
+// buildParts shows what changes the structure of the file.
+func (v *form) buildParts(a *guigui.ChildAdder, part document.Part) {
+	for _, w := range v.partPickers() {
+		a.AddWidget(w)
+		w.ring = v.ring
+	}
+	for _, w := range v.partControls() {
+		a.AddWidget(w)
+	}
+	kinds, names := v.doc.Adds()
+	v.add.set("Add", names, -1, func(i int) {
+		v.change(func() error { return v.doc.AddPart(kinds[i]) })
+	})
+	if v.doc.Rights().Move {
+		slots, names := v.doc.Slots()
+		v.move.set("Move to", names, -1, func(i int) {
+			v.change(func() error { return v.doc.MovePart(part, slots[i]) })
+		})
+	}
+	v.copy.text, v.delete.text, v.hide.text = "Copy", "Delete", "Hide"
+	v.copy.act = func() {
+		v.change(func() error { return v.doc.CopyPart(part, document.Slot{}) })
+	}
+	v.delete.act = v.remove
+	hidden := v.doc.Hidden()
+	if hidden {
+		v.hide.text = "Show"
+	}
+	v.hide.act = func() {
+		v.change(func() error {
+			v.doc.SetHidden(part, !hidden)
+			return nil
+		})
+	}
 }
 
 // buildExtender shows the stored values, because no source from Philips says
@@ -222,9 +329,6 @@ func (v *form) buildProblems(a *guigui.ChildAdder, object document.ID) {
 
 // buildImages shows the two images of a button.
 func (v *form) buildImages(c *guigui.Context, a *guigui.ChildAdder, button document.ID) {
-	for _, w := range v.controls() {
-		w.ring = v.ring
-	}
 	for i, state := range []string{"Normal", "Pressed"} {
 		image, pressed := &v.images[i], i == 1
 		a.AddWidget(&image.label)
@@ -244,7 +348,8 @@ func (v *form) buildImages(c *guigui.Context, a *guigui.ChildAdder, button docum
 	}
 }
 
-func (v *form) buildButton(a *guigui.ChildAdder, control, button document.ID) {
+// buildPlace shows the position and the size of a control.
+func (v *form) buildPlace(a *guigui.ChildAdder, control document.ID) {
 	at, size := v.doc.Bounds(control)
 	number := func(low, high int, set func(n int)) func(string) error {
 		return func(text string) error {
@@ -261,8 +366,6 @@ func (v *form) buildButton(a *guigui.ChildAdder, control, button document.ID) {
 	resize := func(f *field, name string, n int, set func(n int)) {
 		f.build(a, name, control, strconv.Itoa(n), number(1, v.doc.Traits().MaxSize, set))
 	}
-	v.name.input.SetMultiline(true) // Shift and Enter start a line of the label.
-	v.name.build(a, "Label", control, v.doc.Name(button), func(text string) error { return v.doc.Rename(button, text) })
 	// Two entries can change before the next build, so each one reads the other
 	// value again.
 	now := func() (at, size image.Point) { return v.doc.Bounds(control) }
@@ -271,7 +374,7 @@ func (v *form) buildButton(a *guigui.ChildAdder, control, button document.ID) {
 	resize(&v.width, "Width", size.X, func(n int) { _, size := now(); v.doc.Resize(control, image.Pt(n, size.Y)) })
 	resize(&v.height, "Height", size.Y, func(n int) { _, size := now(); v.doc.Resize(control, image.Pt(size.X, n)) })
 
-	note := v.doc.SizeNote(button)
+	note := v.doc.SizeNote(control)
 	setNote(&v.size, note)
 	if note != "" {
 		a.AddWidget(&v.size)
@@ -338,9 +441,11 @@ func (p *column) pair(a, b *control) {
 func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r image.Rectangle)) int {
 	u := bw.UnitSize(c)
 	p := &column{c: c, put: put, width: width, room: ringRoom(c)}
-	button := v.button()
-	if !button.IsZero() {
+	rights := v.doc.Rights()
+	if rights.Rename {
 		p.row(2*u, &v.name)
+	}
+	if rights.Place {
 		p.row(u, &v.x, &v.y)
 		p.row(u, &v.width, &v.height)
 		if v.size.Value() != "" {
@@ -352,7 +457,18 @@ func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r i
 		p.text(&v.problems)
 		p.y += u / 2
 	}
-	if button.IsZero() {
+	for _, w := range v.partPickers() {
+		p.full(w)
+	}
+	parts := append(v.partControls(), nil)
+	for i := 0; i+1 < len(parts); i += 2 {
+		p.pair(parts[i], parts[i+1])
+	}
+	if len(parts) > 1 {
+		p.y += u / 2
+	}
+	device := v.doc.ShownDevice()
+	if !device.IsZero() {
 		if v.doc.Traits().HasExtender {
 			p.full(&v.extender)
 		}
@@ -362,13 +478,16 @@ func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r i
 		}
 		p.full(&v.list)
 	}
-	v.steps.place(p)
-	p.y += u / 2
-	if button.IsZero() {
+	if !v.doc.Actions().IsZero() {
+		v.steps.place(p)
+		p.y += u / 2
+	}
+	if !device.IsZero() {
 		return p.y
 	}
+	button := v.doc.Button()
 	for i := range v.images {
-		if !v.doc.Traits().HasImages {
+		if button.IsZero() || !v.doc.Traits().HasImages {
 			break
 		}
 		w := &v.images[i]
@@ -400,7 +519,7 @@ func (v *form) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Child
 // Tick scrolls to a widget that gets the focus, because Tab can reach one that
 // is out of view. It does so again when that widget moves or gets an error.
 func (v *form) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
-	if list := v.doc.Actions(); list.IsZero() || list != v.steps.at.list {
+	if v.doc.Actions() != v.steps.at.list {
 		return nil // The window opened another file in this tick.
 	}
 	var focused guigui.Widget

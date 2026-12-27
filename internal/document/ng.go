@@ -127,6 +127,33 @@ func (f *ng) setCommand(ID, int, Step, string) (changes, error) {
 	return nil, errors.ErrUnsupported
 }
 
+// A button can change in its place. The other operations on parts are not here.
+
+func (f *ng) rights(p Part) Rights {
+	button := !f.button(p.Control).IsZero()
+	return Rights{Rename: button, Place: button}
+}
+
+func (f *ng) adds(Part) (kinds []PartKind, names []string) { return nil, nil }
+
+func (f *ng) slots(Part) (slots []Slot, names []string) { return nil, nil }
+
+func (f *ng) addPart(PartKind, Part) (Part, changes, error) {
+	return Part{}, nil, errors.ErrUnsupported
+}
+
+func (f *ng) copyPart(Part, Slot) (Part, changes, error) {
+	return Part{}, nil, errors.ErrUnsupported
+}
+
+func (f *ng) movePart(Part, Slot) (Part, changes, error) {
+	return Part{}, nil, errors.ErrUnsupported
+}
+
+func (f *ng) setHidden(Part, bool) changes { return nil }
+
+func (f *ng) deletePart(Part) (undo changes, uses []string) { return nil, nil }
+
 func (f *ng) extender(ID) uint8 { return 0 }
 
 func (f *ng) setExtender(ID, uint8) changes { return nil }
@@ -307,7 +334,7 @@ func (f *ng) placeOf(button, device ID) (place, bool) {
 		}
 		for _, c := range f.place(r.Panel) {
 			if button == idOf(c.Item) {
-				return place{r.Panel, c.Bounds.Min}, true
+				return place{r.Device, r.Panel, c.Bounds.Min}, true
 			}
 		}
 	}
