@@ -12,6 +12,7 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/mcf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
+	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
 
 // maxItems limits the keys of an activity, the actions of a macro and the values
@@ -99,7 +100,12 @@ func (d *Document) showsProject() bool {
 // DeviceWord returns what the device of the selection is: "device" or
 // "activity".
 func (d *Document) DeviceWord() string {
-	if _, ok := d.Device.record.(*mcf.Activity); ok {
+	return deviceWord(d.Device)
+}
+
+func deviceWord(device ID) string {
+	switch device.record.(type) {
+	case *mcf.Activity, *xcf.Activity:
 		return "activity"
 	}
 	return "device"

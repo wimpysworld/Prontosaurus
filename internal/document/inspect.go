@@ -100,6 +100,7 @@ func (d *Document) Facts() []Fact {
 		add(InFirst, name, fmt.Sprintf("%d × %d pixels", size.X, size.Y), "The remote model sets the size of every "+d.Traits().PanelWord+".")
 	}
 	key, isKey := d.Key()
+	f, isProfessional := d.format.(*professional)
 	switch {
 	case part == Part{}:
 		why := "Prontosaurus cannot change the model of a file yet."
@@ -116,8 +117,12 @@ func (d *Document) Facts() []Fact {
 		} else if !key.Nameable {
 			add(InFirst, "Name", "None", "This model shows no name for this key.")
 		}
+		if isProfessional {
+			facts = append(facts, f.keyFacts(d.Device, d.List)...)
+		}
 	default:
-		if !locked && !d.CanRename() && !isTimer(part.Device) { // A Classic timer has no name.
+		// A Classic timer has no name, and a Professional file has none that is fixed.
+		if !locked && !d.CanRename() && !isTimer(part.Device) && !isProfessional {
 			name := "Name"
 			if !part.Control.IsZero() {
 				name = "Label"
@@ -377,8 +382,7 @@ func (d *Document) putStep(message string, s Step) error {
 	if len(undo) == 0 {
 		return errors.New(strings.TrimSuffix(d.StepNote(list), "."))
 	}
-	d.stepped(at, undo)
-	d.Message = message
+	d.stepped(at, undo, message)
 	return nil
 }
 
@@ -390,6 +394,11 @@ func (d *Document) hasTarget(s Step) bool {
 		return s.HasCode()
 	case KindButton:
 		needed = d.PanelOf(s.Button, s.Device)
+	case KindFunction:
+		functions, _ := d.Functions(s.Device)
+		if !slices.Contains(functions, s.Function) {
+			return false
+		}
 	case KindPanel, KindKey, KindDevice:
 	default:
 		return true
@@ -401,7 +410,7 @@ func (d *Document) hasTarget(s Step) bool {
 	case KindKey:
 		keys, _ := d.Keys(s.Device)
 		return slices.Contains(keys, s.Key)
-	case KindDevice:
+	case KindDevice, KindFunction:
 		return true
 	}
 	panels, _ := d.Panels(s.Device)

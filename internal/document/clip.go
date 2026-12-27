@@ -182,7 +182,7 @@ func beside(f format, placed []panel.Control, controls []ID, screen image.Rectan
 	for n, control := range controls {
 		i := slices.IndexFunc(placed, func(c panel.Control) bool { return recordOf(c) == control })
 		c, room := placed[i], screen
-		for i--; i >= 0 && c.Depth > 0; i-- {
+		for i--; i >= 0 && c.Depth > 0 && c.Child != nil; i-- { // Any other group grows with its items.
 			if placed[i].Depth < c.Depth { // The nearest one is the container.
 				room = placed[i].Bounds
 				break

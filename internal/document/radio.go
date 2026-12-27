@@ -14,7 +14,9 @@ import (
 // Prontosaurus does not know is one more option at the end of its list, and it
 // is then the present one.
 type Radio struct {
-	Extenders []string // "Infrared", then the IDs "0" to "9" and "A" to "F".
+	// "Infrared", then the IDs "0" to "9" and "A" to "F". In a Professional file,
+	// "No extender" and then the names of its extenders.
+	Extenders []string
 	Extender  int      // An index in Extenders.
 	Channels  []string // "0" to "3".
 	Channel   int      // An index in Channels, or -1 when the file has no channel.
@@ -62,11 +64,13 @@ func (d *Document) Radio(device ID) (Radio, bool) {
 // index is one in Radio.Extenders.
 func (d *Document) SetRadioExtender(device ID, index int) {
 	r, ok := d.Radio(device)
-	if !ok || r.Reason != "" || d.ReadOnly() != "" || index == r.Extender || index < 0 || index > extenderCount {
+	if !ok || r.Reason != "" || d.ReadOnly() != "" || index == r.Extender || index < 0 || index >= len(r.Extenders) {
 		return
 	}
-	d.edited(d.Selection, d.Selection, d.format.setRadioExtender(device, index))
-	d.Message = d.said("Changed the RF extender of", Part{Device: device})
+	if undo := d.format.setRadioExtender(device, index); len(undo) > 0 {
+		d.edited(d.Selection, d.Selection, undo)
+		d.Message = d.said("Changed the extender of", Part{Device: device})
+	}
 }
 
 // SetChannel changes the radio channel of the file, which all its devices use.

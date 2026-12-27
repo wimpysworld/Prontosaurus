@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
 
 // A TSU6000 holds the most of a CCF file, 5952 KiB. So a larger file is not one,
@@ -51,6 +53,8 @@ func New(model int) (Configuration, error) {
 	kind := models[model].kind
 	if capability, ok := capabilities[kind]; ok {
 		data, err = ccf.New(capability)
+	} else if typ, ok := strings.CutPrefix(kind, "TSU"); ok {
+		data, err = xcf.New(typ)
 	} else {
 		data, err = pcf.New(kind)
 	}
@@ -87,6 +91,9 @@ func decode(data []byte, path string) (Configuration, error) {
 		}
 		return Configuration{format: f, path: path, diagnostics: f.validate()}, nil
 	}
+	if isProfessional(data) {
+		return openProfessional(data, path)
+	}
 	if isNG(data) {
 		file, err := pcf.Decode(data)
 		if err != nil {
@@ -110,6 +117,13 @@ func decode(data []byte, path string) (Configuration, error) {
 func Save(data []byte, path string, known []byte) error {
 	if isProject(data) {
 		return reason(saveProject(data, path, known))
+	}
+	if isProfessional(data) {
+		file, err := xcf.Decode(data)
+		if err != nil {
+			return err
+		}
+		return reason(file.Save(path, known))
 	}
 	if isNG(data) {
 		file, err := pcf.Decode(data)
@@ -140,8 +154,8 @@ func saveProject(data []byte, path string, known []byte) error {
 	return ccf.WriteChecked(path, data, known, func([]byte) error { return nil }) // It compares the bytes itself.
 }
 
-// isNG reports whether the data is a ZIP archive, as a Pronto NG, a ProntoNEO or
-// an iPronto file is.
+// isNG reports whether the data is a ZIP archive, as a Pronto NG, a ProntoNEO,
+// an iPronto or a Professional file is.
 func isNG(data []byte) bool { return bytes.HasPrefix(data, []byte("PK\x03\x04")) }
 
 func read(path string) ([]byte, error) {

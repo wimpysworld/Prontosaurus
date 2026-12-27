@@ -35,26 +35,35 @@ func symbol(r rune) rune {
 	return r
 }
 
-type labels map[int]font.Face
+// labels holds the faces by their size. With pixels, a size is in pixels and not
+// in points.
+type labels struct {
+	faces  map[int]font.Face
+	pixels bool
+}
 
-func (l labels) face(points int) font.Face {
-	if l[points] == nil {
-		face, err := opentype.NewFace(labelFont(), &opentype.FaceOptions{Size: float64(points), DPI: dpi, Hinting: font.HintingFull})
+func (l labels) face(size int) font.Face {
+	if l.faces[size] == nil {
+		options := opentype.FaceOptions{Size: float64(size), DPI: dpi, Hinting: font.HintingFull}
+		if l.pixels {
+			options.DPI = 72
+		}
+		face, err := opentype.NewFace(labelFont(), &options)
 		if err != nil {
 			panic(err) // NewFace has no failing case.
 		}
-		l[points] = face
+		l.faces[size] = face
 	}
-	return l[points]
+	return l.faces[size]
 }
 
 // draw places each line. The part of the free space before the text is in
 // halves, so 1 is the centre. A long line is cut and never wraps.
-func (l labels) draw(dst draw.Image, bounds image.Rectangle, label string, points int, ink color.Color, horizontal, vertical int) {
-	face := l.face(points)
+func (l labels) draw(dst draw.Image, bounds image.Rectangle, label string, size int, ink color.Color, horizontal, vertical int) {
+	face := l.face(size)
 	m := face.Metrics()
 	height := (m.Ascent + m.Descent).Ceil()
-	lines := strings.Split(strings.Map(symbol, label), "\n")
+	lines := strings.Split(label, "\n")
 	y := bounds.Min.Y + (bounds.Dy()-height*len(lines))*vertical/2 + m.Ascent.Ceil()
 	// A palette in dst turns soft edges into its nearest colour.
 	d := font.Drawer{Dst: dst, Src: image.NewUniform(ink), Face: face}

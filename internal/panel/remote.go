@@ -50,9 +50,10 @@ var (
 	TSU9200Remote = &Outline{Size: image.Pt(216, 340), Screen: image.Pt(20, 26), Radius: 24}
 )
 
-// IProntoRemote returns the body of an iPronto around a page. It has no keys,
-// because no source gives their places. The page size depends on the file.
-func IProntoRemote(page image.Point) *Outline {
+// PlainRemote returns the body of an iPronto or a Professional remote around a
+// page. It has no keys, because no source gives their places. The page size
+// depends on the file.
+func PlainRemote(page image.Point) *Outline {
 	const edge = 24
 	return &Outline{Size: page.Add(image.Pt(2*edge, 2*edge)), Screen: image.Pt(edge, edge), Radius: 24}
 }

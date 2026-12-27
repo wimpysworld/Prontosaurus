@@ -28,7 +28,7 @@ const (
 	NodeKeys // "Hard keys", with a line for each key under it.
 	NodeKey
 	NodeTimer
-	NodeActivity // Of a TSU9200 project.
+	NodeActivity // Of a TSU9200 project or a Professional file.
 )
 
 // Node is a line of the tree.

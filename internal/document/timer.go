@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
@@ -33,7 +34,8 @@ type FieldValue struct {
 	Chosen int // An index in Field.Options.
 }
 
-// Field is one setting of a timer or of the file.
+// Field is one setting of a timer, of the file, or of a device or a hard key of a
+// Professional file.
 type Field struct {
 	Label   string // No two fields of a selection have the same one.
 	Kind    FieldKind
@@ -111,6 +113,16 @@ func (d *Document) SystemFields() []Field {
 	return d.unlessLocked(d.format.systemFields())
 }
 
+// PartFields returns the settings of the selected device or hard key of a
+// Professional file, or nothing for any other selection.
+func (d *Document) PartFields() []Field {
+	f, ok := d.format.(*professional)
+	if !ok || !d.Panel.IsZero() {
+		return nil
+	}
+	return d.unlessLocked(f.partFields(d.Device, d.List))
+}
+
 func (d *Document) unlessLocked(fields []Field) []Field {
 	if d.ReadOnly() != "" {
 		for i := range fields {
@@ -122,10 +134,11 @@ func (d *Document) unlessLocked(fields []Field) []Field {
 	return fields
 }
 
-// SetField changes a setting of the selected timer, or of the file. The label is
-// that of a Field.
+// SetField changes a setting of the selection, or of the file. The label is that
+// of a Field.
 func (d *Document) SetField(label string, v FieldValue) error {
-	fields := append(d.TimerFields(), d.SystemFields()...)
+	own := d.PartFields()
+	fields := slices.Concat(d.TimerFields(), d.SystemFields(), own)
 	i := slices.IndexFunc(fields, func(f Field) bool { return f.Label == label })
 	if i < 0 {
 		return errors.New("the selection has no such setting")
@@ -145,7 +158,9 @@ func (d *Document) SetField(label string, v FieldValue) error {
 	}
 	d.edited(d.Selection, d.Selection, undo)
 	d.Message = "Changed the settings of the file"
-	if isTimer(d.Device) {
+	if key, ok := d.Key(); ok {
+		d.Message = "Changed the " + small(key.Text())
+	} else if isTimer(d.Device) || len(own) > 0 {
 		d.Message = d.said("Changed", Part{Device: d.Device})
 	}
 	return nil
@@ -538,4 +553,10 @@ func (f *ng) timerFields(timer ID) []Field {
 		fields = append(fields, used, last)
 	}
 	return fields
+}
+
+// small returns a text that starts with a small letter.
+func small(s string) string {
+	_, n := utf8.DecodeRuneInString(s)
+	return strings.ToLower(s[:n]) + s[n:]
 }

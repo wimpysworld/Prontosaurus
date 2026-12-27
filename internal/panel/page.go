@@ -6,6 +6,8 @@ import (
 	"image/draw"
 	"strings"
 
+	"golang.org/x/image/font"
+
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -58,7 +60,7 @@ type Images map[*pcf.Bitmap]image.Image
 func DrawPage(controls []Control, pressed bool, images Images, area image.Rectangle, greys int, deep bool) *image.RGBA {
 	screen := image.NewRGBA(area)
 	draw.Draw(screen, area, image.White, image.Point{}, draw.Src)
-	text := labels{}
+	text := labels{faces: map[int]font.Face{}}
 	for _, c := range controls {
 		if c.Visible.Empty() {
 			continue
@@ -87,10 +89,10 @@ func DrawPage(controls []Control, pressed bool, images Images, area image.Rectan
 				draw.Draw(clip, r, image.NewUniform(opaque(background)), image.Point{}, draw.Src)
 			}
 		}
-		if font := i.Font.Value; font.Size > 0 && i.Label.Target != nil {
+		if f := i.Font.Value; f.Size > 0 && i.Label.Target != nil {
 			label := strings.ReplaceAll(i.Label.Target.Text(), "\r\n", "\n")
 			horizontal, vertical, _ := strings.Cut(i.TextAlignment.Value, " ")
-			text.draw(clip, c.Bounds, label, font.Size, opaque(ink), side(horizontal), side(vertical))
+			text.draw(clip, c.Bounds, strings.Map(symbol, label), f.Size, opaque(ink), side(horizontal), side(vertical))
 		}
 	}
 	if deep {
@@ -115,9 +117,9 @@ func opaque(c pcf.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
 // side returns the part of the free space before the text, in halves.
 func side(alignment string) int {
 	switch alignment {
-	case "LEFT", "TOP":
+	case "LEFT", "TOP", "Left", "Top":
 		return 0
-	case "RIGHT", "BOTTOM":
+	case "RIGHT", "BOTTOM", "Right", "Bottom":
 		return 2
 	}
 	return 1

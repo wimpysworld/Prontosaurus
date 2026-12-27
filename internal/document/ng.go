@@ -64,7 +64,7 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 func (f *ng) outline() *panel.Outline {
 	switch {
 	case f.ipronto():
-		return panel.IProntoRemote(f.area().Size())
+		return panel.PlainRemote(f.area().Size())
 	case f.neo():
 		return panel.NEORemote
 	case f.file.Variant.Type == "003":

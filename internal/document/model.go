@@ -9,8 +9,8 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
-// The kinds of Classic file. Any other kind in models is the type of a Pronto NG
-// a ProntoNEO or an iPronto variant.
+// The kinds of Classic file. Any other kind in models is the type of a Pronto NG,
+// a ProntoNEO or an iPronto variant, or the name of a Professional remote.
 const (
 	greyCCF    = "grey"
 	tsu2000CCF = "tsu2000"
@@ -24,6 +24,14 @@ type model struct {
 	name, kind string
 	limit      int  // In KiB, or 0 when no source gives one.
 	sure       bool // Two sources give the limit, and no source gives another one.
+}
+
+// modelOf returns the name and the kind of a Professional remote from its type.
+func (f *professional) modelOf() string {
+	if strings.HasPrefix(f.file.Type, "TSW") {
+		return f.file.Type
+	}
+	return "TSU" + f.file.Type
 }
 
 // models holds the remotes that New makes a file for. Remotes that share a kind
@@ -45,6 +53,10 @@ var models = []model{
 	{"RU990", "014", 32000, false},
 	{"TSU500", "000", 0, false},
 	{"RU930", "002", 0, false},
+	// A version 4.1 file has a type such as "9400" too, so the kind is the name.
+	{"TSU9400", "TSU9400", 0, false},
+	{"TSU9600", "TSU9600", 0, false},
+	{"TSU9800", "TSU9800", 0, false},
 }
 
 // otherModels holds the remotes whose files only open.
@@ -53,6 +65,8 @@ var otherModels = []model{
 	{"TSU501", "006", 0, false},
 	{"TSi6400", "004", 0, false},
 	{"TSU9200", projectMCF, 0, false},
+	{"TSU9300", "TSU9300", 0, false},
+	{"TSW9500", "TSW9500", 0, false},
 }
 
 // Models returns the names of the remotes that New makes a file for.
@@ -105,6 +119,8 @@ func (d *Document) possible() []model {
 		kinds = []string{f.file.Variant.Type}
 	case *project:
 		kinds = []string{projectMCF}
+	case *professional:
+		kinds = []string{f.modelOf()}
 	}
 	var possible []model
 	for _, m := range slices.Concat(models, otherModels) {
@@ -142,6 +158,15 @@ func (d *Document) RemoteFacts() string {
 		return "240 × 320 pixels, colour, 17 hard keys"
 	case *project:
 		return "176 × 220 pixels, colour, 46 hard keys"
+	case *professional:
+		keys := 23 // 5 of them are firm keys. A file can also hold keys that its remote does not have.
+		switch f.file.Type {
+		case "9600":
+			keys = 21
+		case "TSW9500":
+			keys = 5
+		}
+		return f.screenText() + ", " + count(keys, "hard key")
 	}
 	return ""
 }

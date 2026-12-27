@@ -121,7 +121,7 @@ func (d *Document) locateObject(object any) (Selection, bool) {
 			return at, true
 		}
 		at.Control = slices.IndexFunc(d.format.place(r.Panel), func(c panel.Control) bool {
-			return c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == c.Item
+			return c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == recordOf(c).record
 		})
 		if at.Control >= 0 {
 			return at, true
