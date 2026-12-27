@@ -1,6 +1,7 @@
 package ccf
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -311,4 +312,37 @@ func quote(s *String) string {
 		}
 	}
 	return `"` + b.String() + `"`
+}
+
+// FuzzDecode catches a crash on a damaged file, and a save that changes a file
+// without an edit.
+func FuzzDecode(f *testing.F) {
+	for _, name := range []string{"ru940-example.ccf", "ru940-invalid-dangling-icon.ccf", "ru970-example.ccf"} {
+		data, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(data)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if end := len(data) - crcSize; end >= fixedSizes[kindHeader] {
+			// With a wrong length or CRC, almost no input gets past the first checks.
+			data = bytes.Clone(data)
+			binary.BigEndian.PutUint32(data[firstCRCPos:], uint32(end))  //nolint:gosec // The input is small.
+			binary.BigEndian.PutUint32(data[secondCRCPos:], uint32(end)) //nolint:gosec // The input is small.
+			binary.BigEndian.PutUint16(data[end:], CRC16(data[:end]))
+		}
+		file, err := Decode(data)
+		if err != nil {
+			return
+		}
+		file.Validate()
+		saved, err := file.Encode()
+		if invalid := (*ValidationError)(nil); errors.As(err, &invalid) {
+			return
+		}
+		if err != nil || !bytes.Equal(saved, data) {
+			t.Errorf("a save without an edit changed the file: %v", err)
+		}
+	})
 }

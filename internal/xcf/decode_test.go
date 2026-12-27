@@ -249,3 +249,64 @@ func dump(f *File) string {
 	}
 	return out.String()
 }
+
+// xmlArchive returns an archive with only a ConfigEdit.xml.
+func xmlArchive(t *testing.T, comment string, text []byte) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	if err := w.SetComment(comment); err != nil {
+		t.Skip(err)
+	}
+	member, err := w.CreateHeader(&zip.FileHeader{Name: "ConfigEdit.xml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := member.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// FuzzDecode catches a crash on a damaged file, and a save that changes a file
+// without an edit. The data is an archive, or with a comment the ConfigEdit.xml of
+// one, because almost every change of an archive only damages its compression.
+func FuzzDecode(f *testing.F) {
+	data, err := os.ReadFile("testdata/xcf-example.xcf")
+	if err != nil {
+		f.Fatal(err)
+	}
+	example, err := Decode(data)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add("", data)
+	f.Add(example.Comment, example.XML)
+	f.Fuzz(func(t *testing.T, comment string, data []byte) {
+		if comment != "" {
+			data = xmlArchive(t, comment, data)
+		}
+		file, err := Decode(data)
+		if err != nil {
+			return
+		}
+		file.Validate()
+		saved, err := file.Encode()
+		if err != nil || !bytes.Equal(saved, data) {
+			t.Errorf("a save without an edit changed the file: %v", err)
+		}
+	})
+}
+
+// TestTooManyRecords catches a small file that expands to more than a gigabyte of
+// records.
+func TestTooManyRecords(t *testing.T) {
+	text := `<ConfigurationFile><Activities><Activity Id="1"><ActionList>` + strings.Repeat("<a/>", maxRecords) +
+		"</ActionList></Activity></Activities></ConfigurationFile>"
+	if _, err := Decode(xmlArchive(t, "Type:9600\nVersion:6.1\n", []byte(text))); err == nil {
+		t.Errorf("Decode accepted more than %d records", maxRecords)
+	}
+}

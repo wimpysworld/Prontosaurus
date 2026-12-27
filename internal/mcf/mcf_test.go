@@ -187,3 +187,27 @@ func dump(t *testing.T, p *Project) string {
 	}
 	return out.String()
 }
+
+// FuzzDecode catches a crash on a damaged project.
+func FuzzDecode(f *testing.F) {
+	for _, name := range []string{"mcf-example.mcf", "other-schema.db"} {
+		data, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(data)
+	}
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		p, err := Decode(data)
+		if err != nil {
+			return
+		}
+		p.Validate()
+		for _, a := range p.Activities {
+			_, _ = a.Icon.Decode()
+		}
+		for _, v := range p.Favorites {
+			_, _ = v.Image.Decode()
+		}
+	})
+}
