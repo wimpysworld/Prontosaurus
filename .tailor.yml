@@ -342,16 +342,14 @@ swatches:
   - path: .golangci.yml
     alteration: first-fit
 
-  # The release files need a main package. Change these three entries to
-  # first-fit when the application has an entry point.
   - path: .goreleaser.yaml
-    alteration: never
+    alteration: first-fit
 
   - path: .github/workflows/build-go.yml
-    alteration: never
+    alteration: first-fit
 
   - path: Dockerfile
-    alteration: never
+    alteration: first-fit
 
   - path: .github/workflows/tailor-vendor-hash.yml
     alteration: always
