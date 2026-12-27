@@ -21,21 +21,21 @@ import (
 type field struct {
 	label, problem bw.Text
 	input          bw.TextInput
-	child          *ccf.Child // The control that the entry belongs to.
-	value          string     // The value in the document when the entry last agreed with it.
-	failure        string     // Why the last commit changed nothing.
+	owner          any    // What the entry belongs to.
+	value          string // The value in the document when the entry last agreed with it.
+	failure        string // Why the last commit changed nothing.
 }
 
-// build shows value. It keeps an unfinished or a wrong entry until the document
-// has another control or another value. set puts a new entry in the document.
-func (f *field) build(a *guigui.ChildAdder, label string, child *ccf.Child, value string, set func(text string) error) {
+// build shows value. It keeps an unfinished or a wrong entry until it gets
+// another owner or another value. set puts a new entry in the document.
+func (f *field) build(a *guigui.ChildAdder, label string, owner any, value string, set func(text string) error) {
 	a.AddWidget(&f.label)
 	a.AddWidget(&f.input)
 	setText(&f.label, label, theme.ink, 1, false)
-	if f.child != child || f.value != value {
-		f.child, f.value, f.failure = child, value, ""
+	if f.owner != owner || f.value != value {
+		f.owner, f.value, f.failure = owner, value, ""
 		// Unlike ForceSetValue, this also clears the undo history, which can
-		// hold the entry for another control. No handler is present yet.
+		// hold the entry for another owner. No handler is present yet.
 		_, _ = f.input.ReadValueFrom(strings.NewReader(value))
 	}
 	f.input.OnValueChanged(func(_ *guigui.Context, text string, committed bool) {
@@ -72,18 +72,24 @@ type artwork struct {
 	choose, remove control
 }
 
-// form edits the selected button. Its bounds include the room for the focus
-// rings at the sides.
+// form edits the selected button, or the actions of the selected device. Its
+// bounds include the room for the focus rings at the sides.
 type form struct {
 	guigui.DefaultWidget
 	doc    *document
 	choose func(b *ccf.Button, pressed bool)
 	scroll *bw.Panel // The panel that contains the form.
 
+	ring bool
+
 	name, x, y, width, height field
+	list                      picker // The action list of a device.
+	steps                     steps
 	size, problems, detail    bw.Text
 	images                    [2]artwork    // Normal and pressed.
 	focused                   guigui.Widget // The last stop that scroll brought into view.
+	seen                      image.Rectangle
+	bounds                    map[guigui.Widget]image.Rectangle // From the corner of the form.
 }
 
 func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -93,7 +99,20 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	}
 }
 
-func (v *form) fields() []*field { return []*field{&v.name, &v.x, &v.y, &v.width, &v.height} }
+// button returns the selected button, or nil when the form shows a device.
+func (v *form) button() *ccf.Button {
+	if child := v.doc.selected(); child != nil {
+		return child.Button
+	}
+	return nil
+}
+
+func (v *form) fields() []*field {
+	if v.button() == nil {
+		return v.steps.fields()
+	}
+	return append([]*field{&v.name, &v.x, &v.y, &v.width, &v.height}, v.steps.fields()...)
+}
 
 func (v *form) controls() []*control {
 	return []*control{&v.images[0].choose, &v.images[0].remove, &v.images[1].choose, &v.images[1].remove}
@@ -101,16 +120,17 @@ func (v *form) controls() []*control {
 
 // icon returns the image that the button shows now.
 func (v *form) icon(pressed bool) *ccf.Icon {
-	b := v.doc.selected().Button
+	b := v.button()
 	return b.States[panel.State(b, pressed)].Icon
 }
 
 // stops returns the widgets in the order that Tab visits them.
 func (v *form) stops() []guigui.Widget {
-	var stops []guigui.Widget
-	for _, f := range v.fields() {
-		stops = append(stops, &f.input)
+	if v.button() == nil {
+		return append([]guigui.Widget{&v.list}, v.steps.stops()...)
 	}
+	stops := []guigui.Widget{&v.name.input, &v.x.input, &v.y.input, &v.width.input, &v.height.input}
+	stops = append(stops, v.steps.stops()...)
 	for i := range v.images {
 		stops = append(stops, &v.images[i].choose)
 		if v.icon(i == 1) != nil {
@@ -121,8 +141,38 @@ func (v *form) stops() []guigui.Widget {
 }
 
 func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	child := v.doc.selected()
-	button := child.Button
+	v.steps.doc = v.doc
+	v.steps.build(c, a, v.ring)
+	if button := v.button(); button != nil {
+		v.buildButton(c, a, v.doc.selected(), button)
+		v.buildProblems(a, button)
+		return nil
+	}
+	device := v.doc.shownDevice()
+	a.AddWidget(&v.list)
+	v.list.ring = v.ring
+	v.list.set("Actions of", listsOf(device), v.doc.list, v.doc.selectList)
+	v.buildProblems(a, device)
+	return nil
+}
+
+func (v *form) buildProblems(a *guigui.ChildAdder, object any) {
+	list, worst := v.doc.problemsOf(object)
+	setNote(&v.problems, list)
+	if list != "" {
+		a.AddWidget(&v.problems)
+		clr := theme.warning.text
+		if worst == ccf.Fault {
+			clr = theme.failure.text
+		}
+		setText(&v.problems, list, clr, 1, false)
+	}
+}
+
+func (v *form) buildButton(c *guigui.Context, a *guigui.ChildAdder, child *ccf.Child, button *ccf.Button) {
+	for _, w := range v.controls() {
+		w.ring = v.ring
+	}
 	position := func(set func(n int16)) func(string) error {
 		return func(text string) error {
 			n, err := wholeNumber(text, math.MinInt16, math.MaxInt16)
@@ -152,15 +202,6 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&v.size)
 		setNote(&v.size, fmt.Sprintf("The normal image sets the size on the screen, %d x %d. The width and height above have no visible effect until you remove it.", icon.Width, icon.Height))
 	}
-	if list, worst := v.doc.problemsOf(button); list != "" {
-		a.AddWidget(&v.problems)
-		setNote(&v.problems, list)
-		clr := theme.warning.text
-		if worst == ccf.Fault {
-			clr = theme.failure.text
-		}
-		setText(&v.problems, list, clr, 1, false)
-	}
 
 	for i, state := range []string{"Normal", "Pressed"} {
 		image, pressed := &v.images[i], i == 1
@@ -183,57 +224,94 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&v.detail)
 	setNote(&v.detail, v.doc.describe())
 	setText(&v.detail, v.detail.Value(), theme.ink, 1, false)
-	return nil
+}
+
+// column places the widgets of the form from the top down.
+type column struct {
+	c              *guigui.Context
+	put            func(w guigui.Widget, r image.Rectangle)
+	width, room, y int // The room is for the focus rings at the sides.
+}
+
+func (p *column) text(t *bw.Text) {
+	height := t.Measure(p.c, guigui.FixedWidthConstraints(p.width-2*p.room)).Y
+	p.put(t, image.Rect(p.room, p.y, p.width-p.room, p.y+height))
+	p.y += height
+}
+
+func (p *column) row(height int, fields ...*field) {
+	u := bw.UnitSize(p.c)
+	step := (p.width - 2*p.room + u/2) / len(fields)
+	label := fields[0].label.Measure(p.c, guigui.Constraints{}).Y
+	for i, f := range fields {
+		x := p.room + i*step
+		p.put(&f.label, image.Rect(x, p.y, x+step-u/2, p.y+label))
+		p.put(&f.input, image.Rect(x, p.y+label, x+step-u/2, p.y+label+height))
+	}
+	p.y += label + height + p.room // The room is for the focus ring too.
+	for _, f := range fields {
+		if f.failure != "" {
+			p.text(&f.problem)
+		}
+	}
+	p.y += u / 4
+}
+
+// full places a widget with its own room for a focus ring.
+func (p *column) full(w guigui.Widget) {
+	height := w.Measure(p.c, guigui.FixedWidthConstraints(p.width)).Y
+	p.put(w, image.Rect(0, p.y, p.width, p.y+height))
+	p.y += height
+}
+
+// pair places two controls beside each other. The second one can be nil.
+func (p *column) pair(a, b *control) {
+	height := a.Measure(p.c, guigui.Constraints{}).Y
+	p.put(a, image.Rect(0, p.y, p.width/2, p.y+height))
+	if b != nil {
+		p.put(b, image.Rect(p.width/2, p.y, p.width, p.y+height))
+	}
+	p.y += height
 }
 
 // place gives put the bounds of each widget and returns the height.
 func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r image.Rectangle)) int {
-	u, room, y := bw.UnitSize(c), ringRoom(c), 0
-	left, right := room, width-room
-	text := func(t *bw.Text) {
-		height := t.Measure(c, guigui.FixedWidthConstraints(right-left)).Y
-		put(t, image.Rect(left, y, right, y+height))
-		y += height
-	}
-	row := func(height int, fields ...*field) {
-		step := (right - left + u/2) / len(fields)
-		label := fields[0].label.Measure(c, guigui.Constraints{}).Y
-		for i, f := range fields {
-			x := left + i*step
-			put(&f.label, image.Rect(x, y, x+step-u/2, y+label))
-			put(&f.input, image.Rect(x, y+label, x+step-u/2, y+label+height))
+	u := bw.UnitSize(c)
+	p := &column{c: c, put: put, width: width, room: ringRoom(c)}
+	button := v.button()
+	if button != nil {
+		p.row(2*u, &v.name)
+		p.row(u, &v.x, &v.y)
+		p.row(u, &v.width, &v.height)
+		if v.icon(false) != nil {
+			p.text(&v.size)
+			p.y += u / 2
 		}
-		y += label + height + room // The room is for the focus ring too.
-		for _, f := range fields {
-			if f.failure != "" {
-				text(&f.problem)
-			}
-		}
-		y += u / 4
 	}
-	row(2*u, &v.name)
-	row(u, &v.x, &v.y)
-	row(u, &v.width, &v.height)
-	if v.icon(false) != nil {
-		text(&v.size)
-		y += u / 2
+	if v.problems.Value() != "" {
+		p.text(&v.problems)
+		p.y += u / 2
 	}
-	if list, _ := v.doc.problemsOf(v.doc.selected().Button); list != "" {
-		text(&v.problems)
-		y += u / 2
+	if button == nil {
+		p.full(&v.list)
+	}
+	v.steps.place(p)
+	p.y += u / 2
+	if button == nil {
+		return p.y
 	}
 	for i := range v.images {
 		w := &v.images[i]
-		text(&w.label)
-		height := w.choose.Measure(c, guigui.Constraints{}).Y
-		put(&w.choose, image.Rect(0, y, width/2, y+height))
+		p.text(&w.label)
+		var remove *control
 		if v.icon(i == 1) != nil {
-			put(&w.remove, image.Rect(width/2, y, width, y+height))
+			remove = &w.remove
 		}
-		y += height + u/4
+		p.pair(&w.choose, remove)
+		p.y += u / 4
 	}
-	text(&v.detail)
-	return y
+	p.text(&v.detail)
+	return p.y
 }
 
 func (v *form) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
@@ -242,13 +320,17 @@ func (v *form) Measure(c *guigui.Context, constraints guigui.Constraints) image.
 }
 
 func (v *form) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	v.place(c, b.Bounds().Dx(), func(w guigui.Widget, r image.Rectangle) { l.LayoutWidget(w, r.Add(b.Bounds().Min)) })
+	v.bounds = map[guigui.Widget]image.Rectangle{}
+	v.place(c, b.Bounds().Dx(), func(w guigui.Widget, r image.Rectangle) {
+		v.bounds[w] = r
+		l.LayoutWidget(w, r.Add(b.Bounds().Min))
+	})
 }
 
 // Tick scrolls to a widget that gets the focus, because Tab can reach one that
-// is out of view.
-func (v *form) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
-	if child := v.doc.selected(); child == nil || child.Button == nil {
+// is out of view. It does so again when that widget moves or gets an error.
+func (v *form) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
+	if list := v.doc.actions(); list == nil || list != v.steps.at.list {
 		return nil // The window opened another file in this tick.
 	}
 	var focused guigui.Widget
@@ -257,14 +339,21 @@ func (v *form) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
 			focused = w
 		}
 	}
-	if focused != v.focused {
-		v.focused = focused
-		v.place(c, b.Bounds().Dx(), func(w guigui.Widget, r image.Rectangle) {
-			if w == focused {
-				r.Min.Y -= bw.UnitSize(c) // The label.
-				v.scroll.EnsureRectangleVisible(r)
-			}
-		})
+	r := v.bounds[focused]
+	if focused == &v.steps.list {
+		r = v.steps.list.row(c, r.Dx(), v.doc.step).Add(r.Min)
+	}
+	for _, f := range v.fields() {
+		if focused == &f.input && f.failure != "" {
+			r = r.Union(v.bounds[&f.problem])
+		}
+	}
+	if focused != v.focused || r != v.seen {
+		v.focused, v.seen = focused, r
+		if focused != nil {
+			r.Min.Y -= bw.UnitSize(c) // The label.
+			v.scroll.EnsureRectangleVisible(r)
+		}
 	}
 	return nil
 }

@@ -93,11 +93,11 @@ func load(path string) (configuration, error) {
 	if err != nil {
 		return configuration{}, err
 	}
-	users, err := countIconUsers(file)
+	found, err := survey(file)
 	if err != nil {
 		return configuration{}, err
 	}
-	return configuration{file, path, file.Validate(), users}, nil
+	return configuration{file, path, file.Validate(), found}, nil
 }
 
 func read(path string) ([]byte, error) {

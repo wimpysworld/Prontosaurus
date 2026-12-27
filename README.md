@@ -2,7 +2,7 @@
 
 Edit Philips Pronto remote control configurations on Linux and macOS 🦕
 
-Prontosaurus is in early development. It opens an RU940 configuration (`.ccf`), shows its panels, and changes the labels, positions, sizes and images of buttons. It cannot save a configuration yet.
+Prontosaurus is in early development. It opens an RU940 configuration (`.ccf`), shows its panels, and changes the labels, positions, sizes, images and actions of buttons, and the actions of hard keys. It cannot save a configuration yet.
 
 ## Development
 

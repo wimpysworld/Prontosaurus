@@ -27,35 +27,52 @@ type document struct {
 	revision    uint64 // Grows with each change that a widget can show.
 
 	device  *ccf.Device // Nil for the panels of the macro editor.
-	panel   *ccf.Panel
-	control int // An index in controls, or -1. It names one placed control.
+	panel   *ccf.Panel  // Nil when the selection is the device itself.
+	list    int         // The action list of the device: 0 for its own, or a hard key plus 1.
+	step    int         // An index in the action list of the selection.
+	control int         // An index in controls, or -1. It names one placed control.
 	pressed bool
 
 	// The rest follows from the fields above.
-	rows      []row
-	controls  []panel.Control
-	screen    *image.Paletted
-	iconUsers map[*ccf.Icon]int
+	rows     []row
+	controls []panel.Control
+	screen   *image.Paletted
+	uses     uses
 }
 
-// row is a line of the navigation. A row without a panel is a heading.
+// row is a line of the navigation. A row without a panel and a device is a
+// heading.
 type row struct {
 	text   string
 	device *ccf.Device
 	panel  *ccf.Panel
 }
 
+func (r row) selectable() bool { return r.panel != nil || r.device != nil }
+
 // configuration is a file that loaded without a fault in its structure.
 type configuration struct {
 	file        *ccf.File
 	path        string
 	diagnostics []ccf.Diagnostic
-	iconUsers   map[*ccf.Icon]int
+	uses        uses
+}
+
+// uses holds what the records do not tell about their place in the file.
+type uses struct {
+	icons   map[*ccf.Icon]int // The number of frames and buttons with the icon.
+	buttons map[*ccf.Button]place
+}
+
+// place is the first place of a button.
+type place struct {
+	panel *ccf.Panel
+	at    image.Point
 }
 
 // open replaces the document and shows its first panel.
 func (d *document) open(c configuration) {
-	*d = document{file: c.file, path: c.path, diagnostics: c.diagnostics, iconUsers: c.iconUsers, revision: d.revision, rows: rows(c.file)}
+	*d = document{file: c.file, path: c.path, diagnostics: c.diagnostics, uses: c.uses, revision: d.revision, rows: rows(c.file)}
 	for _, r := range d.rows {
 		if r.panel != nil {
 			d.show(r.device, r.panel)
@@ -67,6 +84,7 @@ func (d *document) open(c configuration) {
 
 func (d *document) show(device *ccf.Device, p *ccf.Panel) {
 	d.device, d.panel, d.control = device, p, -1
+	d.list, d.step = 0, 0
 	d.controls = nil
 	if p != nil {
 		d.controls = panel.Place(p)
@@ -93,7 +111,9 @@ func (d *document) selected() *ccf.Child {
 }
 
 func (d *document) selectControl(i int) {
-	d.control = i
+	if i != d.control {
+		d.control, d.step = i, 0
+	}
 	d.revision++
 }
 
@@ -126,29 +146,31 @@ func rows(f *ccf.File) []row {
 	return out
 }
 
-// countIconUsers returns the number of frames and buttons that use each icon.
-func countIconUsers(f *ccf.File) (map[*ccf.Icon]int, error) {
-	users := map[*ccf.Icon]int{}
+// survey visits each frame and button once.
+func survey(f *ccf.File) (uses, error) {
+	found := uses{map[*ccf.Icon]int{}, map[*ccf.Button]place{}}
 	seen := map[any]bool{}
-	var walk func(children []ccf.Child, depth int) error
-	walk = func(children []ccf.Child, depth int) error {
+	var walk func(children []ccf.Child, in place, depth int) error
+	walk = func(children []ccf.Child, in place, depth int) error {
 		if depth > maxNesting {
 			return fmt.Errorf("its frames nest more than %d deep", maxNesting)
 		}
 		for i := range children {
+			at := place{in.panel, in.at.Add(image.Pt(int(children[i].X), int(children[i].Y)))}
 			switch frame, button := children[i].Frame, children[i].Button; {
 			case frame != nil && !seen[frame]:
 				seen[frame] = true
 				if frame.Icon != nil {
-					users[frame.Icon]++
+					found.icons[frame.Icon]++
 				}
-				if err := walk(frame.Children, depth+1); err != nil {
+				if err := walk(frame.Children, at, depth+1); err != nil {
 					return err
 				}
 			case button != nil && !seen[button]:
 				seen[button] = true
+				found.buttons[button] = at
 				for icon := range iconsOf(button) {
-					users[icon]++
+					found.icons[icon]++
 				}
 			}
 		}
@@ -157,7 +179,7 @@ func countIconUsers(f *ccf.File) (map[*ccf.Icon]int, error) {
 	panels := func(p *ccf.Panel) error {
 		for ; p != nil && !seen[p]; p = p.Next {
 			seen[p] = true
-			if err := walk(p.Children, 0); err != nil {
+			if err := walk(p.Children, place{panel: p}, 0); err != nil {
 				return err
 			}
 		}
@@ -167,11 +189,11 @@ func countIconUsers(f *ccf.File) (map[*ccf.Icon]int, error) {
 		for d := list; d != nil && !seen[d]; d = d.Next {
 			seen[d] = true
 			if err := panels(d.FirstPanel); err != nil {
-				return nil, err
+				return uses{}, err
 			}
 		}
 	}
-	return users, panels(f.Header.MacroPanel)
+	return found, panels(f.Header.MacroPanel)
 }
 
 func iconsOf(b *ccf.Button) map[*ccf.Icon]bool {

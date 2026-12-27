@@ -90,8 +90,8 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.navigation.doc, w.canvas.doc, w.properties.doc = &w.doc, &w.doc, &w.doc
 	w.canvas.failure = w.failure
 	w.properties.form.choose = w.importImage
-	w.navigation.ring, w.canvas.screen.ring = w.ring, w.ring
-	for _, v := range slices.Concat(w.controls(), w.canvas.controls(), w.properties.form.controls()) {
+	w.navigation.ring, w.canvas.screen.ring, w.properties.form.ring = w.ring, w.ring, w.ring
+	for _, v := range slices.Concat(w.controls(), w.canvas.controls()) {
 		v.ring = w.ring
 	}
 	return nil
@@ -103,8 +103,10 @@ func (w *window) controls() []*control { return []*control{&w.open, &w.mocha, &w
 // stops returns the widgets in the order that Tab visits them.
 func (w *window) stops() []guigui.Widget {
 	stops := []guigui.Widget{&w.open, &w.mocha, &w.latte}
-	if w.doc.panel != nil {
+	if w.doc.device != nil || w.doc.panel != nil {
 		stops = append(stops, &w.navigation)
+	}
+	if w.doc.panel != nil {
 		for _, v := range w.canvas.controls() {
 			stops = append(stops, v)
 		}
@@ -127,6 +129,7 @@ func (w *window) commitEntries() bool {
 			f.input.CommitWithCurrentInputValue()
 			valid = valid && f.failure == ""
 		}
+		valid = valid && w.properties.form.steps.missing() == ""
 	}
 	return valid
 }

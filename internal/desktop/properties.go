@@ -12,18 +12,17 @@ import (
 type properties struct {
 	guigui.DefaultWidget
 	doc             *document
-	child           *ccf.Child // The control that the scroll position belongs to.
+	shown           any // The control or device that the scroll position belongs to.
 	file            *ccf.File
 	heading, detail bw.Text
 	checks, list    bw.Text
 	details, lists  bw.Panel
-	form            form // In the place of detail for a button.
+	form            form // In the place of detail for a button or a device.
 }
 
 // editable reports whether the form is in view.
 func (v *properties) editable() bool {
-	child := v.doc.selected()
-	return child != nil && child.Button != nil
+	return v.doc.actions() != nil
 }
 
 func (v *properties) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -40,17 +39,23 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 		v.details.SetContent(&v.form)
 	}
 	v.details.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
-	if v.child != v.doc.selected() {
-		v.child = v.doc.selected()
+	var shown any
+	if child := v.doc.selected(); child != nil {
+		shown = child
+	} else if device := v.doc.shownDevice(); device != nil {
+		shown = device
+	}
+	if v.shown != shown {
+		v.shown = shown
 		v.details.ForceSetScrollOffset(0, 0)
 	}
 	switch {
 	case v.doc.file == nil:
 		setNote(&v.detail, "Open a configuration to see the properties of an item.")
 		return nil
-	case v.child == nil:
+	case shown == nil:
 		setNote(&v.detail, "Select a frame or a button on the panel to see its properties.")
-	default:
+	case !v.editable():
 		setNote(&v.detail, "")
 		setText(&v.detail, v.doc.describe(), theme.ink, 1, false)
 	}

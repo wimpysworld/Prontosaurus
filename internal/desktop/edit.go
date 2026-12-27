@@ -19,8 +19,10 @@ import (
 func (d *document) edited() {
 	d.changed = true
 	d.diagnostics = d.file.Validate()
-	d.iconUsers, _ = countIconUsers(d.file) // It fails only for a file that load refuses.
-	d.controls = panel.Place(d.panel)
+	d.uses, _ = survey(d.file) // It fails only for a file that load refuses.
+	if d.panel != nil {
+		d.controls = panel.Place(d.panel)
+	}
 	d.draw()
 }
 

@@ -53,6 +53,9 @@ func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 		if v.doc.file != nil {
 			setNote(&v.note, "This configuration has no panels.")
 		}
+		if v.doc.device != nil {
+			setNote(&v.note, "Select a panel to see its controls.")
+		}
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
 		return nil

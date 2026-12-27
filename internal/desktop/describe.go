@@ -34,7 +34,7 @@ func quoted(s *ccf.String) string {
 }
 
 // describe returns the properties of the selected control. The form shows the
-// name, the position and the stored size of a button.
+// name, the position, the stored size and the actions of a button.
 func (d *document) describe() string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
@@ -62,14 +62,6 @@ func (d *document) describe() string {
 	line("Kind: button")
 	common(button.Font)
 	line("ID tag: %s", quoted(button.IDTag))
-	if panel.State(button, false) == ccf.InactiveUnselected {
-		line("Actions: none")
-	} else {
-		line("\nActions")
-		for i := range button.Actions.Actions {
-			line("%d. %s", i+1, action(&button.Actions.Actions[i]))
-		}
-	}
 	for i, s := range button.States {
 		line("\n%s", stateNames[i])
 		line("Colours: %s", colours(s.Colors))
@@ -87,7 +79,7 @@ func (d *document) image(icon *ccf.Icon) string {
 		return "none"
 	}
 	text := fmt.Sprintf("%d x %d", icon.Width, icon.Height)
-	switch others := d.iconUsers[icon] - 1; {
+	switch others := d.uses.icons[icon] - 1; {
 	case others == 1:
 		text += ", shared with 1 other control"
 	case others > 1:
@@ -100,7 +92,7 @@ func (d *document) image(icon *ccf.Icon) string {
 }
 
 // action returns one action in words. Validate reports a missing target.
-func action(a *ccf.Action) string {
+func (d *document) action(a *ccf.Action) string {
 	device := "a missing device"
 	if a.Device != nil {
 		device = quoted(a.Device.Name)
@@ -110,10 +102,18 @@ func action(a *ccf.Action) string {
 		if a.IRCode == nil {
 			return "Send a missing IR code"
 		}
+		if textOf(a.IRCode.Name) == "" {
+			return "Send an IR code without a name"
+		}
 		return "Send the IR code " + quoted(a.IRCode.Name)
 	case ccf.ActionButtonAlias:
 		if a.Button == nil {
 			return "Press a missing button of " + device
+		}
+		if textOf(a.Button.Name) == "" {
+			if p, ok := d.uses.buttons[a.Button]; ok {
+				return fmt.Sprintf("Press the button at %d, %d on the panel %s of %s", p.at.X, p.at.Y, quoted(p.panel.Name), device)
+			}
 		}
 		return fmt.Sprintf("Press the button %s of %s", quoted(a.Button.Name), device)
 	case ccf.ActionJump, ccf.ActionMarantzJump:

@@ -12,7 +12,7 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
-// navigation is the area on the left. It lists the panels of each device.
+// navigation is the area on the left. It lists the devices and their panels.
 // Guigui's own list stops at a heading when a person uses the arrow keys.
 type navigation struct {
 	guigui.DefaultWidget
@@ -68,7 +68,7 @@ func (v *navigation) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 }
 
 func (v *navigation) isShown(r row) bool {
-	return r.panel != nil && r.panel == v.doc.panel && r.device == v.doc.device
+	return r.selectable() && r.panel == v.doc.panel && r.device == v.doc.device
 }
 
 // list returns the space for the rows and the height of a row.
@@ -117,12 +117,12 @@ func (v *navigation) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBoun
 	return guigui.HandleInputByWidget(v)
 }
 
-// rowAtCursor returns the index of the panel row at the pointer, or -1.
+// rowAtCursor returns the index of the panel or device at the pointer, or -1.
 func (v *navigation) rowAtCursor(c *guigui.Context, b *guigui.WidgetBounds) int {
 	r, height := v.list(c, b)
 	p := image.Pt(ebiten.CursorPosition())
 	i := v.top + (p.Y-r.Min.Y)/height
-	if !p.In(r) || i >= min(len(v.doc.rows), v.top+v.visible) || v.doc.rows[i].panel == nil {
+	if !p.In(r) || i >= min(len(v.doc.rows), v.top+v.visible) || !v.doc.rows[i].selectable() {
 		return -1
 	}
 	return i
@@ -146,7 +146,8 @@ func (v *navigation) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) gu
 	return guigui.HandleInputResult{}
 }
 
-// move shows the panel that is some rows away, and passes over headings.
+// move shows the panel or device that is some rows away, and passes over
+// headings.
 func (v *navigation) move(by int) {
 	rows := v.doc.rows
 	at := 0
@@ -161,7 +162,7 @@ func (v *navigation) move(by int) {
 	}
 	to := -1
 	for i := at + step; i >= 0 && i < len(rows); i += step {
-		if rows[i].panel != nil {
+		if rows[i].selectable() {
 			to = i
 			if (i-at)*step >= by*step {
 				break
