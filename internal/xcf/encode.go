@@ -30,7 +30,7 @@ func (f *File) Save(path string, known []byte) error {
 // original archive.
 //
 // It patches the stored XML and refuses an edit that would lose a part that the
-// model does not know. It writes no script and nothing in ControlPanelSettings.
+// model does not know. It writes nothing in ControlPanelSettings.
 func (f *File) Encode() ([]byte, error) {
 	w := &writer{Patcher: archive.Patcher{Source: f.XML}, file: f}
 	w.records()
@@ -41,13 +41,17 @@ func (f *File) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("xcf: %w", err)
 	}
+	deleted, added := f.changedMembers()
 	if bytes.Equal(text, f.XML) {
-		return bytes.Clone(f.Archive), nil
+		if len(deleted)+len(added) == 0 {
+			return bytes.Clone(f.Archive), nil
+		}
+		text = nil // This keeps the stored bytes of ConfigEdit.xml.
 	}
 	if reason := f.ReadOnly(); reason != "" {
 		return nil, fmt.Errorf("xcf: the file is read-only, because %s", reason)
 	}
-	return archive.Replace(f.Archive, text, nil, nil)
+	return archive.Replace(f.Archive, text, deleted, added)
 }
 
 type writer struct {
@@ -77,13 +81,17 @@ func (w *writer) records() {
 	}
 	for _, a := range w.file.Activities {
 		w.text(a.Element, "Name", a.Name.Value)
+		w.script(a.Element, a.Script)
+		w.libraries(a)
 		for _, p := range a.Pages {
 			w.text(p.Element, "Name", p.Name.Value)
 			w.flag(p.Element, "Hidden", p.Hidden)
+			w.script(p.Element, p.Script)
 			w.items(p.Items)
 		}
 		for _, k := range a.Keys {
 			w.look(k.Element.Child(k.Kind), k.Look)
+			w.script(k.Element.Child(k.Kind), k.Script)
 		}
 	}
 }
@@ -93,6 +101,7 @@ func (w *writer) items(items []*Item) {
 		e := i.Element.Child(i.Kind)
 		w.look(e, i.Look)
 		w.image(e, "DefaultImageId", i.DefaultImage)
+		w.script(e, i.Script)
 		w.items(i.Items)
 	}
 }

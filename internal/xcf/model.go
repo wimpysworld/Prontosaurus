@@ -55,7 +55,8 @@ type File struct {
 	Archive []byte // The original archive.
 	XML     []byte // The original ConfigEdit.xml.
 	Root    *Element
-	Members map[string]*Member // The members by archive.Key.
+	Members map[string]*Member // The members by archive.Key, with the edits.
+	stored  map[string]*Member // The members of Archive.
 
 	Images     []*Image
 	Extenders  []*Extender
@@ -110,8 +111,8 @@ type Library struct {
 type Script struct {
 	Name Value[string]
 	Body Value[string] // With its original line ends.
-	// Plain means that the body is not in CDATA sections. Body is then empty,
-	// and the vendor editors ignore the text.
+	// Plain means that the body is not in CDATA sections, so the vendor editors
+	// ignore it. Body is empty when it has more than text.
 	Plain bool
 	// Repeated means that the record has more scripts. Body holds the first.
 	Repeated bool

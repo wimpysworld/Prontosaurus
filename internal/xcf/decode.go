@@ -43,7 +43,7 @@ func Decode(data []byte) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("xcf: %w", err)
 	}
-	f := &File{Comment: comment, Archive: data, Members: members}
+	f := &File{Comment: comment, Archive: data, Members: members, stored: members}
 	if f.Type, f.Version, err = parseComment(comment); err != nil {
 		return nil, err
 	}
@@ -322,7 +322,11 @@ func (d *decoder) script(parent *Element) Script {
 		case found:
 			s.Repeated = true
 		default:
-			text, ok := readScript(d.file.XML[e.Content.Offset:][:e.Content.Length])
+			content := d.file.XML[e.Content.Offset:][:e.Content.Length]
+			text, ok := readScript(content)
+			if !ok {
+				text = readPlain(content)
+			}
 			s.Body, s.Plain, found = Value[string]{e.Content, text}, !ok, true
 		}
 	}
