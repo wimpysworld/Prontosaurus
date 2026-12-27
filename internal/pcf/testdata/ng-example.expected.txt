@@ -1,0 +1,25 @@
+device "System" database 2 3 3
+device "Home" database 2 3 3
+device "TV" database 2 1f a channel 0 extender 0
+  FIRMKEY 4 "Menu"
+    BUTTONALIAS "TV" "Power"
+    Delay 200
+    BUTTONALIAS "DVD" "Play"
+    JUMPALIAS "DVD" "Discs"
+  HARDKEY 8
+    BASICIRCODE "TV power" 4 0 f 6c a
+  page "Main"
+    PANEL "TV & more" at 0,0 size 240x40 bitmap 5 5x3 c8280aff NoTransparency
+    FRAME
+      BUTTON "Power" at 10,60 size 105x45 bitmap 2 6x4 1478dc80 AlphaTransparency bitmap 2 6x4 1478dc80 AlphaTransparency
+        BASICIRCODE "TV power" 4 0 f 6c a
+    BUTTON "Watch\r\nDVD" at -2,120 size 105x45 bitmap 2 6x4 1478dc80 AlphaTransparency
+      BUTTONALIAS "TV" "Power"
+      Delay 200
+      BUTTONALIAS "DVD" "Play"
+      JUMPALIAS "DVD" "Discs"
+device "DVD" database 2 3 3
+  HARDKEY 9
+  page "Discs"
+    BUTTON "Play" at 10,60 size 60x30
+      KEYALIAS "TV" key 8

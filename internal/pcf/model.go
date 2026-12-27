@@ -1,0 +1,283 @@
+// Package pcf reads and checks Pronto NG (PCF) configurations.
+//
+// A PCF file is a ZIP archive with one XML file and its images. The archive
+// comment selects the variant. The XML holds tables of records that refer to
+// each other by id.
+//
+// Decode returns one Go object for each record, so records that share a target
+// share its pointer. File keeps the original archive and XML, and each value
+// has a Span in that XML. A change to one value therefore needs no other change
+// to the text. Byte slices in the model must not be modified.
+package pcf
+
+import "encoding/xml"
+
+// Span is a range of bytes in File.XML.
+type Span struct {
+	Offset int
+	Length int
+}
+
+// Element is an XML element. The tree under File.Root holds every element,
+// with those that the model does not know.
+type Element struct {
+	Span            // From the start tag to the end tag.
+	Name     string // With the prefix or namespace of a name that has one.
+	Attrs    []xml.Attr
+	Children []*Element
+	Text     string // Empty when the element has children.
+	// Content is the range between the tags. For an element without an end tag,
+	// such as <Name/>, it is empty and follows the element.
+	Content Span
+}
+
+// Value is a value with the range of its text. An absent value has a zero Span.
+type Value[T any] struct {
+	Span
+	Value T
+}
+
+// Record is the part that all records share. An id is unique in its table.
+type Record struct {
+	ID      int
+	Element *Element
+}
+
+func (r *Record) base() *Record { return r }
+
+// Ref is a reference to a record. Element is nil when the file has no such
+// reference. Target is nil when no record has the ID.
+type Ref[T any] struct {
+	ID      int
+	Element *Element
+	Target  *T
+}
+
+// Variant is the content of the archive comment. No source says which remote
+// each type is.
+type Variant struct {
+	Type    string // Such as "007".
+	Version string // Such as "003.001".
+}
+
+// File is a decoded configuration.
+type File struct {
+	Variant Variant
+	Comment string // The archive comment as stored.
+	Archive []byte // The original archive.
+	XML     []byte // The original ConfigEdit.xml.
+	Root    *Element
+
+	SystemDevice   Ref[Device]
+	Home           Ref[Device]
+	FirstDevice    Ref[Device]
+	TemplateDevice Ref[Device]
+	FirstTimer     Ref[Timer]
+
+	// The tables hold each record in file order, used or not.
+	Bitmaps     []*Bitmap
+	Settings    []*Settings
+	Actions     []*Action
+	ActionLists []*ActionList
+	Strings     []*String
+	Items       []*Item
+	Keys        []*Key
+	Pages       []*Page
+	Devices     []*Device
+	Timers      []*Timer
+
+	damaged []*Member
+}
+
+// Member is a file in the archive.
+type Member struct {
+	Name string // Without the leading slash that some variants store.
+	Data []byte
+	err  error // The reason that Data is not complete.
+}
+
+// Bitmap is an image record.
+type Bitmap struct {
+	Record
+	FileName Value[string]
+	Member   *Member // Nil when the archive does not have the file.
+	// Transparency is the name of the element that selects the mode, such as
+	// AlphaTransparency, or empty. Image does not apply it.
+	Transparency          string
+	TransparentColorIndex Value[int]
+}
+
+// Settings holds the database and RF settings of a device. The database values
+// are hexadecimal. Real files show only 0 for Channel and Extender, so their
+// number form is unknown.
+type Settings struct {
+	Record
+	DeviceType Value[string]
+	CodeSet    Value[string]
+	Brand      Value[string]
+	Channel    Value[string]
+	Extender   Value[string]
+}
+
+// String is a label or a name.
+type String struct {
+	Record
+	// Raw is the text after the \xNN escapes are decoded. Bytes above 0x7f can
+	// be symbols of the remote's font.
+	Raw Value[[]byte]
+}
+
+// Text returns the string with each byte read as Latin-1.
+func (s *String) Text() string {
+	runes := make([]rune, len(s.Raw.Value))
+	for i, b := range s.Raw.Value {
+		runes[i] = rune(b)
+	}
+	return string(runes)
+}
+
+// Point is a position in pixels. It can be outside the screen.
+type Point struct{ X, Y int }
+
+// Size is a size in pixels.
+type Size struct{ Width, Height int }
+
+// Color is a colour. Grey remotes use equal parts.
+type Color struct{ R, G, B uint8 }
+
+// Font is a font name and size. Text without a font has the name NONE.
+type Font struct {
+	Name string
+	Size int
+}
+
+// Item kinds, which are the names of the elements.
+const (
+	ItemButton = "BUTTON"
+	ItemPanel  = "PANEL"
+	ItemStatus = "STATUSFIELD"
+	ItemFrame  = "FRAME"
+)
+
+// Item is a control on a page. Later items draw on top. One item can be on
+// several pages. Kind is empty for a kind that the model does not know.
+type Item struct {
+	Record
+	Kind             string
+	Status           string // The status that a STATUSFIELD shows, such as TIMESTATUS.
+	Position         Value[Point]
+	Size             Value[Size]
+	TextColor        Value[Color]
+	BGColor          Value[Color]
+	TextColorPressed Value[Color] // Buttons only, as is BGColorPressed.
+	BGColorPressed   Value[Color]
+	Font             Value[Font]
+	TextAlignment    Value[string] // Such as "CENTER TOP".
+	SystemObject     Value[string]
+	BitmapNormal     Ref[Bitmap]
+	BitmapPressed    Ref[Bitmap]
+	Bitmaps          []Ref[Bitmap] // The images of a panel or a status field.
+	Label            Ref[String]
+	ActionList       Ref[ActionList]
+	Items            []Ref[Item] // The items of a frame.
+}
+
+// Key kinds, which are the names of the elements.
+const (
+	KeyFirm = "FIRMKEY"
+	KeyHard = "HARDKEY"
+)
+
+// Key is a physical key of one device. A firm key has a label on the screen.
+// No source says which physical key a KeyID is.
+type Key struct {
+	Record
+	Kind       string
+	KeyID      Value[int]
+	Label      Ref[String]
+	ActionList Ref[ActionList]
+}
+
+// Page is one screen of a device.
+type Page struct {
+	Record
+	Name   Ref[String]
+	Hidden Value[bool]
+	Items  []Ref[Item]
+	Next   Ref[Page]
+}
+
+// Device is a MODULE record.
+type Device struct {
+	Record
+	Name       Ref[String]
+	Hidden     Value[bool]
+	FirstPage  Ref[Page]
+	Next       Ref[Device]
+	Settings   Ref[Settings]
+	ActionList Ref[ActionList]
+	Keys       []Ref[Key]
+}
+
+// ActionList is an ordered list of actions.
+type ActionList struct {
+	Record
+	Actions []Ref[Action]
+}
+
+// Action kinds, which are the names of the elements.
+const (
+	ActionIRCode       = "BASICIRCODE"
+	ActionDatabaseCode = "SPECIFICDBCODE"
+	ActionButtonAlias  = "BUTTONALIAS"
+	ActionJump         = "JUMPALIAS"
+	ActionKeyAlias     = "KEYALIAS"
+	ActionDelay        = "Delay"
+	ActionBeep         = "Beep"
+)
+
+// Action is one step of an action list. Kind selects the fields that apply, and
+// is empty for a kind that the model does not know.
+type Action struct {
+	Record
+	Kind       string
+	Name       Ref[String]   // The name of an IR code.
+	Code       Value[string] // An IR code in an undocumented Philips form.
+	FunctionID Value[string] // The function of a database code.
+	Settings   Ref[Settings] // The database of a database code.
+	Device     Ref[Device]   // The device of a jump or an alias.
+	Page       Ref[Page]
+	Button     Ref[Item]
+	KeyID      Value[int] // The KeyID of a key alias in Device.
+	// KeyRef is the key alias of version 001.000. It is not known whether its ID
+	// is a KeyID or the id of a KEY record, so Target is always nil.
+	KeyRef Ref[Key]
+	Delay  Value[int] // The unit is not documented.
+	Beep   Value[string]
+}
+
+// Key returns the key that a key alias selects with KeyID, or nil.
+func (a *Action) Key() *Key {
+	if a.Device.Target == nil || a.KeyID.Span == (Span{}) {
+		return nil
+	}
+	return a.Device.Target.key(a.KeyID.Value)
+}
+
+func (d *Device) key(id int) *Key {
+	for _, k := range d.Keys {
+		if k.Target != nil && k.Target.KeyID.Value == id {
+			return k.Target
+		}
+	}
+	return nil
+}
+
+// Timer runs one action list at a start time and one at a stop time. The times
+// are in Element, because one real timer is not enough to know their form.
+type Timer struct {
+	Record
+	Label Ref[String]
+	Start Ref[ActionList]
+	Stop  Ref[ActionList]
+}

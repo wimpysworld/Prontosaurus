@@ -1,0 +1,33 @@
+# Pronto NG reference example
+
+The files in the parent directory are test data for a Pronto NG (PCF) configuration:
+
+- `ng-example.pcf`: a configuration with the comment `Type:007`, `Version:003.001`.
+- `ng-example.expected.txt`: its devices, controls, actions and images, in the order of the pages.
+
+`build.py` writes both files from one description. The expected text comes from that description, and never from the Go reader. The script needs only the Python standard library:
+
+```
+python3 -I build.py ..
+```
+
+Prontosaurus wrote the labels, images and layout.
+
+## Source of each structure
+
+No vendor specification of the format is public. Each structure below follows real PCF files from the Remote Central archive. Those files have no licence, so they are not in this repository.
+
+| Structure | Real files that show it |
+| --- | --- |
+| 25-byte archive comment, `ConfigEdit.xml` first, deflate, no directory entries | All six files that we examined |
+| Leading slash in member names | The four files with version `003.001` |
+| Tables, their order, and references by `id` | All six files |
+| Gaps in the ids | The files with version `001.000` and `003.000`, and two others |
+| `\xNN` escapes in strings | All six files |
+| Position, size, colour and font as direct text | The five files with versions `003.000` and `003.001` |
+| Frame with item references | The three files that have frames |
+| `ChannelID` and `ExtenderID` | Four files, always with the value 0 |
+| PNG with `AlphaTransparency`, 24-bit BMP with `NoTransparency` | The colour files |
+| IR `Code` form: a decimal count, then that number of hexadecimal bytes | All six files |
+
+The bytes in the example `Code` are invented and are not a valid signal. The example has fewer keys for each device than the 17 that a real file has.
