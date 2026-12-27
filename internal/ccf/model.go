@@ -29,7 +29,13 @@ type File struct {
 
 	data   []byte
 	starts map[int]bool // The offset of each record, with the header.
+	size   int
 }
+
+// Size returns the size of the file with its edits, as the last Validate or
+// Encode found it. With a fault that prevents the encoding, it is the size that
+// Decode read.
+func (f *File) Size() int { return f.size }
 
 // HasColor reports whether the file is for an RU970 or a TSU6000. Such a file
 // has 256 colours, two more hard keys, and a radio setting for each device.

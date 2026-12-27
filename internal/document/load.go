@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"slices"
-	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
@@ -27,6 +25,7 @@ type Configuration struct {
 	path        string
 	disk        []byte // The content of the file at path.
 	diagnostics []ccf.Diagnostic
+	remote      string // The model that New made the file for, or empty.
 }
 
 // Load reads a file of any kind. It can run on any goroutine.
@@ -40,44 +39,8 @@ func Load(path string) (Configuration, error) {
 	return c, err
 }
 
-// The kinds of Classic file. Any other kind in models is the type of a Pronto NG
-// variant.
-const (
-	greyCCF    = "grey"
-	tsu2000CCF = "tsu2000"
-	colorCCF   = "colour"
-)
-
 var capabilities = map[string]uint32{
 	greyCCF: ccf.CapabilityGrey, tsu2000CCF: ccf.CapabilityTSU2000, colorCCF: ccf.CapabilityColor,
-}
-
-// models holds the remotes that New makes a file for. Remotes that share a kind
-// of Classic file have the same starting configuration.
-var models = []struct{ name, kind string }{
-	{"TS1000", greyCCF},
-	{"RU890", greyCCF},
-	{"TSU2000", tsu2000CCF},
-	{"RU940", greyCCF},
-	{"TSU6000", colorCCF},
-	{"RU970", colorCCF},
-	{"TSU3000", "003"},
-	{"RU950", "005"},
-	{"TSU3500", "011"},
-	{"RU960", "012"},
-	{"TSU7000", "007"},
-	{"RU980", "008"},
-	{"TSU7500", "013"},
-	{"RU990", "014"},
-}
-
-// Models returns the names of the remotes that New makes a file for.
-func Models() []string {
-	names := make([]string, len(models))
-	for i, m := range models {
-		names[i] = m.name
-	}
-	return names
 }
 
 // New returns a starting configuration for a model, by its index in Models. It
@@ -94,7 +57,9 @@ func New(model int) (Configuration, error) {
 	if err != nil {
 		return Configuration{}, fmt.Errorf("%w: %w", errStart, err)
 	}
-	return start(data)
+	c, err := start(data)
+	c.remote = models[model].name
+	return c, err
 }
 
 // start opens a configuration that Prontosaurus made.
@@ -104,46 +69,6 @@ func start(data []byte) (Configuration, error) {
 		return c, fmt.Errorf("%w: %w", errStart, err)
 	}
 	return c, nil
-}
-
-// Model names each remote that the file can be for, and tells when the file is
-// read-only.
-func (d *Document) Model() string {
-	text := d.remotes()
-	if d.ReadOnly() != "" {
-		text += " · read-only"
-	}
-	return text
-}
-
-func (d *Document) remotes() string {
-	var kinds []string
-	switch f := d.format.(type) {
-	case *classic:
-		switch {
-		case f.file.HasColor():
-			kinds = []string{colorCCF}
-		case f.file.IsEarly(): // ProntoEdit has the same early files for each grey remote.
-			kinds = []string{greyCCF, tsu2000CCF}
-		case f.file.Header.Capability == ccf.CapabilityTSU2000:
-			kinds = []string{tsu2000CCF}
-		default:
-			kinds = []string{greyCCF}
-		}
-	case *ng:
-		kinds = []string{f.file.Variant.Type}
-	}
-	text := ""
-	for _, m := range models {
-		if slices.Contains(kinds, m.kind) {
-			text += ", " + m.name
-		}
-	}
-	text = strings.TrimPrefix(text, ", ")
-	if i := strings.LastIndex(text, ", "); i >= 0 {
-		text = text[:i] + " or " + text[i+2:]
-	}
-	return text
 }
 
 // damaged marks an error of a decoder that has no other kind.

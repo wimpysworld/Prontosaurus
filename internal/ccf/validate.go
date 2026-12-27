@@ -173,6 +173,7 @@ func (c *checker) report(s Severity, o owner, text, fix, format string, args ...
 
 // check returns the diagnostics, and the encoded file when it has no fault.
 func (f *File) check() ([]Diagnostic, []byte) {
+	f.size = len(f.data)
 	c := &checker{file: f, placed: map[any]bool{}, home: map[any]*Device{}}
 	file := owner{path: "file", place: WholeFile}
 	if f.StoredCRC != f.ComputeCRC() {
@@ -217,6 +218,9 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	}
 
 	data, err := f.encode()
+	if err == nil {
+		f.size = len(data)
+	}
 	needs := fmt.Sprintf("The file needs %d KiB", (len(data)+1023)/1024)
 	const smaller = "Remove images or controls."
 	switch size, color := len(data), f.HasColor(); {
@@ -229,9 +233,6 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	case color && size > TSU6000Memory:
 		c.report(Fault, file, fmt.Sprintf("%s, and a TSU6000 holds %d KiB.", needs, TSU6000Memory/1024), smaller,
 			"The configuration needs %d bytes, and a TSU6000 holds %d. Remove images or controls.", size, TSU6000Memory)
-	case color && size > RU970Memory:
-		c.report(Warning, file, "The file fits a TSU6000, but it is too large for an RU970.", "For an RU970, remove images or controls.",
-			"The configuration needs %d bytes, and an RU970 holds %d. It fits only a TSU6000. For an RU970, remove images or controls.", size, RU970Memory)
 	}
 	return c.diagnostics, data
 }
