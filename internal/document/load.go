@@ -109,7 +109,7 @@ func decode(data []byte, path string) (Configuration, error) {
 	if err != nil {
 		return Configuration{}, fmt.Errorf("%w: %w", ccf.ErrUnsupported, err)
 	}
-	return Configuration{format: &classic{file, found}, path: path, diagnostics: file.Validate()}, nil
+	return Configuration{format: &classic{file: file, uses: found}, path: path, diagnostics: file.Validate()}, nil
 }
 
 // Save writes the data from Encode to a file. It can run on any goroutine.

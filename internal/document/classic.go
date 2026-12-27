@@ -14,6 +14,7 @@ import (
 
 // classic is a CCF file, for a remote with or without colour.
 type classic struct {
+	withoutScripts
 	file *ccf.File
 	uses uses
 }

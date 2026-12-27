@@ -17,6 +17,7 @@ import (
 
 // ng is a Pronto NG, a ProntoNEO or an iPronto file. A page there has the role of a panel.
 type ng struct {
+	withoutScripts
 	file   *pcf.File
 	locked string       // Why the file cannot change, or empty.
 	pages  []Row        // The navigation, for placeOf.

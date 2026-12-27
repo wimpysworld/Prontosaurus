@@ -171,7 +171,11 @@ func (c *checker) look(o owner, l Look) {
 
 func (c *checker) script(o owner, s Script) {
 	if s.Plain {
-		c.report(o, "Prontosaurus cannot read the script.", keeps, "The script is not in CDATA sections, so the vendor editors ignore it.")
+		text := "The vendor editors ignore this script."
+		if s.Body.Value == "" {
+			text = "Prontosaurus cannot read the script."
+		}
+		c.report(o, text, keeps, "The script is not in CDATA sections, so the vendor editors ignore it.")
 	}
 	if s.Repeated {
 		c.report(o, "Prontosaurus reads only the first of several scripts.", keeps, "The record has more than one Script element.")

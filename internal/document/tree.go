@@ -41,6 +41,7 @@ type Node struct {
 	Fold   Part // The key for open. An edit makes new controls, but it keeps their frames.
 	Index  int  // The index of a control in the placed controls of its panel, or -1.
 	Hidden bool
+	Script bool // It has script text.
 	Folds  bool // It has lines under it. Always false for a heading.
 	Open   bool // It shows them.
 }
@@ -55,7 +56,7 @@ func (d *Document) Tree(open func(fold Part) bool, filter string) []Node {
 	if d.format == nil {
 		return nil
 	}
-	b := treeBuilder{open: open, filter: strings.ToLower(filter)}
+	b := treeBuilder{format: d.format, open: open, filter: strings.ToLower(filter)}
 	b.add(Node{Kind: NodeFile, Text: d.FileName(), Index: -1})
 	examined := 0
 	for i, r := range d.Rows {
@@ -158,6 +159,7 @@ func (d *Document) FromTree() bool {
 }
 
 type treeBuilder struct {
+	format format
 	open   func(Part) bool
 	filter string // In lower case.
 	nodes  []Node
@@ -183,6 +185,10 @@ func (n Node) level() int {
 // add takes the lines from the top to the bottom, and reports whether the line
 // shows.
 func (b *treeBuilder) add(n Node) bool {
+	if n.Kind != NodeKeys { // Its part is the device.
+		s, _ := b.format.script(n.Part, n.List)
+		n.Script = s.text != ""
+	}
 	for len(b.above) > 0 && b.above[len(b.above)-1].level() >= n.level() {
 		b.above = b.above[:len(b.above)-1]
 	}

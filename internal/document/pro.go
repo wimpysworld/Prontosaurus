@@ -76,7 +76,7 @@ func (d *Document) HasPassword() bool {
 }
 
 func (f *professional) traits() Traits {
-	return Traits{PanelWord: "page", MaxSize: math.MaxInt16, MaxPlace: math.MaxInt16, PressedNeedsNormal: true}
+	return Traits{PanelWord: "page", MaxSize: math.MaxInt16, MaxPlace: math.MaxInt16, PressedNeedsNormal: true, Scripts: true}
 }
 
 func (f *professional) readOnly() string { return f.locked }
@@ -365,7 +365,7 @@ func (f *professional) facts(p Part) []Fact {
 		note("You cannot delete this page", f.file.CannotDelete(r))
 		add(InFirst, "Script", scriptText(r.Script), noScripts)
 		if ms := r.RepeatInterval.Value; ms > 0 {
-			add(InFirst, "Repeat", "Every "+strings.TrimPrefix(waitText(int64(ms)).Verb, "Wait "), noScripts)
+			add(InFirst, "Repeat", "Every "+strings.TrimPrefix(waitText(int64(ms)).Verb, "Wait "), notYet)
 		}
 	case *xcf.Key:
 		f.lookFacts(&r.Look, add)

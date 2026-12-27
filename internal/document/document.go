@@ -110,6 +110,7 @@ type format interface {
 
 	radioFormat
 	timerFormat
+	scriptFormat
 
 	// Text for the window.
 	traits() Traits
@@ -133,6 +134,7 @@ type Traits struct {
 	OneLine   bool   // A label has one line.
 	// A button cannot have a pressed image without a normal one.
 	PressedNeedsNormal bool
+	Scripts            bool // The parts can have scripts.
 }
 
 // Row is a heading, a device, a panel or a timer in the tree. A timer is in Device.
@@ -224,6 +226,9 @@ type Document struct {
 	waits   bool       // The last step added an action that still waits for its target.
 	clip    *clipboard // Nil before the first copy.
 	step    *Step      // The copied action, or nil.
+
+	shownScript    kept[Script]
+	shownLibraries kept[[]Library]
 }
 
 // Open replaces the document and shows its first panel.

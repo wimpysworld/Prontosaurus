@@ -10,7 +10,7 @@ import (
 
 // viewOnly is the part of format for a file that Prontosaurus only shows, and
 // that places no controls. Each edit changes nothing.
-type viewOnly struct{}
+type viewOnly struct{ withoutScripts }
 
 func (viewOnly) rename(ID, string) (changes, error)                { return nil, nil }
 func (viewOnly) put(ID, image.Point, image.Point) changes          { return nil }
