@@ -28,7 +28,13 @@ const (
 	xmlName = "configedit.xml"
 )
 
-var commentForm = regexp.MustCompile(`^Type:(\d{3})\nVersion:(\d{3}\.\d{3})\n$`)
+// commentForm also accepts the line ends of Windows, and no line end after the
+// version, as the samples of the vendor editors have them.
+var commentForm = regexp.MustCompile(`^Type:(\d{3})\r?\nVersion:(\d{3}\.\d{3})(?:\r?\n)?$`)
+
+// types are the TSU3000, RU950, TSU7000, RU980, TSU3500, RU960, TSU7500 and
+// RU990, in this order.
+var types = []string{"003", "005", "007", "008", "011", "012", "013", "014"}
 
 // parseComment accepts the variants that real files have.
 func parseComment(comment string) (Variant, error) {
@@ -42,7 +48,7 @@ func parseComment(comment string) (Variant, error) {
 	v := Variant{Type: match[1], Version: match[2]}
 	switch v.Version {
 	case "003.000", "003.001":
-		if slices.Contains([]string{"005", "007", "008", "014"}, v.Type) {
+		if slices.Contains(types, v.Type) {
 			return v, nil
 		}
 	case "001.000":

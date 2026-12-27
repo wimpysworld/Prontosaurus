@@ -59,6 +59,32 @@ func TestSaveRenamedControl(t *testing.T) {
 	}
 }
 
+// TestSaveWindowsComment catches the refusal of a file whose archive comment has
+// the line ends of Windows, and a change of that comment on saving.
+func TestSaveWindowsComment(t *testing.T) {
+	source, err := os.ReadFile("testdata/ng-example.pcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const comment = "Type:013\r\nVersion:003.001"
+	// The comment and its length, in two bytes, are the end of the archive.
+	end := len(source) - len(openArchive(t, source).Comment) - 2
+	source = append(source[:end:end], byte(len(comment)), 0)
+	source = append(source, comment...)
+	f, err := Decode(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.SetLabel(f.Items[0], []byte("Lamp"))
+	saved, err := f.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := openArchive(t, saved).Comment; got != comment || bytes.Equal(saved, source) {
+		t.Errorf("the archive comment of the edited file is %q, want %q", got, comment)
+	}
+}
+
 func openArchive(t *testing.T, data []byte) *zip.Reader {
 	t.Helper()
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
