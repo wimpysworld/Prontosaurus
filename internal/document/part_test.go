@@ -177,14 +177,12 @@ func TestEditCopiedButton(t *testing.T) {
 // Add frames inside frames to catch a file that saves, but that Load refuses.
 func TestAddNestedFrames(t *testing.T) {
 	d := openExample(t)
-	var refused error
-	for range 2 * maxNesting {
-		if refused = d.AddPart(PartFrame); refused != nil {
-			break
-		}
+	added := 0
+	for added < 2*maxNesting && d.AddPart(PartFrame) == nil {
+		added++
 	}
-	if refused == nil {
-		t.Error("the document accepts any depth")
+	if added < 2 || added == 2*maxNesting {
+		t.Errorf("the document accepts %d frames", added)
 	}
 	if _, err := survey(reopen(t, d)); err != nil {
 		t.Error(err)
@@ -203,13 +201,12 @@ func TestCopyIntoFullFile(t *testing.T) {
 	if err := d.Rename(d.Device, strings.Repeat("x", 5<<20)); err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
-		if err = d.CopyPart(d.Part(), Slot{}); err != nil {
-			break
-		}
+	copies := 0
+	for copies < 3 && d.CopyPart(d.Part(), Slot{}) == nil {
+		copies++
 	}
-	if err == nil {
-		t.Error("the file has no limit")
+	if copies < 1 || copies == 3 {
+		t.Errorf("the document accepts %d copies", copies)
 	}
 	data, err := d.Encode()
 	if err != nil {
