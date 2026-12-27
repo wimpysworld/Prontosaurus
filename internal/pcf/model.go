@@ -9,10 +9,10 @@
 // has a Span in that XML. A change to one value therefore needs no other change
 // to the text. Byte slices in the model must not be modified.
 //
-// To edit a configuration, change the value of Item.Position or Item.Size, or
-// Hidden, or call SetText, SetActions, SetAction or an operation that
-// adds, copies, moves or deletes a part. Encode writes no other change. A new
-// record never has an Element or an ID.
+// To edit a configuration, change the value of the position, the size, the font,
+// a colour or the alignment of an Item, or Hidden, or call SetText, SetActions,
+// SetAction or an operation that adds, copies, moves or deletes a part. Encode
+// writes no other change. A new record never has an Element or an ID.
 package pcf
 
 import "encoding/xml"

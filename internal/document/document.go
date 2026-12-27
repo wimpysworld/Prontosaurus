@@ -123,6 +123,8 @@ type format interface {
 	readOnly() string
 	validate() []ccf.Diagnostic
 	encode() ([]byte, error)
+
+	looks
 }
 
 // Traits holds the fixed facts of a format that the window shows.

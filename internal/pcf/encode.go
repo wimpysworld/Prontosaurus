@@ -271,6 +271,7 @@ func (w *writer) record(r any, e *Element) {
 		if r.Kind == "" {
 			return
 		}
+		w.look(r, e)
 		e = e.child(r.Kind)
 		if old, _ := parsePoint(f.oldText(e, "Position")); old != r.Position.Value {
 			w.value(e, "Position", fmt.Sprintf("%d %d", r.Position.Value.X, r.Position.Value.Y))
@@ -366,11 +367,13 @@ func (w *writer) insert(e *Element, at int, text string) {
 	w.patch(Span{Offset: at}, text)
 }
 
-// order holds the elements of a control or of settings in the order of real files.
+// order holds the elements of a control, of the ITEM around it and of settings,
+// each in the order of real files.
 var order = []string{
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
 	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "BitmapNormal", "BitmapPressed",
 	"Label", "UDP_FunctionID", "ActionList", "KeyActionList", "Key",
+	ItemButton, ItemPanel, "TextAlignment",
 	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
 }
 
