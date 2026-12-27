@@ -28,7 +28,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := desktop.Run(flag.Arg(0)); err != nil {
+	if err := desktop.Run(version, flag.Arg(0)); err != nil {
 		fmt.Fprintln(os.Stderr, "prontosaurus:", err)
 		os.Exit(1)
 	}

@@ -44,6 +44,9 @@ func (w *window) newFile(model int) {
 // importImage replaces one image of a button with a file that the person
 // chooses.
 func (w *window) importImage(button document.ID, pressed bool) {
+	if !w.settle() {
+		return
+	}
 	images := dialog.File().Title("Import an image").Filter("PNG images (*.png)", "png", "PNG").Filter("All files", "*")
 	w.load("open", choose(images.Load), w.doc.ImportImage(button, pressed))
 }

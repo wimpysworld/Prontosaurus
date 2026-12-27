@@ -19,11 +19,12 @@ import (
 // when it loses the focus.
 type field struct {
 	label, problem bw.Text
-	input          bw.TextInput
+	input          entry
 	owner          any    // What the entry belongs to.
 	value          string // The value in the document when the entry last agreed with it.
 	failure        string // Why the last commit changed nothing.
 	turn           func(again bool)
+	leave          func() // Runs when Esc has nothing to restore.
 }
 
 // build shows value. It keeps an unfinished or a wrong entry until it gets
@@ -36,7 +37,7 @@ func (f *field) build(a *guigui.ChildAdder, label string, owner any, value strin
 		f.owner, f.value, f.failure = owner, value, ""
 		// Unlike ForceSetValue, this also clears the undo history, which can
 		// hold the entry for another owner. No handler is present yet.
-		_, _ = f.input.ReadValueFrom(strings.NewReader(value))
+		f.input.load(value)
 	}
 	f.input.OnValueChanged(func(_ *guigui.Context, text string, committed bool) {
 		if !committed {
@@ -66,6 +67,13 @@ func (f *field) build(a *guigui.ChildAdder, label string, owner any, value strin
 			}
 			return guigui.HandleInputByWidget(&f.input)
 		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+			if f.failure == "" && f.input.Value() == f.value {
+				f.leave()
+			}
+			f.failure, f.owner = "", nil // The next build loads the kept value.
+			return guigui.HandleInputByWidget(&f.input)
+		}
 		enter := inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)
 		if !enter || ebiten.IsKeyPressed(ebiten.KeyShift) {
 			return guigui.HandleInputResult{}
@@ -92,12 +100,13 @@ type artwork struct {
 // include the room for the focus rings at the sides.
 type form struct {
 	guigui.DefaultWidget
-	doc    *document.Document
-	choose func(button document.ID, pressed bool)
-	turn   func(again bool) // Undoes the last edit, or does it again.
-	change func(act func() error)
-	remove func()    // Deletes the selection, and can ask first.
-	scroll *bw.Panel // The panel that contains the form.
+	doc     *document.Document
+	choose  func(button document.ID, pressed bool)
+	turn    func(again bool) // Undoes the last edit, or does it again.
+	change  func(act func() error)
+	command func(c *guigui.Context) bool // Runs a command of the window from an entry.
+	remove  func()                       // Deletes the selection, and can ask first.
+	scroll  *bw.Panel                    // The panel that contains the form.
 
 	ring bool
 
@@ -207,14 +216,13 @@ func (v *form) stops() []guigui.Widget {
 }
 
 func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	v.steps.doc = v.doc
 	if v.doc.Actions().IsZero() {
 		v.steps.at = stepPosition{}
 	} else {
 		v.steps.build(c, a, v.ring)
 	}
 	for _, f := range v.fields() {
-		f.turn = v.turn
+		f.turn, f.leave, f.input.command = v.turn, v.steps.drop, v.command
 	}
 	for _, w := range v.controls() {
 		w.ring = v.ring
@@ -310,7 +318,9 @@ func (v *form) buildExtender(a *guigui.ChildAdder, device document.ID) {
 	a.AddWidget(&v.extender)
 	v.extender.ring = v.ring
 	v.extender.set("RF extender, stored value", names, current, func(i int) {
-		v.doc.SetExtender(device, uint8(i)) //nolint:gosec // The list is short.
+		if v.doc.Settled() {
+			v.doc.SetExtender(device, uint8(i)) //nolint:gosec // The list is short.
+		}
 	})
 }
 
@@ -339,8 +349,10 @@ func (v *form) buildImages(c *guigui.Context, a *guigui.ChildAdder, button docum
 		image.choose.act = func() { v.choose(button, pressed) }
 		image.remove.text = "Remove"
 		image.remove.act = func() {
-			c.SetFocused(&image.choose, true) // Remove goes away.
-			v.doc.RemoveImage(button, pressed)
+			if v.doc.Settled() {
+				c.SetFocused(&image.choose, true) // Remove goes away.
+				v.doc.RemoveImage(button, pressed)
+			}
 		}
 		if v.doc.HasImage(button, pressed) {
 			a.AddWidget(&image.remove)

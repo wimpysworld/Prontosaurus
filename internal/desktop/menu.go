@@ -1,0 +1,459 @@
+package desktop
+
+import (
+	"image"
+	"math"
+	"strings"
+
+	"github.com/guigui-gui/guigui"
+	bw "github.com/guigui-gui/guigui/basicwidget"
+	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+)
+
+// menuItem is a line of an open menu.
+type menuItem struct {
+	text, keys    string
+	heading, rule bool // A rule is a separator before the line.
+	off, checked  bool
+	act           func()
+}
+
+func (v *menuItem) usable() bool { return !v.heading && !v.off }
+
+// items makes the lines of a menu from the command table.
+func (a *actions) items(c *guigui.Context, entries []menuEntry) []menuItem {
+	items := make([]menuItem, len(entries))
+	for i, e := range entries {
+		if e.heading != "" {
+			items[i] = menuItem{text: e.heading, heading: true, rule: e.rule}
+			continue
+		}
+		state, text := a.state(c, e.id), commands[e.id].text
+		if e.text != "" {
+			text = e.text
+		}
+		if state.text != "" { // "Add Panel" becomes "Add Page".
+			text = strings.Replace(text, commands[e.id].text, state.text, 1)
+		}
+		items[i] = menuItem{
+			text: text, keys: keyText(c, e.id), rule: e.rule,
+			off: state.off, checked: state.checked,
+			act: func() {
+				if !a.state(c, e.id).off { // Another file can come while the menu is open.
+					a.run(c, e.id)
+				}
+			},
+		}
+	}
+	return items
+}
+
+// A menu is a list of commands that opens above the window. The parent always
+// adds it, at any bounds, because it returns the focus after it closes.
+type menu struct {
+	guigui.DefaultWidget
+	back guigui.Widget  // Gets the focus when the menu closes. Nil for none.
+	side func(step int) // Runs on the left and right keys, or nil.
+
+	items  []menuItem
+	lines  []menuLine
+	at     int // The highlighted item, or -1.
+	anchor image.Rectangle
+	top    layer
+	list   menuList
+
+	// Guigui measures only a text that is in the tree, so these have no bounds.
+	body, small bw.Text
+	width       int // Of the longest item. 0 before the next Layout measures it.
+
+	room    int // The height in view.
+	scroll  int
+	follow  bool // The next Build scrolls to the highlight.
+	entered bool // The next tick takes the focus.
+	left    bool // The next tick gives the focus back.
+}
+
+// A menuLine is the place of an item in the whole list. Its separator is
+// between top and start.
+type menuLine struct{ top, start, end int }
+
+// show opens the menu under the anchor, or above it when there is more room.
+// An empty anchor is a point, for a context menu. The menu is at least as wide
+// as the anchor.
+func (v *menu) show(items []menuItem, anchor image.Rectangle) {
+	v.set(items)
+	v.anchor, v.at, v.scroll = anchor, -1, 0
+	v.entered, v.left = true, false
+	v.list.of, v.list.cursor = v, image.Pt(ebiten.CursorPosition())
+	v.top.closed = func() { v.left = true }
+	v.top.show(&v.list, anchor)
+}
+
+func (v *menu) set(items []menuItem) { v.items, v.width = items, 0 }
+
+// hide closes the menu and leaves the focus alone.
+func (v *menu) hide() { v.top.hide() }
+
+func (v *menu) shown() bool { return v.top.shown() }
+
+// close closes the menu and gives the focus back.
+func (v *menu) close(c *guigui.Context) {
+	v.hide()
+	v.left = false
+	if v.back != nil {
+		c.SetFocused(v.back, true)
+	}
+}
+
+func (v *menu) choose(c *guigui.Context, i int) {
+	act := v.items[i].act
+	v.close(c) // First, because act can open a menu or move the focus.
+	act()
+}
+
+// move puts the highlight a number of usable lines on, in the direction of step.
+func (v *menu) move(step, count int) {
+	from := v.at
+	if from < 0 && step < 0 {
+		from = len(v.items)
+	}
+	for i := from + step; i >= 0 && i < len(v.items) && count > 0; i += step {
+		if v.items[i].usable() {
+			v.at = i
+			count--
+		}
+	}
+	v.follow = true
+}
+
+func (v *menu) Build(c *guigui.Context, a *guigui.ChildAdder) error {
+	if v.shown() {
+		a.AddWidget(&v.top)
+		a.AddWidget(&v.body)
+		a.AddWidget(&v.small)
+		setText(&v.body, v.body.Value(), theme.ink, 1, false)
+		setText(&v.small, v.small.Value(), theme.ink, 0.875, false)
+		v.placeLines(c)
+	}
+	return nil
+}
+
+// menuPad is the space around the rows, with the border.
+func menuPad(c *guigui.Context) int { return 4*bw.UnitSize(c)/27 + max(1, int(c.Scale())) }
+
+// menuBar is the space for the thumb of a menu that scrolls.
+func menuBar(c *guigui.Context) int { return bw.UnitSize(c) / 3 }
+
+// placeLines places the lines in the list, and the list in the window except
+// for its width.
+func (v *menu) placeLines(c *guigui.Context) {
+	u, pad := bw.UnitSize(c), menuPad(c)
+	v.lines = v.lines[:0]
+	y := 0
+	for i := range v.items {
+		line := menuLine{top: y, start: y}
+		if v.items[i].rule {
+			line.start += 8*u/27 + max(1, int(c.Scale()))
+		}
+		line.end = line.start + u
+		if v.items[i].heading {
+			line.end = line.start + 8*u/9
+		}
+		v.lines, y = append(v.lines, line), line.end
+	}
+
+	app, r := c.AppBounds(), v.anchor
+	under, above := app.Max.Y-r.Max.Y, r.Min.Y-app.Min.Y
+	size := y + 2*pad
+	if size > under && above > under {
+		r.Max.Y = r.Min.Y
+		r.Min.Y -= min(size, above)
+	} else {
+		r.Min.Y = r.Max.Y
+		r.Max.Y += min(size, under)
+	}
+	v.top.place = r
+
+	v.room = r.Dy() - 2*pad
+	if v.follow && v.at >= 0 {
+		v.scroll = max(min(v.scroll, v.lines[v.at].top), v.lines[v.at].end-v.room)
+	}
+	v.follow = false
+	v.scrollTo(v.scroll)
+}
+
+// itemsWidth returns the width of the longest item.
+func (v *menu) itemsWidth(c *guigui.Context) int {
+	u, longest := bw.UnitSize(c), 0
+	measure := func(t *bw.Text, value string) int {
+		t.SetValue(value)
+		return t.Measure(c, guigui.Constraints{}).X
+	}
+	for i := range v.items {
+		width := u + u/3 + measure(&v.body, v.items[i].text)
+		if keys := v.items[i].keys; keys != "" {
+			width += u/2 + u/3 + measure(&v.small, keys)
+		}
+		longest = max(longest, width)
+	}
+	return longest
+}
+
+// height is that of the whole list.
+func (v *menu) height() int {
+	if len(v.lines) == 0 {
+		return 0
+	}
+	return v.lines[len(v.lines)-1].end
+}
+
+func (v *menu) scrollTo(y int) { v.scroll = max(min(y, v.height()-v.room), 0) }
+
+func (v *menu) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	if !v.shown() {
+		return
+	}
+	if v.width == 0 {
+		v.width = v.itemsWidth(c)
+	}
+	width := max(v.width+2*menuPad(c), v.anchor.Dx(), 200*bw.UnitSize(c)/27)
+	if v.height() > v.room {
+		width += menuBar(c)
+	}
+	v.top.place.Max.X = v.top.place.Min.X + min(width, c.AppBounds().Dx())
+	l.LayoutWidget(&v.top, b.Bounds())
+}
+
+func (v *menu) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
+	if v.left {
+		v.close(c)
+	}
+	return nil
+}
+
+// A menuList is the content of an open menu. It takes the focus, so that no
+// key and no typed text reaches the widget that had it.
+type menuList struct {
+	guigui.DefaultWidget
+	of     *menu
+	view   menuView
+	cursor image.Point // A pointer that rests does not move the highlight.
+}
+
+func (v *menuList) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
+	k.WriteInt(v.of.scroll)
+	k.WriteInt(v.of.room)
+	k.WriteInt(v.of.height())
+}
+
+func (v *menuList) Build(c *guigui.Context, a *guigui.ChildAdder) error {
+	a.AddWidget(&v.view)
+	v.view.of = v.of
+	c.SetPassthrough(&v.view, true)
+	c.SetClipChildren(&v.view, true)
+	c.SetButtonInputReceptive(v, true)
+	return nil
+}
+
+func (v *menuList) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	r := b.Bounds().Inset(menuPad(c))
+	if v.of.height() > v.of.room {
+		r.Max.X -= menuBar(c)
+	}
+	l.LayoutWidget(&v.view, r)
+}
+
+func (v *menuList) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
+	if v.of.entered {
+		v.of.entered = false
+		c.SetFocused(v, true)
+	}
+	return nil
+}
+
+func (v *menuList) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
+	if !b.IsHitAtCursor() {
+		return guigui.HandleInputResult{}
+	}
+	m, cursor := v.of, image.Pt(ebiten.CursorPosition())
+	at, scroll := m.at, m.scroll
+	_, dy := ebiten.ScrollDelta()
+	m.scrollTo(m.scroll - int(math.Round(dy*c.DeviceScale())))
+	over, y := -1, cursor.Y-b.Bounds().Min.Y-menuPad(c)
+	for i, line := range m.lines {
+		if y >= 0 && y < m.room && y+m.scroll >= line.start && y+m.scroll < line.end && m.items[i].usable() {
+			over = i
+		}
+	}
+	if cursor != v.cursor || m.scroll != scroll {
+		v.cursor, m.at = cursor, over
+	}
+	if over >= 0 && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		m.choose(c, over)
+		return guigui.HandleInputByWidget(v)
+	}
+	if m.at != at || m.scroll != scroll {
+		return guigui.HandleInputByWidget(v)
+	}
+	return guigui.AbortHandlingInputByWidget(v)
+}
+
+func (v *menuList) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
+	pressed := inpututil.IsKeyJustPressed
+	repeats := func(key ebiten.Key) bool {
+		d := inpututil.KeyPressDuration(key)
+		return d == 1 || d >= 24 && d%3 == 0
+	}
+	const page = 10
+	m := v.of
+	switch {
+	case pressed(ebiten.KeyEnter), pressed(ebiten.KeyNumpadEnter), pressed(ebiten.KeySpace):
+		if m.at >= 0 && m.items[m.at].usable() {
+			m.choose(c, m.at)
+		}
+	case pressed(ebiten.KeyEscape):
+		m.close(c)
+	case repeats(ebiten.KeyArrowUp):
+		m.move(-1, 1)
+	case repeats(ebiten.KeyArrowDown):
+		m.move(1, 1)
+	case repeats(ebiten.KeyPageUp):
+		m.move(-1, page)
+	case repeats(ebiten.KeyPageDown):
+		m.move(1, page)
+	case pressed(ebiten.KeyHome):
+		m.at = -1
+		m.move(1, 1)
+	case pressed(ebiten.KeyEnd):
+		m.at = -1
+		m.move(-1, 1)
+	case pressed(ebiten.KeyArrowLeft) && m.side != nil:
+		m.side(-1)
+	case pressed(ebiten.KeyArrowRight) && m.side != nil:
+		m.side(1)
+	default:
+		// Nothing behind the menu can have the other keys, such as Tab.
+		return guigui.AbortHandlingInputByWidget(v)
+	}
+	return guigui.HandleInputByWidget(v)
+}
+
+func (v *menuList) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	room, height := v.of.room, v.of.height()
+	if height <= room {
+		return
+	}
+	u, r := bw.UnitSize(c), b.Bounds().Inset(menuPad(c))
+	size := max(room*room/height, u)
+	y := r.Min.Y + (room-size)*v.of.scroll/(height-room)
+	basicwidgetdraw.DrawRoundedRect(c, dst, image.Rect(r.Max.X-5*u/27, y, r.Max.X, y+size), theme.edge, u/9)
+}
+
+// A menuView shows the lines that are in view.
+type menuView struct {
+	guigui.DefaultWidget
+	of    *menu
+	first int
+	rows  guigui.WidgetSlice[*menuRow]
+}
+
+func (v *menuView) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
+	m := v.of
+	first, end := 0, len(m.lines)
+	for first < end && m.lines[first].end <= m.scroll {
+		first++
+	}
+	for end > first && m.lines[end-1].top >= m.scroll+m.room {
+		end--
+	}
+	v.first = first
+	v.rows.SetLen(end - first)
+	for i, row := range v.rows.All() {
+		row.item = m.items[first+i]
+		row.lit = first+i == m.at && row.item.usable()
+		a.AddWidget(row)
+	}
+	return nil
+}
+
+func (v *menuView) Layout(_ *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	r := b.Bounds()
+	for i, row := range v.rows.All() {
+		line, y := v.of.lines[v.first+i], r.Min.Y-v.of.scroll
+		row.start = line.start - line.top
+		l.LayoutWidget(row, image.Rect(r.Min.X, y+line.top, r.Max.X, y+line.end))
+	}
+}
+
+type menuRow struct {
+	guigui.DefaultWidget
+	item       menuItem
+	lit        bool
+	start      int // The height of the separator.
+	text, keys bw.Text
+}
+
+func (v *menuRow) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
+	k.WriteBool(v.lit)
+	k.WriteBool(v.item.rule)
+	k.WriteBool(v.item.checked)
+	k.WriteBool(v.item.off)
+}
+
+func (v *menuRow) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
+	a.AddWidget(&v.text)
+	a.AddWidget(&v.keys)
+	ink, subtle := theme.ink, theme.subtle
+	switch {
+	case v.item.off:
+		ink, subtle = theme.faint, theme.faint
+	case v.lit:
+		subtle = theme.ink
+	}
+	if v.item.heading {
+		setText(&v.text, v.item.text, theme.subtle, 0.875, true)
+	} else {
+		setText(&v.text, v.item.text, ink, 1, false)
+	}
+	setText(&v.keys, v.item.keys, subtle, 0.875, false)
+	v.text.SetEllipsisString("…")
+	v.text.SetVerticalAlign(bw.VerticalAlignMiddle)
+	v.keys.SetVerticalAlign(bw.VerticalAlignMiddle)
+	return nil
+}
+
+func (v *menuRow) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	u, text := bw.UnitSize(c), b.Bounds()
+	text.Min.X += u
+	text.Min.Y += v.start
+	text.Max.X -= u / 3
+	keys := text
+	if v.item.keys != "" {
+		keys.Min.X = keys.Max.X - v.keys.Measure(c, guigui.Constraints{}).X
+		text.Max.X = keys.Min.X - u/2
+	}
+	l.LayoutWidget(&v.text, text)
+	l.LayoutWidget(&v.keys, keys)
+}
+
+func (v *menuRow) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	u, r := bw.UnitSize(c), b.Bounds()
+	if v.item.rule {
+		width := max(1, int(c.Scale()))
+		vector.FillRect(dst, float32(r.Min.X), float32(r.Min.Y+4*u/27), float32(r.Dx()), float32(width), theme.line, false)
+	}
+	r.Min.Y += v.start
+	if v.lit {
+		basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.selection.wash, 4*u/27)
+	}
+	if v.item.checked {
+		clr := theme.ink
+		if v.item.off {
+			clr = theme.faint
+		}
+		drawIcon(c, dst, "check", r.Min.Add(image.Pt(2*u/9, 2*u/9)), 5*u/9, clr)
+	}
+}

@@ -14,43 +14,54 @@ type tone struct {
 	wash color.RGBA // Shading behind ink, such as a selection.
 }
 
-// A palette holds the roles that Jive Studio and Jive Vocals share. It never
-// colours the screen of the remote.
+// A palette holds the colour of each role. It never colours the screen of
+// the remote.
 type palette struct {
-	paper, chrome color.RGBA // Canvas. Top bar and side areas.
-	raised, line  color.RGBA // Controls. Dividers and edges.
-	ink, subtle   color.RGBA
-	accent        tone // The primary action and success.
-	selection     tone // The keyboard focus too. Jive calls it sync.
-	warning       tone
-	failure       tone // Jive calls it end.
+	bar, chrome, paper, raised color.RGBA // Surfaces: bars, panes, work area and entries, controls.
+	line, edge                 color.RGBA // Dividers. The boundary of a control.
+	ink, subtle, faint         color.RGBA // Text: main, secondary, disabled.
+	hover, rowHover            color.RGBA // A button and a row under the pointer.
+
+	accent    tone // The primary action and success.
+	selection tone // The keyboard focus too.
+	warning   tone
+	failure   tone
+	guide     tone // Guide lines and the mark of a changed file.
 }
 
 // The official Catppuccin colours, named beside each role.
 var (
 	mocha = catppuccin(palette{
-		paper:     rgb(0x1e1e2e),             // Base
+		bar:       rgb(0x11111b),             // Crust
 		chrome:    rgb(0x181825),             // Mantle
+		paper:     rgb(0x1e1e2e),             // Base
 		raised:    rgb(0x313244),             // Surface 0
-		line:      rgb(0x45475a),             // Surface 1
+		line:      rgb(0x313244),             // Surface 0
+		edge:      rgb(0x6c7086),             // Overlay 0
 		ink:       rgb(0xcdd6f4),             // Text
 		subtle:    rgb(0xa6adc8),             // Subtext 0
+		faint:     rgb(0x6c7086),             // Overlay 0
 		accent:    tone{fill: rgb(0xa6e3a1)}, // Green
 		selection: tone{fill: rgb(0x89b4fa)}, // Blue
 		warning:   tone{fill: rgb(0xf9e2af)}, // Yellow
 		failure:   tone{fill: rgb(0xf38ba8)}, // Red
+		guide:     tone{fill: rgb(0xfab387)}, // Peach
 	})
 	latte = catppuccin(palette{
-		paper:     rgb(0xeff1f5),
-		chrome:    rgb(0xe6e9ef),
-		raised:    rgb(0xccd0da),
-		line:      rgb(0xbcc0cc),
-		ink:       rgb(0x4c4f69),
-		subtle:    rgb(0x6c6f85),
-		accent:    tone{fill: rgb(0x40a02b)},
-		selection: tone{fill: rgb(0x1e66f5)},
-		warning:   tone{fill: rgb(0xdf8e1d)},
-		failure:   tone{fill: rgb(0xd20f39)},
+		bar:       rgb(0xdce0e8),             // Crust
+		chrome:    rgb(0xe6e9ef),             // Mantle
+		paper:     rgb(0xeff1f5),             // Base
+		raised:    rgb(0xccd0da),             // Surface 0
+		line:      rgb(0xbcc0cc),             // Surface 1
+		edge:      rgb(0x7c7f93),             // Overlay 2
+		ink:       rgb(0x4c4f69),             // Text
+		subtle:    rgb(0x5c5f77),             // Subtext 1
+		faint:     rgb(0x9ca0b0),             // Overlay 0
+		accent:    tone{fill: rgb(0x40a02b)}, // Green
+		selection: tone{fill: rgb(0x1e66f5)}, // Blue
+		warning:   tone{fill: rgb(0xdf8e1d)}, // Yellow
+		failure:   tone{fill: rgb(0xd20f39)}, // Red
+		guide:     tone{fill: rgb(0xfe640b)}, // Peach
 	})
 	theme = &mocha
 )
@@ -65,17 +76,25 @@ func usePalette(mode ebiten.ColorMode) {
 }
 
 // Many Latte accents are too pale to read on a light background. Derive
-// every shade the same way: darken the official colour until graphics
-// reach 3:1 and small text reaches 4.5:1 against chrome, the darker of
-// the two backgrounds. Mocha's accents already pass, so they stay official.
+// every shade the same way: darken the official colour until graphics reach
+// 3:1 on every surface that carries them, and small text reaches 4.5:1.
+// Mocha's accents already pass, so they stay official.
 func catppuccin(p palette) palette {
-	p.subtle = darken(p.subtle, p.chrome, 4.5)
-	for _, t := range []*tone{&p.accent, &p.selection, &p.warning, &p.failure} {
-		official := t.fill
-		t.fill = darken(official, p.chrome, 3)
-		t.text = darken(official, p.chrome, 4.5)
+	p.hover = blend(p.raised, p.ink, 0.08)
+	p.rowHover = blend(p.chrome, p.ink, 0.06)
+	tones := []*tone{&p.accent, &p.selection, &p.warning, &p.failure, &p.guide}
+	text := []color.RGBA{p.bar, p.chrome, p.paper, p.rowHover}
+	graphics := []color.RGBA{p.bar, p.chrome, p.paper, p.raised, p.hover, p.rowHover}
+	for _, t := range tones {
 		// Ink keeps 4.5:1 on a quarter of any accent in either flavour.
-		t.wash = blend(p.paper, official, 0.25)
+		t.wash = blend(p.paper, t.fill, 0.25)
+		graphics = append(graphics, t.wash)
+	}
+	p.edge = darken(p.edge, text, 3)
+	for _, t := range tones {
+		official := t.fill
+		t.fill = darken(official, graphics, 3)
+		t.text = darken(official, text, 4.5)
 	}
 	return p
 }
@@ -108,11 +127,19 @@ func contrast(a, b color.RGBA) float64 {
 	return (hi + 0.05) / (lo + 0.05)
 }
 
-// Scaling all three channels alike keeps the hue and saturation. A colour
-// lighter than its background is left alone, because darkening cannot help.
-func darken(c, on color.RGBA, ratio float64) color.RGBA {
+// Scaling all three channels alike keeps the hue and saturation. A ground
+// darker than the colour does not count, because darkening cannot help there.
+func darken(c color.RGBA, grounds []color.RGBA, ratio float64) color.RGBA {
 	out := c
-	for k := 1; k < 255 && luminance(c) < luminance(on) && contrast(out, on) < ratio; k++ {
+	passes := func() bool {
+		for _, g := range grounds {
+			if luminance(c) < luminance(g) && contrast(out, g) < ratio {
+				return false
+			}
+		}
+		return true
+	}
+	for k := 1; k <= 255 && !passes(); k++ {
 		out = blend(c, rgb(0), float64(k)/255)
 	}
 	return out

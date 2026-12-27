@@ -66,9 +66,6 @@ func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	}
 
 	zoom := &v.screen.zoom
-	if *zoom == 0 {
-		*zoom = 2
-	}
 	v.out.text, v.in.text = "-", "+"
 	v.out.act = func() { *zoom = max(1, *zoom-1) }
 	v.in.act = func() { *zoom = min(maxZoom, *zoom+1) }
@@ -137,6 +134,8 @@ type screen struct {
 	from  image.Point // The device pixel where the hold started.
 	grip  image.Point // The native pixel of the pointer, from the position of held.
 	moves bool        // The pointer went far enough for a drag.
+
+	picked func() // Runs after a selection here.
 }
 
 func (v *screen) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -169,13 +168,21 @@ func controlAt(controls []panel.Control, position, origin image.Point, pixel int
 	return panel.At(controls, nativePixel(position, origin, pixel))
 }
 
+// pick selects a control, and reports whether the selection could change.
+func (v *screen) pick(i int) bool {
+	ok := v.doc.SelectControl(i)
+	if ok {
+		v.picked()
+	}
+	return ok
+}
+
 func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
 	at, origin, pixel := image.Pt(ebiten.CursorPosition()), v.origin(c, b), v.pixel(c)
 	if b.IsHitAtCursor() && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		c.SetFocused(v, true) // This commits an entry, so it comes before the selection.
-		v.doc.SelectControl(controlAt(v.doc.Controls, at, origin, pixel))
 		v.held = document.ID{}
-		if v.doc.Movable() {
+		if v.pick(controlAt(v.doc.Controls, at, origin, pixel)) && v.doc.Movable() {
 			v.held, v.from, v.moves = v.doc.Selected(), at, false
 			stored, _ := v.doc.Bounds(v.held)
 			v.grip = nativePixel(at, origin, pixel).Sub(stored)
@@ -219,10 +226,10 @@ func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui
 	if n := len(v.doc.Controls); n > 0 {
 		switch {
 		case repeats(ebiten.KeyPageDown):
-			v.doc.SelectControl((v.doc.Control + 1) % n)
+			v.pick((v.doc.Control + 1) % n)
 			return guigui.HandleInputByWidget(v)
 		case repeats(ebiten.KeyPageUp):
-			v.doc.SelectControl((max(v.doc.Control, 0) + n - 1) % n)
+			v.pick((max(v.doc.Control, 0) + n - 1) % n)
 			return guigui.HandleInputByWidget(v)
 		}
 	}
@@ -233,8 +240,10 @@ func (v *screen) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui
 		ebiten.KeyLeft: {X: -1}, ebiten.KeyRight: {X: 1}, ebiten.KeyUp: {Y: -1}, ebiten.KeyDown: {Y: 1},
 	} {
 		if repeats(key) {
-			at, _ := v.doc.Bounds(v.doc.Selected())
-			v.doc.Drag(v.doc.Selected(), at.Add(by))
+			if v.doc.Settled() {
+				at, _ := v.doc.Bounds(v.doc.Selected())
+				v.doc.Drag(v.doc.Selected(), at.Add(by))
+			}
 			return guigui.HandleInputByWidget(v)
 		}
 	}

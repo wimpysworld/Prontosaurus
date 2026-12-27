@@ -11,13 +11,14 @@ import (
 // the problems in the file.
 type properties struct {
 	guigui.DefaultWidget
-	doc             *document.Document
-	shown           document.Part // The part that the scroll position belongs to.
-	file            document.ID
-	heading, detail bw.Text
-	checks, list    bw.Text
-	details, lists  bw.Panel
-	form            form // In the place of detail for what can change.
+	doc            *document.Document
+	shown          document.Part // The part that the scroll position belongs to.
+	file           document.ID
+	header         paneHeader
+	detail         bw.Text
+	checks, list   bw.Text
+	details, lists bw.Panel
+	form           form // In the place of detail for what can change.
 }
 
 // editable reports whether the form is in view.
@@ -28,10 +29,10 @@ func (v *properties) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) 
 }
 
 func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
-	a.AddWidget(&v.heading)
+	a.AddWidget(&v.header)
 	a.AddWidget(&v.details)
-	setText(&v.heading, "Properties", theme.ink, 1, true)
-	v.form.doc, v.form.scroll = v.doc, &v.details
+	v.header.title = "Properties"
+	v.form.doc, v.form.steps.doc, v.form.scroll = v.doc, v.doc, &v.details
 	v.details.SetContent(&v.detail)
 	if v.editable() {
 		v.details.SetContent(&v.form)
@@ -68,28 +69,30 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 }
 
 func (v *properties) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	u := bw.UnitSize(c)
+	upper := v.header.place(c, b.Bounds(), l)
 	if v.doc.File().IsZero() {
-		layoutArea(c, b.Bounds(), l, &v.heading, &v.details)
+		l.LayoutWidget(&v.details, upper.Inset(u/2))
 		return
 	}
-	upper, lower := b.Bounds(), b.Bounds()
-	upper.Max.Y -= upper.Dy() / 3
+	lower := upper
+	upper.Max.Y -= b.Bounds().Dy() / 3
 	if !v.doc.HasProblems() {
-		upper.Max.Y = lower.Max.Y - 3*bw.UnitSize(c)
+		upper.Max.Y = lower.Max.Y - u - bw.LineHeight(c)
 	}
 	lower.Min.Y = upper.Max.Y
+	upper = upper.Inset(u / 2)
 	if v.editable() {
-		upper = upper.Inset(bw.UnitSize(c))
-		heading := upper
-		heading.Max.Y = upper.Min.Y + v.heading.Measure(c, guigui.Constraints{}).Y
-		l.LayoutWidget(&v.heading, heading)
-		upper.Min.Y = heading.Max.Y + bw.UnitSize(c)/2
 		// The form keeps room at its sides for the focus rings.
 		upper.Min.X -= ringRoom(c)
 		upper.Max.X += ringRoom(c)
-		l.LayoutWidget(&v.details, upper)
-	} else {
-		layoutArea(c, upper, l, &v.heading, &v.details)
 	}
-	layoutArea(c, lower, l, &v.checks, &v.lists)
+	l.LayoutWidget(&v.details, upper)
+
+	lower = lower.Inset(u / 2)
+	checks := lower
+	checks.Max.Y = lower.Min.Y + v.checks.Measure(c, guigui.Constraints{}).Y
+	l.LayoutWidget(&v.checks, checks)
+	lower.Min.Y = min(checks.Max.Y+u/2, lower.Max.Y)
+	l.LayoutWidget(&v.lists, lower)
 }

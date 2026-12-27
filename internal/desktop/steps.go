@@ -30,7 +30,8 @@ type steps struct {
 
 	kind, device, panel, target picker
 	time, name, code            field
-	fixed                       bool // The control cannot get actions.
+	fixed                       bool        // The control cannot get actions.
+	settle                      func() bool // As Document.Settle, but the draft can be unfinished.
 
 	// The draft is the selected step as the pickers show it. It goes in the
 	// document when it has every target, so an unfinished choice changes nothing.
@@ -98,12 +99,37 @@ func (s *steps) unfinished() (guigui.Widget, string) {
 	return &s.code.input, missing
 }
 
+// drop shows the action of the file again when the draft is unfinished.
+func (s *steps) drop() {
+	if at, _ := s.unfinished(); at != nil {
+		s.at = stepPosition{}
+	}
+}
+
 // use replaces the draft.
 func (s *steps) use(a document.Step) {
 	s.draft = a
 	if s.missing() == "" {
 		s.doc.SetStep(s.at.list, s.at.index, a)
 	}
+}
+
+// canInsert reports whether the selection can get an action.
+func (s *steps) canInsert() bool {
+	list := s.doc.Actions()
+	return !list.IsZero() && (len(s.doc.Steps(list)) > 0 || !s.doc.HasSystemFunction())
+}
+
+// insert puts an action after the selected one, and reports whether it could.
+func (s *steps) insert() bool {
+	if !s.doc.Settled() {
+		return false
+	}
+	list := s.doc.Actions()
+	to := min(s.doc.Step+1, len(s.doc.Steps(list)))
+	s.doc.InsertStep(list, to, document.NewStep(document.KindWait)) // Waiting needs no target.
+	s.at = stepPosition{}
+	return true
 }
 
 func (s *steps) controls() []*control { return []*control{&s.add, &s.remove, &s.up, &s.down} }
@@ -169,12 +195,11 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	a.AddWidget(&s.heading)
 	setText(&s.heading, "Actions, in order", theme.ink, 1, true)
 	s.add.text, s.remove.text, s.up.text, s.down.text = "Add", "Remove", "Up", "Down"
-	s.add.act = func() {
-		to := min(d.Step+1, len(all))
-		d.InsertStep(list, to, document.NewStep(document.KindWait)) // Waiting needs no target.
-		s.at = stepPosition{}
-	}
+	s.add.act = func() { s.insert() }
 	s.remove.act = func() {
+		if !s.settle() {
+			return
+		}
 		if len(all) == 1 {
 			c.SetFocused(&s.add, true) // Remove goes away.
 		}
@@ -183,9 +208,8 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	}
 	move := func(by int) func() {
 		return func() {
-			if to := d.Step + by; to >= 0 && to < len(all) {
+			if to := d.Step + by; to >= 0 && to < len(all) && d.Settled() {
 				d.MoveStep(list, d.Step, to)
-				s.at.index = d.Step // Keep a draft and a wrong entry.
 			}
 		}
 	}
@@ -222,6 +246,12 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 	for _, p := range s.pickers() {
 		a.AddWidget(p)
 		p.ring = ring
+		pick := p.pick
+		p.pick = func(i int) {
+			if s.settle() {
+				pick(i)
+			}
+		}
 	}
 	switch s.draft.Kind {
 	case document.KindWait:

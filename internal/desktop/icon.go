@@ -1,0 +1,201 @@
+package desktop
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/guigui-gui/guigui"
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+)
+
+// The icons of the design, on its grid of 16 units. Each one adds its
+// outline to line, and the marks that are filled to solid.
+var icons = map[string]func(line, solid *vector.Path){
+	"file": func(l, _ *vector.Path) { sketch(l, "M4 1.75h5l3 3v9.5H4zM9 1.75v3h3") },
+	"new":  func(l, _ *vector.Path) { sketch(l, "M4 1.75h5l3 3v9.5H4zM9 1.75v3h3M8 7.5v4M6 9.5h4") },
+	"open": func(l, _ *vector.Path) { sketch(l, "M1.75 4v9h12.5V6h-6L6.75 4z") },
+	"save": func(l, _ *vector.Path) { sketch(l, "M2.5 2.5h8.5l2.5 2.5v8.5h-11zM5 2.5V6h5V2.5M5 13.5v-4h6v4") },
+	"undo": func(l, _ *vector.Path) { sketch(l, "M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H7") },
+	"redo": func(l, _ *vector.Path) { sketch(l, "M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H9") },
+	"plus": func(l, _ *vector.Path) { sketch(l, "M8 3v10M3 8h10") },
+
+	"chevr":  func(l, _ *vector.Path) { sketch(l, "M6 3.5 10.5 8 6 12.5") },
+	"chevd":  func(l, _ *vector.Path) { sketch(l, "M3.5 6 8 10.5 12.5 6") },
+	"check":  func(l, _ *vector.Path) { sketch(l, "M3 8.5 6.5 12 13 4.5") },
+	"search": func(l, _ *vector.Path) { circle(l, 7, 7, 4.25); sketch(l, "M10.2 10.2 14 14") },
+	"eyeoff": func(l, _ *vector.Path) {
+		sketch(l, "M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM3 13 13 3")
+	},
+
+	"home": func(l, _ *vector.Path) { sketch(l, "M2.5 7.5 8 2.5l5.5 5M4 6.5v7h8v-7M7 13.5V10h2v3.5") },
+	"device": func(l, s *vector.Path) {
+		roundRect(l, 4, 1.5, 8, 13, 2)
+		sketch(l, "M6 4h4v3H6z")
+		for _, y := range []float32{9.75, 12.25} {
+			circle(s, 6.6, y, 0.75)
+			circle(s, 9.4, y, 0.75)
+		}
+	},
+	"macro": func(l, _ *vector.Path) { sketch(l, "M8 2l6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3") },
+	"panel": func(l, _ *vector.Path) { roundRect(l, 2, 3, 12, 10, 1.5); sketch(l, "M2 6h12") },
+	// The design draws a rectangle from 2.5, 3.5 that is 11 wide and 9 high,
+	// with corners of radius 1 and dashes of 2 units. A stroke of Ebitengine
+	// has no dashes, so each dash is a line of its own.
+	"frame": func(l, _ *vector.Path) {
+		sketch(l, "M3.5 3.5h2M7.5 3.5h2M11.5 3.5h1A1 1 0 0 1 13.34 3.96M13.5 5.93v2M13.5 9.93V11.5A1 1 0 0 1 13.41 11.92"+
+			"M11.64 12.5h-2M7.64 12.5h-2M3.64 12.5H3.5A1 1 0 0 1 2.5 11.5V11.21M2.5 9.21v-2M2.5 5.21V4.5A1 1 0 0 1 3.22 3.54")
+	},
+	"lock": func(l, _ *vector.Path) {
+		roundRect(l, 3.5, 7, 9, 6.5, 1.5)
+		sketch(l, "M5.5 7V5a2.5 2.5 0 0 1 5 0v2")
+	},
+	"button": func(l, _ *vector.Path) { roundRect(l, 2, 4.5, 12, 7, 2.5); sketch(l, "M6 8h4") },
+
+	"ok":    func(l, _ *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M5.25 8.25l2 2 3.5-4") },
+	"warn":  func(l, s *vector.Path) { sketch(l, "M8 2 14.5 13.5h-13zM8 6.5v3.25"); circle(s, 8, 11.6, 0.8) },
+	"error": func(l, s *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M8 4.75v4"); circle(s, 8, 11, 0.8) },
+}
+
+// drawIcon draws an icon of the design in one colour. size is the side of
+// its square in device pixels.
+func drawIcon(_ *guigui.Context, dst *ebiten.Image, name string, at image.Point, size int, clr color.Color) {
+	draw, ok := icons[name]
+	if !ok {
+		return
+	}
+	var line, solid vector.Path
+	draw(&line, &solid)
+
+	scale := float64(size) / 16
+	var place vector.AddPathOptions
+	place.GeoM.Scale(scale, scale)
+	place.GeoM.Translate(float64(at.X), float64(at.Y))
+	var op vector.DrawPathOptions
+	op.AntiAlias = true
+	op.ColorScale.ScaleWithColor(clr)
+
+	var path vector.Path
+	path.AddPath(&line, &place)
+	vector.StrokePath(dst, &path, &vector.StrokeOptions{
+		Width:    float32(1.5 * scale),
+		LineCap:  vector.LineCapRound,
+		LineJoin: vector.LineJoinRound,
+	}, &op)
+	path.Reset()
+	path.AddPath(&solid, &place)
+	vector.FillPath(dst, &path, nil, &op)
+}
+
+// sketch adds SVG path data to a path. It knows the commands that the icons
+// use: M, L, H, V, S, A and Z, and their relative forms in small letters. An
+// arc is a part of a circle.
+func sketch(p *vector.Path, d string) {
+	number := func() float64 {
+		d = strings.TrimLeft(d, " ,")
+		n, point := 0, false
+		for ; n < len(d); n++ {
+			c := d[n]
+			if (c < '0' || c > '9') && (c != '-' || n > 0) && (c != '.' || point) {
+				break
+			}
+			point = point || c == '.'
+		}
+		if n == 0 {
+			d = "" // Not a number: stop.
+		}
+		v, _ := strconv.ParseFloat(d[:n], 64)
+		d = d[n:]
+		return v
+	}
+	to := func(x, y float64) (float32, float32) { return float32(x), float32(y) }
+
+	var command byte
+	var x, y float64   // The pen.
+	var sx, sy float64 // The start of this part of the path.
+	var cx, cy float64 // The last control point of a curve, or the pen.
+	for {
+		d = strings.TrimLeft(d, " ,")
+		if d == "" {
+			return
+		}
+		if d[0] >= 'A' {
+			command, d = d[0], d[1:]
+		}
+		var ox, oy float64 // What a relative command counts from.
+		if command >= 'a' {
+			ox, oy = x, y
+		}
+		switch command | 0x20 {
+		case 'm':
+			x, y = ox+number(), oy+number()
+			sx, sy = x, y
+			p.MoveTo(to(x, y))
+			command-- // More pairs are lines: L follows M.
+		case 'l':
+			x, y = ox+number(), oy+number()
+			p.LineTo(to(x, y))
+		case 'h':
+			x = ox + number()
+			p.LineTo(to(x, y))
+		case 'v':
+			y = oy + number()
+			p.LineTo(to(x, y))
+		case 's':
+			// The first control point mirrors the last one.
+			x1, y1 := to(2*x-cx, 2*y-cy)
+			cx, cy = ox+number(), oy+number()
+			x2, y2 := to(cx, cy)
+			x, y = ox+number(), oy+number()
+			x3, y3 := to(x, y)
+			p.CubicTo(x1, y1, x2, y2, x3, y3)
+			continue
+		case 'a':
+			r := number()
+			number() // The second radius.
+			number() // The rotation.
+			large, sweep := number() != 0, number() != 0
+			x0, y0 := x, y
+			x, y = ox+number(), oy+number()
+			// The centre is on the line that halves the chord.
+			hx, hy := (x0-x)/2, (y0-y)/2
+			half := math.Hypot(hx, hy)
+			k := math.Sqrt(max(r*r-half*half, 0)) / half
+			if large == sweep {
+				k = -k
+			}
+			ax, ay := (x0+x)/2+k*hy, (y0+y)/2-k*hx
+			dir := vector.CounterClockwise
+			if sweep {
+				dir = vector.Clockwise
+			}
+			p.Arc(float32(ax), float32(ay), float32(max(r, half)),
+				float32(math.Atan2(y0-ay, x0-ax)), float32(math.Atan2(y-ay, x-ax)), dir)
+		case 'z':
+			x, y = sx, sy
+			p.Close()
+		default:
+			return
+		}
+		cx, cy = x, y
+	}
+}
+
+// roundRect adds a rectangle with round corners to a path.
+func roundRect(p *vector.Path, x, y, w, h, r float32) {
+	p.MoveTo(x+r, y)
+	p.ArcTo(x+w, y, x+w, y+h, r)
+	p.ArcTo(x+w, y+h, x, y+h, r)
+	p.ArcTo(x, y+h, x, y, r)
+	p.ArcTo(x, y, x+w, y, r)
+	p.Close()
+}
+
+func circle(p *vector.Path, x, y, r float32) {
+	p.MoveTo(x+r, y)
+	p.Arc(x, y, r, 0, 2*math.Pi, vector.Clockwise)
+	p.Close()
+}

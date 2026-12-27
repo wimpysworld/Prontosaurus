@@ -15,14 +15,21 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
+	"github.com/wimpysworld/Prontosaurus/internal/settings"
 )
 
 const appName = "Prontosaurus"
 
 // Run opens the window and returns when it closes. It opens the configuration
 // at path, unless path is empty.
-func Run(path string) error {
-	w := &window{}
+func Run(version, path string) error {
+	w := &window{left: leftWidth, right: rightWidth}
+	w.question.version = version
+	w.canvas.screen.zoom = 2
+	w.settings, w.noSettings = settings.Path()
+	if mode := colorModes[settings.Load(w.settings).Theme]; mode != ebiten.ColorModeUnknown {
+		ebiten.SetPreferredColorMode(mode)
+	}
 	if path != "" {
 		w.openFile(func() (string, error) { return path, nil })
 	}
@@ -30,27 +37,50 @@ func Run(path string) error {
 	return guigui.Run(w, &guigui.RunOptions{
 		Title:          appName,
 		RunGameOptions: &ebiten.RunGameOptions{X11ClassName: "prontosaurus", X11InstanceName: "prontosaurus"},
-		WindowSize:     image.Pt(1150, 760), WindowMinSize: image.Pt(1020, 560), AppScale: 1.125,
+		WindowSize:     image.Pt(1150, 760), WindowMinSize: image.Pt(940, 560), AppScale: 1.125,
 	})
 }
 
+var colorModes = map[settings.Theme]ebiten.ColorMode{
+	settings.System: ebiten.ColorModeUnknown, settings.Mocha: ebiten.ColorModeDark, settings.Latte: ebiten.ColorModeLight,
+}
+
+// The default widths of the side panes, in the pixels of the design.
+const (
+	leftWidth  = 240
+	rightWidth = 340
+)
+
 type window struct {
 	guigui.DefaultWidget
-	doc              document.Document
-	loading          <-chan loaded // Nil when no file is on its way.
-	failure          string
-	name, file       bw.Text
-	create           picker // The models that a new file can be for.
-	open, save, copy control
-	undo, redo       control
-	mocha, latte     control
-	navigation       navigation
-	canvas           canvas
-	properties       properties
-	question         question
-	quit             bool
-	back             guigui.Widget // The last stop with the focus. The question gives it back.
-	focus            guigui.Widget // Gets the focus at the next tick, unless it is nil.
+	doc        document.Document
+	loading    <-chan loaded // Nil when no file is on its way.
+	failure    string
+	refused    guigui.Widget // The entry that refusal is about, or nil.
+	refusal    string        // The value of failure for it.
+	message    string        // The last message of the status line.
+	settings   string        // The path of the settings file.
+	noSettings error         // Why there is no such path.
+
+	actions    actions
+	bar        menubar
+	tools      toolbar
+	structure  structure
+	canvas     canvas
+	properties properties
+	status     statusbar
+	menu       menu // The models, the parts to add, or the commands for a line of the tree.
+	question   question
+	quit       bool
+
+	left, right           int // The widths that the person wants, in the pixels of the design.
+	leftOff, rightOff     bool
+	leftSplit, rightSplit splitter
+	areas                 areas // From the last Layout.
+
+	back  guigui.Widget // The last stop with the focus. A menu and the question give it back.
+	focus guigui.Widget // Gets the focus at the next tick, unless it is nil.
+	away  bool          // The focus is in the canvas or the right pane.
 	// The focus ring appears with the first Tab, so a person who uses the
 	// pointer never sees it.
 	ring bool
@@ -61,99 +91,204 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteUint64(w.doc.Revision)
 	k.WriteBool(w.doc.Changed)
 	k.WriteString(w.failure)
+	k.WriteString(w.message)
+	k.WriteBool(w.away)
+	k.WriteBool(w.unfinished()) // The Save tool comes before the entries.
+	k.WriteBool(w.leftOff)
+	k.WriteBool(w.rightOff)
+	k.WriteInt(w.left)
+	k.WriteInt(w.right)
 }
 
 func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	usePalette(c.ColorMode())
-	c.SetButtonInputReceptive(w, true) // For Tab before anything has the focus.
+	c.SetButtonInputReceptive(w, true) // For the keys before anything has the focus.
+	w.actions = actions{state: w.state, run: w.run}
 
-	a.AddWidget(&w.name)
-	setText(&w.name, appName, theme.ink, 1.25, true)
-	w.name.SetVerticalAlign(bw.VerticalAlignMiddle)
-
-	a.AddWidget(&w.file)
-	if !w.doc.File().IsZero() {
-		// The mark comes first, because a narrow window cuts a long name.
-		if name := w.doc.FileName(); w.doc.ReadOnly() != "" {
-			setText(&w.file, "Read-only: "+name, theme.subtle, 1, false)
-		} else if w.doc.Changed {
-			setText(&w.file, "Changed: "+name, theme.ink, 1, true)
-		} else {
-			setText(&w.file, name, theme.subtle, 1, false)
-		}
-		w.file.SetEllipsisString("…")
-		w.file.SetVerticalAlign(bw.VerticalAlignMiddle)
+	a.AddWidget(&w.bar)
+	a.AddWidget(&w.tools)
+	if !w.leftOff {
+		a.AddWidget(&w.structure)
 	}
-
-	a.AddWidget(&w.create)
-	w.create.prompt, w.create.ring = "New", w.ring
-	w.create.set("", document.Models(), -1, w.newFile)
-	w.open.text = "Open"
-	w.open.act = func() { w.openFile(choose(configurations("Open a configuration").Load)) }
-	w.save.text, w.copy.text = "Save", "Save As"
-	w.save.act = func() { w.saveFile(false, func() {}) }
-	w.copy.act = func() { w.saveFile(true, func() {}) }
-	w.undo.text, w.redo.text = "Undo", "Redo"
-	w.undo.off, w.redo.off = !w.doc.CanUndo(), !w.doc.CanRedo()
-	w.undo.act, w.redo.act = func() { w.turn(false) }, func() { w.turn(true) }
-	// Until the person chooses, Guigui follows the colour mode of the system.
-	w.mocha.text, w.latte.text = "Mocha", "Latte"
-	w.mocha.selected, w.latte.selected = theme == &mocha, theme == &latte
-	w.mocha.act = func() { c.SetPreferredColorMode(ebiten.ColorModeDark) }
-	w.latte.act = func() { c.SetPreferredColorMode(ebiten.ColorModeLight) }
-	for _, v := range w.controls() {
-		a.AddWidget(v)
-	}
-
-	a.AddWidget(&w.navigation)
 	a.AddWidget(&w.canvas)
-	a.AddWidget(&w.properties)
-	w.navigation.doc, w.canvas.doc, w.properties.doc = &w.doc, &w.doc, &w.doc
+	if !w.rightOff {
+		a.AddWidget(&w.properties)
+	}
+	a.AddWidget(&w.status)
+	// The splitters come after the panes that they cover.
+	if !w.leftOff {
+		a.AddWidget(&w.leftSplit)
+	}
+	if !w.rightOff {
+		a.AddWidget(&w.rightSplit)
+	}
+	a.AddWidget(&w.menu)
+
+	w.doc.Settle = w.settle
+	w.structure.doc, w.canvas.doc, w.properties.doc = &w.doc, &w.doc, &w.doc
+	w.buildBars(c)
+	w.buildSplitters(c)
+	w.structure.tree.ring, w.structure.tree.idle = w.ring, w.away
+	w.structure.tree.menu = func(at image.Point) {
+		w.back = &w.structure.tree // The commands are for the tree from now on.
+		w.menu.show(w.actions.items(c, treeMenu), image.Rectangle{Min: at, Max: at})
+	}
 	w.canvas.failure = w.failure
-	w.properties.form.choose, w.properties.form.turn = w.importImage, w.turn
-	w.properties.form.change, w.properties.form.remove = w.change, w.remove
-	w.navigation.ring, w.canvas.screen.ring, w.properties.form.ring = w.ring, w.ring, w.ring
-	for _, v := range slices.Concat(w.controls(), w.canvas.controls()) {
+	w.canvas.screen.picked = w.structure.tree.reveal
+	form := &w.properties.form
+	form.choose, form.turn, form.change, form.remove = w.importImage, w.turn, w.change, w.remove
+	form.steps.settle = func() bool { return w.accept(w.commitFields()) }
+	form.command, w.structure.filter.command = w.command, w.command
+	w.canvas.screen.ring, form.ring = w.ring, w.ring
+	for _, v := range w.canvas.controls() {
 		v.ring = w.ring
 	}
+	w.menu.back = w.back
 	w.buildQuestion(a)
 	return nil
 }
 
-// controls returns the controls of the top bar, after the list of models.
-func (w *window) controls() []*control {
-	if w.doc.File().IsZero() {
-		return []*control{&w.open, &w.mocha, &w.latte}
+func (w *window) buildBars(c *guigui.Context) {
+	open := !w.doc.File().IsZero()
+	w.bar.actions, w.bar.back = &w.actions, w.back
+	w.bar.file, w.bar.state, w.bar.changed = "", "Saved", w.doc.Changed
+	switch {
+	case !open:
+	case w.doc.ReadOnly() != "":
+		w.bar.state = "Read-only"
+	case w.doc.Changed:
+		w.bar.state = "Changed"
+	case w.doc.Path == "":
+		w.bar.state = "New"
 	}
-	return []*control{&w.open, &w.save, &w.copy, &w.undo, &w.redo, &w.mocha, &w.latte}
+
+	w.tools.actions, w.tools.ring = &w.actions, w.ring
+	w.tools.create = w.askModel
+	w.tools.add = func(anchor image.Rectangle) { w.menu.show(w.actions.items(c, addMenu), anchor) }
+
+	s := &w.status
+	s.open, s.message = open, w.message
+	s.problems, s.level = "No problems", 0
+	s.selection, s.zoom, s.model = "", "", ""
+	if !open {
+		return
+	}
+	w.bar.file = w.doc.FileName()
+	faults, warnings := w.doc.CountProblems()
+	switch n := faults + warnings; {
+	case n == 1:
+		s.problems, s.level = "1 problem", 1
+	case n > 1:
+		s.problems, s.level = fmt.Sprintf("%d problems", n), 1
+	}
+	if faults > 0 {
+		s.level = 2
+	}
+	if control := w.doc.Selected(); !control.IsZero() {
+		at, size := w.doc.Bounds(control)
+		s.selection = fmt.Sprintf("%d, %d · %d × %d", at.X, at.Y, size.X, size.Y)
+		if name := strings.Join(strings.Fields(w.doc.Name(control)), " "); name != "" {
+			s.selection = name + " · " + s.selection
+		}
+	}
+	if !w.doc.Panel.IsZero() {
+		size := w.doc.Screen.Rect.Size()
+		s.zoom = fmt.Sprintf("%d%%", 100*w.canvas.screen.zoom)
+		s.model = fmt.Sprintf("%d × %d", size.X, size.Y)
+	}
+}
+
+func (w *window) buildSplitters(c *guigui.Context) {
+	u := bw.UnitSize(c)
+	w.leftSplit.move = func(x int) {
+		want := max(180, min((x+lineWidth(c)-w.areas.body.Min.X)*27/u, 400))
+		got, _ := w.widths(c, want, w.right)
+		w.left = got * 27 / u
+	}
+	w.rightSplit.move = func(x int) {
+		want := max(280, min((w.areas.body.Max.X-x)*27/u, 480))
+		_, got := w.widths(c, w.left, want)
+		w.right = got * 27 / u
+	}
+	w.leftSplit.reset = func() { w.left = leftWidth }
+	w.rightSplit.reset = func() { w.right = rightWidth }
+}
+
+// widths returns the widths of the side panes in device pixels.
+func (w *window) widths(c *guigui.Context, left, right int) (l, r int) {
+	u := bw.UnitSize(c)
+	if w.leftOff {
+		left = 0
+	}
+	if w.rightOff {
+		right = 0
+	}
+	return paneWidths(c, w.areas.body.Dx(), left*u/27, right*u/27)
+}
+
+// askModel shows the models that a new file can be for.
+func (w *window) askModel(anchor image.Rectangle) {
+	var items []menuItem
+	for i, name := range document.Models() {
+		items = append(items, menuItem{text: name, act: func() { w.newFile(i) }})
+	}
+	w.menu.show(items, anchor)
+}
+
+// panes returns the stops of the left pane, the canvas and the right pane.
+func (w *window) panes() [3][]guigui.Widget {
+	var panes [3][]guigui.Widget
+	if !w.leftOff {
+		panes[0] = w.structure.stops()
+	}
+	if !w.doc.Panel.IsZero() {
+		for _, v := range w.canvas.controls() {
+			panes[1] = append(panes[1], v)
+		}
+		panes[1] = append(panes[1], &w.canvas.screen)
+	}
+	if !w.rightOff && w.properties.editable() {
+		panes[2] = w.properties.form.stops()
+	}
+	return panes
 }
 
 // stops returns the widgets in the order that Tab visits them.
 func (w *window) stops() []guigui.Widget {
-	stops := []guigui.Widget{&w.create}
-	for _, v := range w.controls() {
-		stops = append(stops, v)
-	}
-	if !w.doc.Device.IsZero() || !w.doc.Panel.IsZero() {
-		stops = append(stops, &w.navigation)
-	}
-	if !w.doc.Panel.IsZero() {
-		for _, v := range w.canvas.controls() {
-			stops = append(stops, v)
-		}
-		stops = append(stops, &w.canvas.screen)
-	}
-	if w.properties.editable() {
-		stops = append(stops, w.properties.form.stops()...)
-	}
-	return stops
+	panes := w.panes()
+	return slices.Concat(w.tools.stops(), panes[0], panes[1], panes[2])
+}
+
+// unfinished reports whether an entry has text that is not in the document.
+func (w *window) unfinished() bool {
+	form := &w.properties.form
+	return w.doc.Editable() && !w.rightOff && form.doc != nil &&
+		slices.ContainsFunc(form.fields(), func(f *field) bool { return f.input.Value() != f.value })
 }
 
 // commitEntries puts an unfinished entry in the document. When one is not
 // valid, it returns the first widget to correct and what to do there.
 func (w *window) commitEntries() (guigui.Widget, string) {
+	if at, problem := w.commitFields(); at != nil {
+		return at, problem
+	}
+	return w.unfinishedStep()
+}
+
+// unfinishedStep returns the widget where an action waits for a target, or nil.
+func (w *window) unfinishedStep() (guigui.Widget, string) {
+	steps := &w.properties.form.steps
+	if !w.doc.Editable() || w.rightOff || steps.doc == nil {
+		return nil, ""
+	}
+	at, missing := steps.unfinished()
+	return at, missing + " to finish the action, or press Esc to keep the old one."
+}
+
+// commitFields is commitEntries without the choices for an action.
+func (w *window) commitFields() (guigui.Widget, string) {
 	form := &w.properties.form
-	if !w.doc.Editable() || form.doc == nil { // Nil before the first build.
+	if !w.doc.Editable() || w.rightOff || form.doc == nil { // Nil before the first build.
 		return nil, ""
 	}
 	for _, f := range form.fields() {
@@ -164,12 +299,14 @@ func (w *window) commitEntries() (guigui.Widget, string) {
 			return &f.input, fmt.Sprintf("Correct the entry %q first. %s", f.label.Value(), f.failure)
 		}
 	}
-	at, missing := form.steps.unfinished()
-	return at, missing + " to finish the action first."
+	return nil, ""
 }
 
 // turn undoes the last edit, or does it again.
 func (w *window) turn(again bool) {
+	if !w.settle() {
+		return
+	}
 	act, can := w.doc.Undo, w.doc.CanUndo()
 	if again {
 		act, can = w.doc.Redo, w.doc.CanRedo()
@@ -180,16 +317,45 @@ func (w *window) turn(again bool) {
 	w.edit(act)
 }
 
-// edit runs what can change the selection and the rows of the navigation.
+// edit runs what can change the selection and the lines of the tree.
 func (w *window) edit(act func()) {
 	w.canvas.screen.held = document.ID{} // A drag must not repeat the move.
 	act()
 	w.properties.form.steps.at = stepPosition{} // Load the draft again.
-	w.navigation.bringIntoView(w.navigation.shown())
+	w.structure.tree.reveal()
 }
 
-// change runs an edit of the structure and shows its result.
+// settle puts the entries in the document. When one is not valid, it shows why,
+// moves the focus there and returns false.
+func (w *window) settle() bool { return w.accept(w.commitEntries()) }
+
+func (w *window) accept(at guigui.Widget, problem string) bool {
+	if at != nil {
+		w.refuse(at, problem)
+	}
+	return at == nil
+}
+
+// refuse shows a message about an entry until that entry is good.
+func (w *window) refuse(at guigui.Widget, message string) {
+	w.failure, w.refused, w.refusal, w.focus = message, at, message, at
+}
+
+// isRefused reports whether an entry is still not good.
+func (w *window) isRefused(at guigui.Widget) bool {
+	step, _ := w.unfinishedStep()
+	return step == at || slices.ContainsFunc(w.properties.form.fields(), func(f *field) bool { return &f.input == at && f.failure != "" })
+}
+
+// change runs an edit of the structure and shows its result. The edit can select
+// another part, and a wrong entry would then go away.
 func (w *window) change(act func() error) {
+	if w.settle() {
+		w.alter(act)
+	}
+}
+
+func (w *window) alter(act func() error) {
 	w.edit(func() {
 		w.failure = ""
 		if err := act(); err != nil {
@@ -202,8 +368,8 @@ func (w *window) change(act func() error) {
 func (w *window) remove() {
 	part := w.doc.Part()
 	act := func() {
-		w.change(func() error { return w.doc.DeletePart(part) })
-		w.focus = &w.navigation // The control for this can go away.
+		w.alter(func() error { return w.doc.DeletePart(part) })
+		w.focus = &w.structure.tree // The control for this can go away.
 	}
 	uses := w.doc.Uses(part)
 	if len(uses) == 0 {
@@ -223,44 +389,113 @@ func (w *window) remove() {
 }
 
 func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
-	if shortcut(c, "s", ebiten.KeyS) {
-		w.saveFile(ebiten.IsKeyPressed(ebiten.KeyShift), func() {})
-		return guigui.HandleInputByWidget(w)
-	}
-	if undo, redo := shortcutHistory(c); undo || redo {
-		w.turn(redo)
-		return guigui.HandleInputByWidget(w)
-	}
-	if !inpututil.IsKeyJustPressed(ebiten.KeyTab) {
-		return guigui.HandleInputResult{}
-	}
-	stops := w.stops()
-	next, step := 0, 1
-	if ebiten.IsKeyPressed(ebiten.KeyShift) {
-		next, step = len(stops)-1, -1
-	}
-	for i, v := range stops {
-		if c.IsFocusedOrHasFocusedDescendant(v) {
-			next = (i + step + len(stops)) % len(stops)
+	pressed, shift := inpututil.IsKeyJustPressed, ebiten.IsKeyPressed(ebiten.KeyShift)
+	mac := c.KeyBindingMode() == guigui.KeyBindingModeCommand
+	switch {
+	case pressed(ebiten.KeyTab):
+		w.step(c, [][]guigui.Widget{w.stops()}, shift)
+	case pressed(ebiten.KeyF6):
+		panes := w.panes()
+		w.step(c, panes[:], shift)
+	case pressed(ebiten.KeyF10) && shift:
+		if tree := &w.structure.tree; c.IsFocusedOrHasFocusedDescendant(tree) && w.doc.Part() != (document.Part{}) {
+			w.ring = true
+			tree.menu(tree.menuPoint())
+		}
+	case pressed(ebiten.KeyF10) && !mac, pressed(ebiten.KeyF2) && mac && ebiten.IsKeyPressed(ebiten.KeyControl):
+		w.ring = true
+		w.bar.open(0)
+	default:
+		if !w.command(c) {
+			return guigui.HandleInputResult{}
 		}
 	}
-	c.SetFocused(stops[next], true)
-	if input, ok := stops[next].(*bw.TextInput); ok {
-		input.SelectAll()
+	return guigui.HandleInputByWidget(w)
+}
+
+// command runs the command whose key went down in this tick, and reports
+// whether there is one.
+func (w *window) command(c *guigui.Context) bool {
+	id, ok := pressedCommand(c)
+	if !ok {
+		return false
+	}
+	if input, ok := w.back.(*entry); ok && c.IsFocusedOrHasFocusedDescendant(input) {
+		if !commands[id].chords(c)[0].primary || id == cmdUndo || id == cmdRedo {
+			return false // These keys are for the text.
+		}
+		w.commitEntries() // As when a menu takes the focus.
+	}
+	if !w.state(c, id).off {
+		w.run(c, id)
+		w.ring = w.ring || w.focus != nil
+	}
+	return true
+}
+
+// step moves the focus. In one group, it goes to the next stop. With more
+// groups, it goes to the first stop of the next group that has one.
+func (w *window) step(c *guigui.Context, groups [][]guigui.Widget, back bool) {
+	if len(groups) == 1 {
+		stops := groups[0]
+		groups = nil
+		for _, v := range stops {
+			groups = append(groups, []guigui.Widget{v})
+		}
+	}
+	groups = slices.DeleteFunc(groups, func(stops []guigui.Widget) bool { return len(stops) == 0 })
+	if len(groups) == 0 {
+		return
+	}
+	next, step := 0, 1
+	if back {
+		next, step = len(groups)-1, -1
+	}
+	if at := slices.IndexFunc(groups, func(stops []guigui.Widget) bool {
+		return slices.ContainsFunc(stops, c.IsFocusedOrHasFocusedDescendant)
+	}); at >= 0 {
+		next = (at + step + len(groups)) % len(groups)
 	}
 	w.ring = true
-	return guigui.HandleInputByWidget(w)
+	focusOn(c, groups[next][0])
+}
+
+func focusOn(c *guigui.Context, v guigui.Widget) {
+	c.SetFocused(v, true)
+	switch v := v.(type) {
+	case *entry:
+		v.SelectAll()
+	case *tree:
+		if len(v.nodes) > 0 {
+			v.bringIntoView(v.at()) // The ring is there.
+		}
+	}
 }
 
 func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		w.ring = false
 	}
-	if !w.question.waits() {
-		for _, v := range w.stops() {
-			if c.IsFocusedOrHasFocusedDescendant(v) {
-				w.back = v
-			}
+	if w.question.waits() {
+		w.menu.hide()
+		w.bar.menu.hide()
+	} else if stops := w.stops(); slices.ContainsFunc(stops, c.IsFocusedOrHasFocusedDescendant) {
+		w.back = stops[slices.IndexFunc(stops, c.IsFocusedOrHasFocusedDescendant)]
+		panes := w.panes()
+		w.away = slices.Contains(panes[1], w.back) || slices.Contains(panes[2], w.back)
+	} else if w.focus == nil && w.back != nil && !slices.Contains(stops, w.back) && !w.menu.shown() && !w.bar.menu.shown() {
+		w.focus = &w.structure.tree // An edit or another file took the widget away.
+	}
+	form := &w.properties.form
+	if w.refused != nil && !w.isRefused(w.refused) {
+		if w.failure == w.refusal { // Another message stays.
+			w.failure = ""
+		}
+		w.refused = nil
+	}
+	for _, p := range []*picker{&form.add, &form.move, &form.list, &form.extender, &form.steps.kind, &form.steps.device, &form.steps.panel, &form.steps.target} {
+		if p.menu.shown() && !slices.Contains(w.stops(), guigui.Widget(p)) {
+			p.menu.hide() // It would open again with the picker.
 		}
 	}
 	select {
@@ -275,11 +510,231 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		return ebiten.Termination
 	}
 	if w.focus != nil {
-		c.SetFocused(w.focus, true)
+		if stops := w.stops(); !slices.Contains(stops, w.focus) {
+			w.focus = stops[0] // Its pane or its item went away.
+		}
+		focusOn(c, w.focus)
 		w.focus = nil
 	}
 	w.question.popup.SetOpen(w.question.waits())
 	return nil
+}
+
+// inActions reports whether the action list or one of its controls has the
+// focus. A menu that is open does not change this, but the list can be gone.
+func (w *window) inActions() bool {
+	steps := &w.properties.form.steps
+	in := w.back == &steps.list || slices.ContainsFunc(steps.controls(), func(v *control) bool { return w.back == v })
+	return in && slices.Contains(w.stops(), w.back)
+}
+
+// state returns what a command is now.
+func (w *window) state(c *guigui.Context, id commandID) commandState {
+	d := &w.doc
+	file, shown := !d.File().IsZero(), !d.Panel.IsZero()
+	add := func(kind document.PartKind) commandState {
+		kinds, _ := d.Adds()
+		return commandState{off: !slices.Contains(kinds, kind)}
+	}
+	theme := func(t settings.Theme) commandState {
+		return commandState{checked: c.PreferredColorMode() == colorModes[t]}
+	}
+	move := func(down bool) commandState {
+		if w.inActions() {
+			to := d.Step - 1
+			if down {
+				to = d.Step + 1
+			}
+			return commandState{off: to < 0 || to >= len(d.Steps(d.Actions()))}
+		}
+		_, ok := d.Neighbour(down)
+		return commandState{off: !ok}
+	}
+	switch id {
+	case cmdNew, cmdOpen, cmdQuit, cmdShortcuts, cmdAbout:
+		return commandState{}
+	case cmdSave: // A new file is not on the disk yet.
+		return commandState{off: !file || !d.Changed && d.Path != "" && !w.unfinished()}
+	case cmdSaveAs, cmdFind:
+		return commandState{off: !file}
+
+	case cmdUndo:
+		return commandState{off: !d.CanUndo()}
+	case cmdRedo:
+		return commandState{off: !d.CanRedo()}
+	case cmdDuplicate:
+		return commandState{off: w.inActions() || !d.Rights().Copy}
+	case cmdDelete:
+		if w.inActions() {
+			return commandState{off: len(d.Steps(d.Actions())) == 0}
+		}
+		return commandState{off: !d.Rights().Delete}
+	case cmdDeselect:
+		step, _ := w.unfinishedStep()
+		return commandState{off: d.Selected().IsZero() && step == nil}
+	case cmdRename:
+		return commandState{off: !d.Rights().Rename}
+	case cmdHide:
+		return commandState{off: !d.Rights().Hide, checked: d.Hidden()}
+	case cmdMoveUp:
+		return move(false)
+	case cmdMoveDown:
+		return move(true)
+
+	case cmdStructurePane:
+		return commandState{checked: !w.leftOff}
+	case cmdPropertiesPane:
+		return commandState{checked: !w.rightOff}
+	case cmdZoomIn:
+		return commandState{off: !shown || w.canvas.screen.zoom >= maxZoom}
+	case cmdZoomOut, cmdActualSize:
+		return commandState{off: !shown || w.canvas.screen.zoom <= 1}
+	case cmdPressedImages:
+		return commandState{off: !shown, checked: d.Pressed}
+	case cmdThemeSystem:
+		return theme(settings.System)
+	case cmdThemeMocha:
+		return theme(settings.Mocha)
+	case cmdThemeLatte:
+		return theme(settings.Latte)
+
+	case cmdAddDevice:
+		return add(document.PartDevice)
+	case cmdAddMacroGroup:
+		return add(document.PartMacroGroup)
+	case cmdAddPanel:
+		s := add(document.PartPanel)
+		if word := d.Traits().PanelWord; word != "" {
+			s.text = document.Capital(word)
+		}
+		return s
+	case cmdAddFrame:
+		return add(document.PartFrame)
+	case cmdAddButton:
+		return add(document.PartButton)
+	case cmdAddAction:
+		return commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
+	}
+	return commandState{off: true}
+}
+
+// run runs a command that is not off.
+func (w *window) run(c *guigui.Context, id commandID) {
+	part, form := w.doc.Part(), &w.properties.form
+	add := func(kind document.PartKind) { w.change(func() error { return w.doc.AddPart(kind) }) }
+	move := func(down bool, act func()) {
+		if w.inActions() {
+			act()
+		} else if slot, ok := w.doc.Neighbour(down); ok {
+			w.change(func() error { return w.doc.MovePart(part, slot) })
+		}
+	}
+	zoom := &w.canvas.screen.zoom
+	switch id {
+	case cmdNew:
+		w.askModel(w.tools.boxes[toolNew])
+	case cmdOpen:
+		w.openFile(choose(configurations("Open a configuration").Load))
+	case cmdSave:
+		w.saveFile(false, func() {})
+	case cmdSaveAs:
+		w.saveFile(true, func() {})
+	case cmdQuit:
+		if !w.busy() {
+			w.close()
+		}
+
+	case cmdUndo:
+		w.turn(false)
+	case cmdRedo:
+		w.turn(true)
+	case cmdDuplicate:
+		w.change(func() error { return w.doc.CopyPart(part, document.Slot{}) })
+	case cmdDelete:
+		if w.inActions() {
+			form.steps.remove.act()
+		} else {
+			w.remove()
+		}
+	case cmdDeselect:
+		if step, _ := w.unfinishedStep(); step != nil {
+			form.steps.drop()
+		} else {
+			w.doc.SelectControl(-1)
+		}
+	case cmdRename:
+		w.rightOff, w.focus = false, &form.name.input
+	case cmdHide:
+		hidden := w.doc.Hidden()
+		w.change(func() error {
+			w.doc.SetHidden(part, !hidden)
+			return nil
+		})
+	case cmdMoveUp:
+		move(false, func() { form.steps.up.act() })
+	case cmdMoveDown:
+		move(true, func() { form.steps.down.act() })
+	case cmdFind:
+		w.leftOff, w.focus = false, &w.structure.filter
+
+	case cmdStructurePane:
+		w.leftOff = !w.leftOff
+		w.focus = w.back // It can be in the pane.
+	case cmdPropertiesPane:
+		// A pane that is not in view must not hold a wrong entry.
+		if !w.settle() {
+			return
+		}
+		w.rightOff = !w.rightOff
+		w.focus = w.back
+	case cmdZoomIn:
+		*zoom++
+	case cmdZoomOut:
+		*zoom--
+	case cmdActualSize:
+		*zoom = 1
+	case cmdPressedImages:
+		w.doc.SetPressed(!w.doc.Pressed)
+	case cmdThemeSystem:
+		w.useTheme(c, settings.System)
+	case cmdThemeMocha:
+		w.useTheme(c, settings.Mocha)
+	case cmdThemeLatte:
+		w.useTheme(c, settings.Latte)
+
+	case cmdAddDevice:
+		add(document.PartDevice)
+	case cmdAddMacroGroup:
+		add(document.PartMacroGroup)
+	case cmdAddPanel:
+		add(document.PartPanel)
+	case cmdAddFrame:
+		add(document.PartFrame)
+	case cmdAddButton:
+		add(document.PartButton)
+	case cmdAddAction:
+		if form.steps.insert() {
+			w.rightOff, w.focus = false, &form.steps.list
+		}
+
+	case cmdShortcuts:
+		w.question.tell(tellsKeys)
+	case cmdAbout:
+		w.question.tell(tellsAbout)
+	}
+}
+
+// useTheme changes the colours, and keeps the choice for the next session.
+func (w *window) useTheme(c *guigui.Context, t settings.Theme) {
+	c.SetPreferredColorMode(colorModes[t])
+	w.message = ""
+	err := w.noSettings
+	if err == nil {
+		err = settings.Save(w.settings, settings.Settings{Theme: t})
+	}
+	if err != nil {
+		w.message = "Prontosaurus cannot keep the theme choice. " + document.Capital(err.Error()) + "."
+	}
 }
 
 // finish takes the result of load.
@@ -293,56 +748,70 @@ func (w *window) finish(o loaded) {
 	}
 }
 
-// areas divides the window. The side areas grow with the window, and the
-// canvas takes the rest.
-func areas(c *guigui.Context, r image.Rectangle) (bar, left, middle, right image.Rectangle) {
+// areas are the parts of the window. The message about a file goes under the
+// tools, and the list of problems goes above the status line.
+type areas struct{ bar, tools, body, status, left, middle, right image.Rectangle }
+
+func lineWidth(c *guigui.Context) int { return max(1, int(c.Scale())) }
+
+func (w *window) divide(c *guigui.Context, r image.Rectangle) {
 	u := bw.UnitSize(c)
-	side := max(8*u, r.Dx()/5)
-	bar, middle = r, r
-	bar.Max.Y = r.Min.Y + 9*u/4
-	middle.Min.Y = bar.Max.Y
-	left, right = middle, middle
-	left.Max.X = r.Min.X + side
-	right.Min.X = r.Max.X - side
-	middle.Min.X, middle.Max.X = left.Max.X, right.Min.X
-	return bar, left, middle, right
+	a := &w.areas
+	*a = areas{r, r, r, r, r, r, r}
+	a.bar.Max.Y = r.Min.Y + u
+	a.tools.Min.Y = a.bar.Max.Y
+	a.tools.Max.Y = a.tools.Min.Y + 3*u/2
+	a.status.Min.Y = r.Max.Y - u
+	a.body.Min.Y, a.body.Max.Y = a.tools.Max.Y, a.status.Min.Y
+	left, right := w.widths(c, w.left, w.right)
+	a.left, a.middle, a.right = a.body, a.body, a.body
+	a.left.Max.X = a.body.Min.X + left
+	a.right.Min.X = a.body.Max.X - right
+	a.middle.Min.X, a.middle.Max.X = a.left.Max.X, a.right.Min.X
 }
 
 func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	bar, left, middle, right := areas(c, b.Bounds())
-	l.LayoutWidget(&w.navigation, left)
-	l.LayoutWidget(&w.canvas, middle)
-	l.LayoutWidget(&w.properties, right)
-
-	w.layoutQuestion(c, l)
-
-	u := bw.UnitSize(c)
-	at := image.Pt(bar.Max.X-u+ringRoom(c), 0)
-	stops := w.controls()
-	for i := len(stops) - 1; i >= 0; i-- {
-		size := stops[i].Measure(c, guigui.Constraints{})
-		size.X = 3 * u // At the minimum width, the file name needs the rest.
-		at.X -= size.X
-		at.Y = bar.Min.Y + (bar.Dy()-size.Y)/2
-		l.LayoutWidget(stops[i], image.Rectangle{Min: at, Max: at.Add(size)})
+	w.divide(c, b.Bounds())
+	a, line := &w.areas, lineWidth(c)
+	l.LayoutWidget(&w.bar, a.bar)
+	tools := a.tools
+	tools.Max.Y -= line
+	l.LayoutWidget(&w.tools, tools)
+	l.LayoutWidget(&w.canvas, a.middle)
+	l.LayoutWidget(&w.status, a.status)
+	l.LayoutWidget(&w.menu, image.Rectangle{Min: a.bar.Min, Max: a.bar.Min})
+	split := func(v *splitter, x int) { // The x of its line.
+		width := v.Measure(c, guigui.Constraints{}).X
+		x -= width / 2
+		l.LayoutWidget(v, image.Rect(x, a.body.Min.Y, x+width, a.body.Max.Y))
 	}
-	size := image.Pt(3*u, w.open.Measure(c, guigui.Constraints{}).Y)
-	at.X -= size.X
-	l.LayoutWidget(&w.create, image.Rectangle{Min: at, Max: at.Add(size)}) // Its label gets no height.
-	name := image.Rect(bar.Min.X+u, bar.Min.Y, bar.Min.X+u+w.name.Measure(c, guigui.Constraints{}).X, bar.Max.Y)
-	l.LayoutWidget(&w.name, name)
-	l.LayoutWidget(&w.file, image.Rect(name.Max.X+u, bar.Min.Y, at.X-u/2, bar.Max.Y))
+	if !w.leftOff {
+		left := a.left
+		left.Max.X -= line
+		l.LayoutWidget(&w.structure, left)
+		split(&w.leftSplit, left.Max.X)
+	}
+	if !w.rightOff {
+		right := a.right
+		right.Min.X += line
+		l.LayoutWidget(&w.properties, right)
+		split(&w.rightSplit, a.right.Min.X)
+	}
+	w.layoutQuestion(c, l)
 }
 
 func (w *window) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
-	bar, left, middle, right := areas(c, b.Bounds())
 	fill := func(r image.Rectangle, clr color.Color) {
 		vector.FillRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), clr, false)
 	}
-	line := max(1, int(c.Scale()))
+	a, line := &w.areas, lineWidth(c)
 	fill(b.Bounds(), theme.chrome)
-	fill(middle, theme.paper)
-	fill(image.Rect(bar.Min.X, bar.Max.Y-line, bar.Max.X, bar.Max.Y), theme.line)
-	fill(image.Rect(left.Max.X-line, left.Min.Y, left.Max.X, left.Max.Y), theme.line)
-	fill(image.Rect(right.Min.X, right.Min.Y, right.Min.X+line, right.Max.Y), theme.line)
+	fill(a.middle, theme.paper)
+	fill(image.Rect(a.tools.Min.X, a.tools.Max.Y-line, a.tools.Max.X, a.tools.Max.Y), theme.line)
+	if !w.leftOff {
+		fill(image.Rect(a.left.Max.X-line, a.body.Min.Y, a.left.Max.X, a.body.Max.Y), theme.line)
+	}
+	if !w.rightOff {
+		fill(image.Rect(a.right.Min.X, a.body.Min.Y, a.right.Min.X+line, a.body.Max.Y), theme.line)
+	}
 }

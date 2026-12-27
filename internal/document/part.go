@@ -75,6 +75,65 @@ func (d *Document) Adds() (kinds []PartKind, names []string) {
 // Slots returns where the selection can move, with a name for each place.
 func (d *Document) Slots() (slots []Slot, names []string) { return d.format.slots(d.Part()) }
 
+// Neighbour returns the slot that moves the selection one place up or down in
+// its list. There is none for a control of a Classic file, or when the move
+// changes nothing.
+func (d *Document) Neighbour(down bool) (Slot, bool) {
+	if !d.Rights().Move {
+		return Slot{}, false
+	}
+	part := d.Part()
+	list := d.siblings(part)
+	to := slices.Index(list, part) - 1
+	if down {
+		to += 2
+	}
+	if to < 0 || to >= len(list) {
+		return Slot{}, false
+	}
+	slots, _ := d.Slots()
+	i := slices.IndexFunc(slots, func(s Slot) bool { return !s.Inside && s.At == list[to] })
+	if i < 0 {
+		return Slot{}, false
+	}
+	if down { // The slots are in order, and the end of the list is one too.
+		i++
+	}
+	// An item of a Pronto NG page cannot pass a frame that holds it, so try.
+	_, undo, err := d.format.movePart(part, slots[i])
+	undo.back()
+	return slots[i], err != nil || len(undo) > 0
+}
+
+// siblings returns the list with a part, in the order of the tree.
+func (d *Document) siblings(part Part) []Part {
+	var list []Part
+	switch {
+	case !part.Control.IsZero():
+		for _, c := range d.Controls {
+			list = append(list, Part{part.Device, part.Panel, recordOf(c)})
+		}
+	case !part.Panel.IsZero():
+		for _, r := range d.Rows {
+			if r.Kind == NodePanel && r.Device == part.Device {
+				list = append(list, Part{Device: r.Device, Panel: r.Panel})
+			}
+		}
+	default:
+		for _, r := range d.Rows {
+			if r.Kind == NodeHeading {
+				if slices.Contains(list, part) {
+					break
+				}
+				list = nil
+			} else if r.Kind != NodePanel {
+				list = append(list, Part{Device: r.Device})
+			}
+		}
+	}
+	return list
+}
+
 // Editable reports whether the selection has something that can change.
 func (d *Document) Editable() bool {
 	kinds, _ := d.Adds()

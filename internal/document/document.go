@@ -16,9 +16,9 @@ import (
 )
 
 const (
-	// A real file has a few hundred rows. A hostile one can share a long list
+	// The largest real file has about 11,000 rows. A hostile one can share a long list
 	// of panels between thousands of devices.
-	maxRows = 10000
+	maxRows = 50000
 	// A real file nests about five deep. The names of all the parents are in
 	// each path that Validate reports.
 	maxNesting = 32
@@ -121,9 +121,10 @@ type Traits struct {
 	HasExtender bool   // Each device has a radio setting.
 }
 
-// Row is a line of the navigation. A row without a panel and a device is a
+// Row is a heading, a device or a panel in the tree. A row without a panel and a device is a
 // heading.
 type Row struct {
+	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup or NodePanel.
 	Text          string
 	Device, Panel ID
 	Hidden        bool
@@ -158,6 +159,10 @@ type Document struct {
 
 	Selection
 	Pressed bool
+
+	// Settle puts the open entries of the window in the document. It returns
+	// false when one is not valid, and the selection then stays. It can be nil.
+	Settle func() bool
 
 	// The rest follows from the fields above.
 	Rows     []Row
@@ -245,8 +250,21 @@ func (d *Document) draw() {
 	d.Revision++
 }
 
-// SelectControl selects a control by its index in Controls, or none with -1.
-func (d *Document) SelectControl(i int) {
+// Settled reports whether the selection and the document can change now. Each
+// method that selects something for the person asks it first.
+func (d *Document) Settled() bool { return d.Settle == nil || d.Settle() }
+
+// SelectControl selects a control by its index in Controls, or none with -1. It
+// reports whether the selection could change.
+func (d *Document) SelectControl(i int) bool {
+	if !d.Settled() {
+		return false
+	}
+	d.selectControl(i)
+	return true
+}
+
+func (d *Document) selectControl(i int) {
 	d.EndDrag()
 	if i != d.Control {
 		d.Control, d.Step = i, 0
@@ -256,12 +274,18 @@ func (d *Document) SelectControl(i int) {
 
 // SelectList selects an action list of the device.
 func (d *Document) SelectList(i int) {
+	if !d.Settled() {
+		return
+	}
 	d.List, d.Step = i, 0
 	d.Revision++
 }
 
 // SelectStep selects an action of the list.
 func (d *Document) SelectStep(i int) {
+	if !d.Settled() {
+		return
+	}
 	d.Step = i
 	d.Revision++
 }
@@ -584,6 +608,12 @@ func (d *Document) Describe() string { return d.format.describe(d.placed(), d.De
 // HasProblems reports whether Validate found something.
 func (d *Document) HasProblems() bool { return len(d.diagnostics) > 0 }
 
+// CountProblems returns how much Validate found.
+func (d *Document) CountProblems() (faults, warnings int) {
+	faults = len(faultsIn(d.diagnostics))
+	return faults, len(d.diagnostics) - faults
+}
+
 // Problems returns a heading and a list of what Validate found.
 func (d *Document) Problems() (heading, list string) {
 	if len(d.diagnostics) == 0 {
@@ -591,12 +621,10 @@ func (d *Document) Problems() (heading, list string) {
 	}
 	const shown = 100
 	var b strings.Builder
-	faults := 0
 	for i, p := range d.diagnostics {
 		kind := "Warning"
 		if p.Severity == ccf.Fault {
 			kind = "Fault"
-			faults++
 		}
 		if i < shown {
 			fmt.Fprintf(&b, "%s: %s\n\n", kind, p)
@@ -605,7 +633,8 @@ func (d *Document) Problems() (heading, list string) {
 	if more := len(d.diagnostics) - shown; more > 0 {
 		fmt.Fprintf(&b, "And %d more.", more)
 	}
-	return count(faults, "fault") + ", " + count(len(d.diagnostics)-faults, "warning"), b.String()
+	faults, warnings := d.CountProblems()
+	return count(faults, "fault") + ", " + count(warnings, "warning"), b.String()
 }
 
 // ProblemsOf returns what Validate found in one control, panel or device, and
@@ -626,47 +655,46 @@ func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
 	return strings.Join(lines, "\n"), fault
 }
 
-// ShowFault selects the control with the first fault that Encode found. It
-// returns the row of the navigation that shows it, or -1, and the message.
-func (d *Document) ShowFault(err error) (row int, message string) {
+// ShowFault selects the control with the first fault that Encode found, and
+// returns the message.
+func (d *Document) ShowFault(err error) string {
 	var invalid *ccf.ValidationError
 	if !errors.As(err, &invalid) {
-		return -1, Capital(err.Error())
+		return Capital(err.Error())
 	}
 	fault := invalid.Faults[0]
 	if fault.Object == nil {
-		return -1, Capital(fault.Message)
+		return Capital(fault.Message)
 	}
-	return d.reveal(fault.Object), "Correct this first: " + fault.String()
+	d.reveal(fault.Object)
+	return "Correct this first: " + fault.String()
 }
 
 // reveal selects the device, key, panel or control that a diagnostic names.
-// It returns the row of the navigation that shows it, or -1.
-func (d *Document) reveal(object any) int {
-	for i, r := range d.Rows {
+func (d *Document) reveal(object any) {
+	for _, r := range d.Rows {
 		if r.Panel.IsZero() {
 			if object == r.Device.record {
 				d.Show(r.Device, ID{})
-				return i
+				return
 			}
 			if list := d.format.keyList(r.Device, object); list > 0 {
 				d.Show(r.Device, ID{})
-				d.SelectList(list)
-				return i
+				d.List = list
+				return
 			}
 			continue
 		}
 		if object == r.Panel.record {
 			d.Show(r.Device, r.Panel)
-			return i
+			return
 		}
 		for j, c := range d.format.place(r.Panel) {
 			if c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == c.Item {
 				d.Show(r.Device, r.Panel)
-				d.SelectControl(j)
-				return i
+				d.selectControl(j)
+				return
 			}
 		}
 	}
-	return -1
 }

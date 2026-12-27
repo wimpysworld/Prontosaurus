@@ -42,27 +42,27 @@ func (f *classic) rows() []Row {
 	var out []Row
 	panels := func(device ID, p *ccf.Panel) {
 		for ; p != nil && len(out) < maxRows; p = p.Next {
-			out = append(out, Row{Text: label(textOf(p.Name)), Device: device, Panel: idOf(p), Hidden: p.Hidden})
+			out = append(out, Row{Kind: NodePanel, Text: label(textOf(p.Name)), Device: device, Panel: idOf(p), Hidden: p.Hidden})
 		}
 	}
-	section := func(title string, d *ccf.Device) {
+	section := func(title string, kind NodeKind, d *ccf.Device) {
 		if d != nil {
-			out = append(out, Row{Text: title})
+			out = append(out, Row{Kind: NodeHeading, Text: title})
 		}
 		for ; d != nil && len(out) < maxRows; d = d.Next {
-			out = append(out, Row{Text: label(textOf(d.Name)), Device: idOf(d)})
+			out = append(out, Row{Kind: kind, Text: label(textOf(d.Name)), Device: idOf(d)})
 			panels(idOf(d), d.FirstPanel)
 		}
 	}
-	section("Homes", f.file.Header.FirstHome)
-	section("Devices", f.file.Header.FirstDevice)
-	section("Macro groups", f.file.Header.FirstMacro)
+	section("Homes", NodeHome, f.file.Header.FirstHome)
+	section("Devices", NodeDevice, f.file.Header.FirstDevice)
+	section("Macro groups", NodeMacroGroup, f.file.Header.FirstMacro)
 	if f.file.Header.MacroPanel != nil {
-		out = append(out, Row{Text: "Macro editor"})
+		out = append(out, Row{Kind: NodeHeading, Text: "Macro editor"})
 		panels(ID{}, f.file.Header.MacroPanel)
 	}
 	if len(out) >= maxRows {
-		out = append(out, Row{Text: "The list is too long to show in full."})
+		out = append(out, Row{Kind: NodeHeading, Text: tooLong})
 	}
 	return out
 }

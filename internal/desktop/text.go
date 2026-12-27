@@ -26,17 +26,6 @@ func setNote(t *bw.Text, value string) {
 	t.SetWrapMode(bw.WrapModeNormal)
 }
 
-// layoutArea puts a heading above the note of a side area.
-func layoutArea(c *guigui.Context, bounds image.Rectangle, l *guigui.ChildLayouter, heading, note guigui.Widget) {
-	u := bw.UnitSize(c)
-	guigui.LinearLayout{
-		Direction: guigui.LayoutDirectionVertical,
-		Items:     []guigui.LinearLayoutItem{{Widget: heading}, {Widget: note, Size: guigui.FlexibleSize(1)}},
-		Gap:       u / 2,
-		Padding:   guigui.Padding{Start: u, Top: u, End: u, Bottom: u},
-	}.LayoutWidgets(c, bounds, l)
-}
-
 func border(c *guigui.Context, dst *ebiten.Image, r image.Rectangle, clr color.Color, radius int, width float64) {
 	basicwidgetdraw.DrawRoundedRectBorder(c, dst, r, clr, clr, radius, float32(width*c.Scale()), basicwidgetdraw.RoundedRectBorderTypeRegular)
 }

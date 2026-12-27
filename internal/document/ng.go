@@ -234,33 +234,33 @@ func labelOf(r pcf.Ref[pcf.String]) string {
 func pageRows(f *pcf.File) []Row {
 	var out []Row
 	seen := map[*pcf.Device]bool{nil: true}
-	add := func(d *pcf.Device) {
-		out = append(out, Row{Text: label(labelOf(d.Name)), Device: idOf(d), Hidden: d.Hidden.Value})
+	add := func(kind NodeKind, d *pcf.Device) {
+		out = append(out, Row{Kind: kind, Text: label(labelOf(d.Name)), Device: idOf(d), Hidden: d.Hidden.Value})
 		for p := d.FirstPage.Target; p != nil && len(out) < maxRows; p = p.Next.Target {
-			out = append(out, Row{Text: label(labelOf(p.Name)), Device: idOf(d), Panel: idOf(p), Hidden: p.Hidden.Value})
+			out = append(out, Row{Kind: NodePanel, Text: label(labelOf(p.Name)), Device: idOf(d), Panel: idOf(p), Hidden: p.Hidden.Value})
 		}
 	}
-	section := func(title string, devices ...*pcf.Device) {
+	section := func(title string, kind NodeKind, devices ...*pcf.Device) {
 		devices = slices.DeleteFunc(devices, func(d *pcf.Device) bool {
 			shown := seen[d]
 			seen[d] = true
 			return shown
 		})
 		if len(devices) > 0 {
-			out = append(out, Row{Text: title})
+			out = append(out, Row{Kind: NodeHeading, Text: title})
 		}
 		for _, d := range devices {
 			if len(out) < maxRows {
-				add(d)
+				add(kind, d)
 			}
 		}
 	}
-	section("System", f.SystemDevice.Target)
-	section("Home", f.Home.Target)
-	section("Devices", f.DeviceChain(f.FirstDevice.Target)...)
-	section("Other devices", append(f.DeviceChain(f.TemplateDevice.Target), f.Devices...)...)
+	section("System", NodeDevice, f.SystemDevice.Target)
+	section("Home", NodeHome, f.Home.Target)
+	section("Devices", NodeDevice, f.DeviceChain(f.FirstDevice.Target)...)
+	section("Other devices", NodeDevice, append(f.DeviceChain(f.TemplateDevice.Target), f.Devices...)...)
 	if len(out) >= maxRows {
-		out = append(out, Row{Text: "The list is too long to show in full."})
+		out = append(out, Row{Kind: NodeHeading, Text: tooLong})
 	}
 	return out
 }

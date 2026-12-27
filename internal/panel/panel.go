@@ -23,14 +23,15 @@ type Control struct {
 	Item    *pcf.Item       // Nil in any other file.
 	Bounds  image.Rectangle // In panel coordinates.
 	Visible image.Rectangle // The part of Bounds inside every container.
+	Depth   int             // The number of frames around it in the list. Always 0 for an Item.
 }
 
 // Place lists the controls of a panel from the bottom to the top. Each frame
 // comes before its children.
 func Place(p *ccf.Panel) []Control {
 	var placed []Control
-	var walk func(children []ccf.Child, origin image.Point, clip image.Rectangle)
-	walk = func(children []ccf.Child, origin image.Point, clip image.Rectangle) {
+	var walk func(children []ccf.Child, origin image.Point, clip image.Rectangle, depth int)
+	walk = func(children []ccf.Child, origin image.Point, clip image.Rectangle, depth int) {
 		for i := range children {
 			child := &children[i]
 			if len(placed) == Limit {
@@ -42,13 +43,13 @@ func Place(p *ccf.Panel) []Control {
 			at := origin.Add(image.Pt(int(child.X), int(child.Y)))
 			bounds := image.Rectangle{Min: at, Max: at.Add(size(child))}
 			visible := bounds.Intersect(clip)
-			placed = append(placed, Control{Child: child, Bounds: bounds, Visible: visible})
+			placed = append(placed, Control{Child: child, Bounds: bounds, Visible: visible, Depth: depth})
 			if child.Frame != nil {
-				walk(child.Frame.Children, at, visible)
+				walk(child.Frame.Children, at, visible, depth+1)
 			}
 		}
 	}
-	walk(p.Children, image.Point{}, Bounds)
+	walk(p.Children, image.Point{}, Bounds, 0)
 	return placed
 }
 
