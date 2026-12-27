@@ -249,6 +249,7 @@ func (w *writer) record(r any, e *Element) {
 		if r.Kind == "" {
 			return
 		}
+		w.noPunchThrough(r, e)
 		e = e.Child(r.Kind)
 		setRef(w, e, "Label", r.Label, "Strings")
 		setRef(w, e, "KeyActionList", r.ActionList, "ActionLists")
@@ -296,6 +297,8 @@ func (w *writer) action(a *Action, e *Element) {
 		return
 	}
 	switch a.Kind {
+	case "":
+		w.texts(a, e)
 	case ActionIRCode:
 		e = e.Child("IRCODE").Child(a.Kind)
 		name := "Name"
@@ -320,7 +323,7 @@ func (w *writer) apply(s Span) ([]byte, error) {
 }
 
 // order holds the elements of a control, of the ITEM around it, of settings, of a
-// timer and of UserCF, each in the order of real files.
+// timer, of UserCF and of a KEY, each in the order of real files.
 var order = []string{
 	"StartTime", "StopTime", "StartDate", "RepeatEndDate", "RepeatEndDateUsed", "RepeatRate", "RepeatDays",
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
@@ -330,6 +333,7 @@ var order = []string{
 	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
 	"StartActionList", "StopActionList", "Active",
 	"SETTINGS", "SystemModule", "Home", "Device", "TemplateModule", "UserTimer",
+	KeyFirm, KeyHard, "KeyID", "NoPunchThrough",
 	// The records of the ProntoNEO dialect.
 	"type", "color_normal", "color_txt_normal", "color_pressed", "color_txt_pressed", "font",
 	"position_x", "position_y", "dimension_width", "dimension_height", "bitmap_normal", "bitmap_pressed",
@@ -548,6 +552,7 @@ func escape(raw []byte) string {
 
 // actionContent returns the content of an action with the ids of its targets.
 func (w *writer) actionContent(a *Action) string {
+	w.pro41NewAction(a)
 	device, target := 0, 0
 	switch a.Kind { // A delay can still have the device of the action before it.
 	case ActionButtonAlias:
@@ -565,6 +570,8 @@ func (w *writer) actionContent(a *Action) string {
 func (f *File) actionContent(a *Action, device, target int) string {
 	var line string
 	switch {
+	case a.Kind == ActionDelay && f.pro41():
+		return fmt.Sprintf("<%s>%d</%[1]s>", pro41Delay, a.Delay.Value)
 	case a.Kind == ActionDelay:
 		return fmt.Sprintf("<Delay>%d</Delay>", a.Delay.Value)
 	case a.Device.Target == nil:
@@ -580,7 +587,11 @@ func (f *File) actionContent(a *Action, device, target int) string {
 	default:
 		return ""
 	}
-	return fmt.Sprintf("<%s>\n<ModuleRef id=\"%d\"/>\n%s\n</%s>", a.Kind, device, line, a.Kind)
+	text := fmt.Sprintf("<%s>\n<ModuleRef id=\"%d\"/>\n%s\n</%s>", a.Kind, device, line, a.Kind)
+	if f.pro41() { // Its files have this space in the references of an action.
+		text = strings.ReplaceAll(text, `"/>`, `" />`)
+	}
+	return text
 }
 
 // squeeze removes the white space, which differs between editors.

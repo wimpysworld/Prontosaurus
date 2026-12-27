@@ -60,3 +60,18 @@ Prontosaurus wrote the labels, images and layout. The network name `example-exte
 | Structure | Source |
 | --- | --- |
 | Elements `glow` and `hint` of the button "Power" | Invented, to test that unknown elements keep their bytes and their places |
+
+# Version 4.1 reference example
+
+`pro41-example.xcf` is test data for a Pronto Professional (XCF) configuration of version 4.1, with the comment `Type:9600`, `Version:004.001`. `pro41.py` writes it, and needs only the Python standard library:
+
+```
+python3 -I pro41.py ..
+```
+
+Prontosaurus wrote the names, the labels, the image, the script and the layout. The infrared codes, the numbers of the code database, the network name and the Wi-Fi key are invented. Each structure follows real files of this version, which are not in this repository, with these exceptions:
+
+| Structure | Source |
+| --- | --- |
+| A value in `HexKey` | Invented, to test the warning. The element is empty in every real file |
+| Two keys in each device | A real file has 22 to 26 |

@@ -44,7 +44,7 @@ var rc3200KeyNames = map[int]string{18: "Exit", 19: "Menu", 20: "Status"}
 var iprontoKeyNames = map[int]string{8: "Volume up", 9: "Volume down", 10: "Channel up", 11: "Channel down", 12: "Mute"}
 
 // neo reports whether the file has the dialect of a ProntoNEO, also for an iPronto.
-func (f *ng) neo() bool     { return f.file.Variant.Family() != pcf.NG }
+func (f *ng) neo() bool     { return f.file.Variant.Family() == pcf.NEO || f.ipronto() }
 func (f *ng) ipronto() bool { return f.file.Variant.Family() == pcf.IPronto }
 
 // area returns the screen, and greys the number of its greys, or 0 for colour.

@@ -21,7 +21,7 @@ const maxImageSide = 640
 
 // commentForm also accepts the line ends of Windows, and no line end after the
 // version, as the samples of the vendor editors have them.
-var commentForm = regexp.MustCompile(`^Type:(\d{3})\r?\nVersion:(\d{3}\.\d{3})(?:\r?\n)?$`)
+var commentForm = regexp.MustCompile(`^Type:(\d{3,4})\r?\nVersion:(\d{3}\.\d{3})(?:\r?\n)?$`)
 
 // types are the TSU3000, RU950, TSU7000, RU980, TSU3500, RU960, TSU7500 and
 // RU990, in this order.

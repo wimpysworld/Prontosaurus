@@ -31,6 +31,7 @@ const (
 	NG      Family = iota
 	NEO            // ProntoNEO and the Marantz RC3200.
 	IPronto        // TSi6400.
+	Pro41          // Pronto Professional and the Marantz RC9001, version 4.1.
 )
 
 // neoTypes are the TSU500, RC3200, RU930 and TSU501.
@@ -43,12 +44,14 @@ func (v Variant) Family() Family {
 		return NEO
 	case v.Type == "004" && (v.Version == "003.000" || v.Version == "003.100"):
 		return IPronto
+	case v.Version == "004.001" && slices.Contains(pro41Types, v.Type):
+		return Pro41
 	}
 	return NG
 }
 
 // neo reports whether the file has the dialect, also for an iPronto.
-func (f *File) neo() bool     { return f.Variant.Family() != NG }
+func (f *File) neo() bool     { return f.Variant.Family() == NEO || f.ipronto() }
 func (f *File) ipronto() bool { return f.Variant.Family() == IPronto }
 
 // PageSize returns the size of a page in pixels.

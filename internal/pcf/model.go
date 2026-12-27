@@ -1,5 +1,6 @@
-// Package pcf reads, checks and writes Pronto NG (PCF) configurations, and the
-// ProntoNEO (NCF) ones, which have the same records in another XML dialect.
+// Package pcf reads, checks and writes Pronto NG (PCF) configurations, the
+// ProntoNEO (NCF) ones, which have the same records in another XML dialect, and
+// the Pronto Professional (XCF) ones of version 4.1.
 //
 // A PCF file is a ZIP archive with one XML file and its images. The archive
 // comment selects the variant. The XML holds tables of records that refer to
@@ -15,6 +16,9 @@
 // SetText, SetActions, SetAction or an operation that adds, copies, moves or
 // deletes a part. Encode writes no other change. A new record never has an
 // Element or an ID.
+//
+// The ControlPanelSettings of version 4.1 can hold a Wi-Fi key in clear text. No
+// error or diagnostic quotes them. Do not print File.XML, File.Root or an Element.
 package pcf
 
 import "github.com/wimpysworld/Prontosaurus/internal/archive"
@@ -102,6 +106,8 @@ type File struct {
 	members map[string]*Member // The original members by archive.Key.
 	damaged []*Member
 	foreign []int // The ids in elements that the model does not know.
+
+	extenders []Ref[String] // The names of the extenders of version 4.1.
 }
 
 // Bitmap is an image record.
@@ -208,6 +214,9 @@ type Key struct {
 	Label      Ref[String]
 	ActionList Ref[ActionList]
 	System     bool // As for an item.
+	// NoPunchThrough tells that the key does not use the actions of the system
+	// device. Only version 4.1 has it.
+	NoPunchThrough bool
 }
 
 // Page is one screen of a device.
@@ -265,6 +274,12 @@ type Action struct {
 	KeyID Value[int]
 	Delay Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
 	Beep  Value[string]
+
+	// Kept is the element of a version 4.1 action that Prontosaurus can only copy,
+	// move and delete, such as SOUNDACTION. Kind is then empty.
+	Kept string
+	// Texts are the name, brand, device, model and function of a MYDBCODE.
+	Texts [5]Ref[String]
 
 	database *Settings // Of the device of a ProntoNEO database code.
 

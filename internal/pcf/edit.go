@@ -14,6 +14,9 @@ func (f *File) ReadOnly() string {
 	if f.neo() {
 		return f.neoReadOnly()
 	}
+	if f.pro41() {
+		return f.pro41ReadOnly()
+	}
 	for _, table := range []string{"ModuleExtDatas", "Actions", "ActionLists", "Strings", "Items", "Keys", "Pages", "Modules"} {
 		if f.Root.Child(table) == nil {
 			return "it has no " + table + " table"
@@ -59,9 +62,15 @@ func (f *File) stringRefs() []*Ref[String] {
 	}
 	for _, a := range f.actions() {
 		refs = append(refs, &a.Name)
+		for n := range a.Texts {
+			refs = append(refs, &a.Texts[n])
+		}
 	}
 	for _, t := range f.Timers {
 		refs = append(refs, &t.Label)
+	}
+	for n := range f.extenders {
+		refs = append(refs, &f.extenders[n])
 	}
 	return refs
 }
@@ -151,8 +160,10 @@ func (f *File) SetText(r *Ref[String], raw []byte) {
 }
 
 // SetActions changes the actions of one control, which r belongs to. When
-// another control uses the list, this one gets its own.
-func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) {
+// another control uses the list, this one gets its own. In version 4.1, the first
+// action of a key also sets NoPunchThrough. The functions undo only that change.
+func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) []func() {
+	had := r.Target != nil
 	switch {
 	case len(actions) == 0 && r.Element == nil:
 		r.Target = nil
@@ -161,6 +172,16 @@ func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) {
 	default:
 		r.Target = &ActionList{Actions: actions}
 	}
+	var undo []func()
+	if has := r.Target != nil; f.pro41() && has != had {
+		for _, k := range f.Keys {
+			if &k.ActionList == r {
+				change(&undo, &k.NoPunchThrough)
+				k.NoPunchThrough = has
+			}
+		}
+	}
+	return undo
 }
 
 // SetRadio changes the channel and the extender of devices that have the same

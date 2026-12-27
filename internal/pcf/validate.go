@@ -50,9 +50,10 @@ type checker struct {
 	// has the path of its first owner.
 	placed map[any]bool
 	// use gets each action of each control, also when controls share a list.
-	use  func(o owner, n int, a *Action)
-	neo  bool // The file has the ProntoNEO dialect.
-	size Size // The area for the controls of a page.
+	use   func(o owner, n int, a *Action)
+	neo   bool // The file has the ProntoNEO dialect.
+	pro41 bool // The file has version 4.1.
+	size  Size // The area for the controls of a page.
 }
 
 const goodCopy = "Open a good copy of the file."
@@ -112,7 +113,7 @@ func link[T any](c *checker, o owner, target string, r Ref[T]) {
 }
 
 func (c *checker) file(f *File) {
-	c.neo, c.size = f.neo(), f.PageSize()
+	c.neo, c.pro41, c.size = f.neo(), f.pro41(), f.PageSize()
 	if f.ipronto() {
 		c.size.Width++ // The images of the vendor editor for a full page have one more pixel.
 	}
@@ -127,6 +128,9 @@ func (c *checker) file(f *File) {
 	}
 	link(c, file, "template device", f.TemplateDevice)
 	link(c, file, "timer", f.FirstTimer)
+	for _, name := range f.extenders {
+		link(c, file, "string", name)
+	}
 	if f.CFReadOnly.Value {
 		c.report(ccf.Warning, file, "The file has a read-only mark.", ccf.NoFix+" You can edit the file here, and a save keeps the mark.",
 			"It has a read-only mark (CFReadOnly). You can edit it here, and a save keeps the mark.")
@@ -196,6 +200,9 @@ func (c *checker) device(d *Device) {
 		}
 	}
 	link(c, o, "page", d.FirstPage)
+	if c.pro41 && d.FirstPage.Element == nil && d.FirstPage.Target == nil {
+		c.report(ccf.Warning, o, "This device has no page.", "Add a page to the device, or delete the device.", "It has no first page.")
+	}
 	for p := d.FirstPage.Target; p != nil; p = p.Next.Target {
 		c.page(o, p)
 	}
@@ -320,11 +327,14 @@ func (c *checker) action(o owner, n int, a *Action) {
 			"Action %d points to a %s that does not exist. Choose another %s or remove the action.", n, target, target)
 	}
 	link(c, o, "string", a.Name)
+	for _, s := range a.Texts {
+		link(c, o, "string", s)
+	}
 	switch a.Kind {
 	case ActionIRCode:
 		switch {
 		case a.Code.Value != "":
-		case c.neo: // A real file has one.
+		case c.neo, c.pro41: // A real file has one.
 			c.report(ccf.Warning, o, fmt.Sprintf("Action %d has no infrared code.", number), ccf.NoFix+" A save keeps the action.",
 				"Action %d has no IR code.", n)
 		default:
@@ -351,6 +361,9 @@ func (c *checker) action(o owner, n int, a *Action) {
 			missing("key")
 		}
 	case "":
+		if a.Kept != "" {
+			return
+		}
 		c.report(ccf.Warning, o, fmt.Sprintf("Prontosaurus does not know what action %d does.", number), ccf.NoFix+" A save keeps the action.",
 			"Action %d has an unknown kind.", n)
 	}

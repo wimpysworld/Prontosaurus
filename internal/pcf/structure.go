@@ -57,6 +57,11 @@ func (f *File) addParts() error {
 		text    = "<Font>STANDARD 10</Font>\n<Label id=\"0\"/>\n"
 		align   = "<TextAlignment>CENTER CENTER</TextAlignment>\n"
 	)
+	items := "<ITEM id=\"0\">\n<BUTTON>" + place + pressed + text + "<ActionList id=\"0\"/>\n</BUTTON>\n" + align + system + "</ITEM>" +
+		"<ITEM id=\"0\">\n<PANEL>" + place + text + "</PANEL>\n" + align + system + "</ITEM>"
+	if f.pro41() {
+		return f.setParts([]byte(f.pro41Parts(items)))
+	}
 	// Every device of version 3 has these keys, and the first four are firm keys.
 	keys, list, codes := []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 22, 23, 24, 25}, "", "3"
 	if f.Variant.older() {
@@ -70,8 +75,7 @@ func (f *File) addParts() error {
 <UDP_RCSCodeSetID>` + codes + `</UDP_RCSCodeSetID>
 <UDP_RCSBrandID>3</UDP_RCSBrandID>
 </MODULEEXTDATA>`)
-	b.WriteString("<ITEM id=\"0\">\n<BUTTON>" + place + pressed + text + "<ActionList id=\"0\"/>\n</BUTTON>\n" + align + system + "</ITEM>")
-	b.WriteString("<ITEM id=\"0\">\n<PANEL>" + place + text + "</PANEL>\n" + align + system + "</ITEM>")
+	b.WriteString(items)
 	for _, id := range keys {
 		kind, label := KeyHard, ""
 		if id <= 7 {
@@ -173,11 +177,14 @@ func (f *File) AddDevice(name []byte) (*Device, []func()) {
 		return f.addNEODevice(name)
 	}
 	read := &decoder{}
-	s := fresh(f.parts.Child("MODULEEXTDATA"), read.setting)
 	p := f.newPage([]byte("New page"))
 	d := fresh[Device](f.parts.Child("MODULE"), nil)
-	d.Name.Target, d.FirstPage.Target, d.Settings.Target = newText(name), p, s
-	added := &File{Settings: []*Settings{s}, Pages: []*Page{p}, Devices: []*Device{d}}
+	d.Name.Target, d.FirstPage.Target = newText(name), p
+	added := &File{Pages: []*Page{p}, Devices: []*Device{d}}
+	if e := f.parts.Child("MODULEEXTDATA"); e != nil { // Version 4.1 has no settings.
+		d.Settings.Target = fresh(e, read.setting)
+		added.Settings = []*Settings{d.Settings.Target}
+	}
 	for _, e := range f.parts.Children {
 		if e.Name != "KEY" {
 			continue
@@ -237,7 +244,7 @@ func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
 // an empty string. No known file has two timers.
 func (f *File) CannotAddTimer() string {
 	switch {
-	case f.neo():
+	case f.neo(), f.pro41():
 		return "This kind of file has no timers."
 	case f.Variant.older():
 		return "A Pronto NG file of version 001.000 cannot hold a new timer."
@@ -538,6 +545,9 @@ func (c *copier) list(l *ActionList) { l.Actions = dupAll(c, l.Actions, c.action
 
 func (c *copier) action(a *Action) {
 	dup(c, &a.Name, nil)
+	for n := range a.Texts {
+		dup(c, &a.Texts[n], nil)
+	}
 	dup(c, &a.Settings, c.settings)
 }
 
@@ -747,6 +757,7 @@ func contents(r any, visit func(any)) {
 		visitAll(visit, r.Actions...)
 	case *Action:
 		visitAll(visit, r.Name)
+		visitAll(visit, r.Texts[:]...)
 		visitAll(visit, r.Settings)
 	case *Timer:
 		visitAll(visit, r.Label)
@@ -813,6 +824,7 @@ func (f *File) remove(undo *[]func(), part any) {
 		}
 	}
 	visitAll(keep, f.SystemDevice, f.Home, f.FirstDevice, f.TemplateDevice)
+	visitAll(keep, f.extenders...)
 	owners := f.owners()
 	for _, r := range owners {
 		if !gone[r] {

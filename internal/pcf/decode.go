@@ -72,7 +72,7 @@ func Decode(data []byte) (*File, error) {
 	if source.Err != nil {
 		return nil, fmt.Errorf("pcf: ConfigEdit.xml is damaged: %w", source.Err)
 	}
-	root, err := archive.ParseXML(source.Data)
+	root, err := parseXML(source.Data, variant)
 	if err == nil && bytes.HasPrefix(source.Data, []byte("\ufeff")) { // No real file has a byte order mark.
 		err = &FormatError{Element: "document", Reason: "it must have one root element and no other text"}
 	}
@@ -171,6 +171,7 @@ func (d *decoder) file(f *File, members map[string]*Member) {
 		d.timer(t)
 	}
 	d.roots(f)
+	d.pro41Extenders(f)
 	d.checkCycles(f)
 }
 
@@ -399,12 +400,16 @@ func (d *decoder) key(k *Key) {
 			k.Label = ref(d, e, "Label", d.strings)
 			k.ActionList = ref(d, e, "KeyActionList", d.lists)
 			k.System = e.Child("GID") != nil
+			k.NoPunchThrough = k.Element.Child("NoPunchThrough") != nil
 			return
 		}
 	}
 }
 
 func (d *decoder) action(a *Action) {
+	if d.variant.Family() == Pro41 && d.pro41Action(a) {
+		return
+	}
 	parent := a.Element
 	if ir := parent.Child("IRCODE"); ir != nil {
 		parent = ir
