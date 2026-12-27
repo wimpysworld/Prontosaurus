@@ -89,12 +89,8 @@ func (r *Remote) checkWrite(ctx context.Context, data []byte, model Model, backu
 		return errors.New("the owner did not confirm")
 	}
 	// The owner can connect another remote before the answer.
-	now, err := r.status(ctx)
-	if err != nil {
-		return err
-	}
-	if now.Size != id.Size || now.Date != id.Date || now.Time != id.Time {
-		return errors.New("the configuration on the remote changed after the checks")
+	if _, err := r.checkBackup(ctx, backup); err != nil {
+		return fmt.Errorf("the backup %s, after the confirmation: %w", backup, err)
 	}
 	return nil
 }
