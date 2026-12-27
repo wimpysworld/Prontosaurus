@@ -54,7 +54,7 @@ func (l labels) draw(dst *image.Paletted, bounds image.Rectangle, label string, 
 	height := (m.Ascent + m.Descent).Ceil()
 	lines := strings.Split(strings.Map(symbol, label), "\n")
 	y := bounds.Min.Y + (bounds.Dy()-height*len(lines))/2 + m.Ascent.Ceil()
-	// The palette of dst turns soft edges into its nearest grey.
+	// The palette of dst turns soft edges into its nearest colour.
 	d := font.Drawer{Dst: dst, Src: image.NewUniform(ink), Face: face}
 	for _, line := range lines {
 		width := d.MeasureString(line).Ceil()

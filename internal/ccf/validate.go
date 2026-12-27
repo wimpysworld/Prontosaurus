@@ -5,13 +5,18 @@ import (
 	"strings"
 )
 
-// RU940 limits, from Tonto's ProntoModel.java. The TS1000 and the RU890 share
-// the capability, so it does not identify the model.
+// Limits from Tonto's ProntoModel.java. The TS1000 and the RU890 share the
+// capability of the RU940, and the RU970 shares its own with the TSU6000. So a
+// file does not identify the model.
 const (
 	ru940Capability = 0x00020001
 	ru940Memory     = 1404 * 1024
 
-	// PanelWidth and PanelHeight are the size of the RU940 screen in pixels.
+	colorCapability = 0x00060301
+	ru970Memory     = 5667 * 1024
+	tsu6000Memory   = 5952 * 1024
+
+	// PanelWidth and PanelHeight are the size of every screen in pixels.
 	PanelWidth  = 240
 	PanelHeight = 220
 
@@ -53,7 +58,8 @@ func (e *ValidationError) Error() string {
 	return "the configuration cannot be saved: " + strings.Join(lines, " ")
 }
 
-// Validate checks the configuration, with its edits, against the RU940 rules.
+// Validate checks the configuration, with its edits, against the rules of
+// the remote.
 func (f *File) Validate() []Diagnostic {
 	diagnostics, _ := f.check()
 	return diagnostics
@@ -102,6 +108,7 @@ type ownedActions struct {
 }
 
 type checker struct {
+	file        *File
 	diagnostics []Diagnostic
 	// placed holds each device, panel, frame, button and timer that a remote
 	// can reach without an action.
@@ -118,13 +125,13 @@ func (c *checker) report(s Severity, o owner, format string, args ...any) {
 
 // check returns the diagnostics, and the encoded file when it has no fault.
 func (f *File) check() ([]Diagnostic, []byte) {
-	c := &checker{placed: map[any]bool{}, home: map[any]*Device{}}
+	c := &checker{file: f, placed: map[any]bool{}, home: map[any]*Device{}}
 	file := owner{path: "file"}
 	if f.StoredCRC != f.ComputeCRC() {
 		c.report(Fault, file, "The checksum does not match, so the file is damaged. Open a good copy.")
 	}
-	if f.Header.Capability != ru940Capability {
-		c.report(Fault, file, "The header has the model code 0x%08x, not 0x%08x. Open a file for an RU940.", f.Header.Capability, ru940Capability)
+	if f.Header.Capability != ru940Capability && !f.HasColor() {
+		c.report(Fault, file, "The header has the model code 0x%08x, not 0x%08x or 0x%08x. Open a file for an RU940, an RU970 or a TSU6000.", f.Header.Capability, ru940Capability, colorCapability)
 	}
 	c.name(file, "version", f.Header.Version)
 	c.devices("home", f.Header.FirstHome)
@@ -144,10 +151,15 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	}
 
 	data, err := f.encode()
-	if err != nil {
+	switch size, color := len(data), f.HasColor(); {
+	case err != nil:
 		c.report(Fault, file, "%v. Open the file again, and change only positions and sizes.", err)
-	} else if len(data) > ru940Memory {
-		c.report(Fault, file, "The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", len(data), ru940Memory)
+	case !color && size > ru940Memory:
+		c.report(Fault, file, "The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", size, ru940Memory)
+	case color && size > tsu6000Memory:
+		c.report(Fault, file, "The configuration needs %d bytes, and a TSU6000 holds %d. Remove images or controls.", size, tsu6000Memory)
+	case color && size > ru970Memory:
+		c.report(Warning, file, "The configuration needs %d bytes, and an RU970 holds %d. It fits only a TSU6000. For an RU970, remove images or controls.", size, ru970Memory)
 	}
 	return c.diagnostics, data
 }
@@ -159,11 +171,13 @@ func (c *checker) devices(kind string, d *Device) {
 		c.name(o, "name", d.Name)
 		c.name(o, "left key name", d.LeftKeyName)
 		c.name(o, "right key name", d.RightKeyName)
+		c.name(o, "far left key name", d.FarLeftKeyName)
+		c.name(o, "far right key name", d.FarRightKeyName)
 		c.icon(o, d.IconUnselected)
 		c.icon(o, d.IconSelected)
 		c.list(o, d.Actions)
-		for i, list := range d.Keys {
-			c.list(owner{d, o.path + " > " + KeyNames[i] + " key", d}, list)
+		for i, name := range c.file.KeyNames() {
+			c.list(owner{d, o.path + " > " + name + " key", d}, d.Keys[i])
 		}
 		c.panels(o, d.FirstPanel)
 	}
@@ -242,7 +256,13 @@ func (c *checker) name(o owner, field string, s *String) {
 }
 
 func (c *checker) icon(o owner, i *Icon) {
-	if i != nil && fixedSizes[kindIcon]+len(i.Data) > maxSize {
+	if i == nil {
+		return
+	}
+	if !i.Supported() || i.HasColor() && !c.file.HasColor() {
+		c.report(Warning, o, "An image has the type 0x%04x, which Prontosaurus cannot show. It is saved unchanged.", i.Type)
+	}
+	if fixedSizes[kindIcon]+len(i.Data) > maxSize {
 		c.report(Fault, o, "An image needs %d bytes, and the limit is %d. Use a smaller image.", len(i.Data), maxSize-fixedSizes[kindIcon])
 	}
 }
@@ -276,7 +296,7 @@ func (c *checker) checkActions(owned ownedActions) {
 				continue
 			}
 			c.name(owned.owner, "IR code name", a.IRCode.Name)
-			if fixedSizes[kindIRCode]+len(a.IRCode.Data) > maxSize {
+			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.HasColor())) > maxSize {
 				c.report(Fault, owned.owner, "The IR code of action %d is too long. Shorten it.", i+1)
 			}
 		case ActionTimer:
@@ -299,7 +319,7 @@ func (c *checker) checkActions(owned ownedActions) {
 			}
 			checkDevice("panel", c.home[a.Panel])
 		case ActionKeyAlias:
-			if !c.placed[a.Device] || a.P2 >= keyCount {
+			if !c.placed[a.Device] || int64(a.P2) >= int64(len(c.file.KeyNames())) {
 				missing("key")
 			}
 		case ActionDeviceAlias:

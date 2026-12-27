@@ -19,6 +19,7 @@ const (
 type encoded struct {
 	record record
 	kind   recordKind
+	color  bool // The file is for a colour remote.
 	offset int
 	buf    []byte
 	links  []link
@@ -38,6 +39,14 @@ type link struct {
 func (e *encoded) u8(v uint8)   { e.buf = append(e.buf, v) }
 func (e *encoded) u16(v uint16) { e.buf = binary.BigEndian.AppendUint16(e.buf, v) }
 func (e *encoded) u32(v uint32) { e.buf = binary.BigEndian.AppendUint32(e.buf, v) }
+
+func (e *encoded) colors(c Color) {
+	if e.color {
+		e.u32(c.Raw)
+	} else {
+		e.u8(uint8(c.Raw)) //nolint:gosec // Decode read one byte.
+	}
+}
 
 // size8 and size16 write a length or a count.
 func (e *encoded) size8(n int)  { e.u8(uint8(n)) }   //nolint:gosec // Validate limits n.
@@ -74,7 +83,7 @@ func (e *encoded) timer(t *Timer)           { pointer(e, t, kindTimer, 0) }
 // a file with data that can hold offsets it does not know. Call it only for a
 // file that passes the limits in Validate.
 func (f *File) encode() ([]byte, error) {
-	header := &encoded{record: &f.Header, kind: kindHeader}
+	header := &encoded{record: &f.Header, kind: kindHeader, color: f.HasColor()}
 	items := []*encoded{header}
 	index := map[record]*encoded{&f.Header: header}
 	for i := 0; i < len(items); i++ {
@@ -83,7 +92,7 @@ func (f *File) encode() ([]byte, error) {
 		item.record.encode(item)
 		for _, l := range item.links {
 			if index[l.target] == nil {
-				target := &encoded{record: l.target, kind: l.kind}
+				target := &encoded{record: l.target, kind: l.kind, color: header.color}
 				index[l.target] = target
 				items = append(items, target)
 			}
@@ -175,8 +184,12 @@ func (f *File) moveRecords(items []*encoded) []byte {
 	position := 0
 	for _, item := range order {
 		switch item.kind {
-		case kindIcon, kindIRCode, kindButton:
+		case kindIcon:
 			position += position % 2
+		case kindIRCode, kindButton: // Real colour files have these at odd offsets too.
+			if !item.color {
+				position += position % 2
+			}
 		}
 		item.offset = position
 		position += len(item.buf)
@@ -207,11 +220,13 @@ func (h *Header) encode(e *encoded) {
 	e.buf = append(e.buf, secondMagic...)
 	e.u32(h.Capability)
 	e.u32(h.CRCPos)
-	e.u32(timerHeaderAttrPos)
+	e.u32(h.attrPos)
 	e.device(h.FirstHome)
 	e.device(h.FirstDevice)
 	e.device(h.FirstMacro)
-	e.timer(h.FirstTimer)
+	if h.attrPos == timerHeaderAttrPos {
+		e.timer(h.FirstTimer)
+	}
 	e.u32(h.Attributes)
 	e.panel(h.MacroPanel)
 	e.buf = append(e.buf, h.ReservedTail...)
@@ -231,9 +246,10 @@ func (i *Icon) encode(e *encoded) {
 }
 
 func (i *IRCode) encode(e *encoded) {
-	e.size16(fixedSizes[kindIRCode] + len(i.Data))
+	data := i.stored(e.color)
+	e.size16(fixedSizes[kindIRCode] + len(data))
 	e.string(i.Name)
-	e.buf = append(e.buf, i.Data...)
+	e.buf = append(e.buf, data...)
 }
 
 func (d *Device) encode(e *encoded) {
@@ -242,14 +258,26 @@ func (d *Device) encode(e *encoded) {
 	e.icon(d.IconUnselected)
 	e.icon(d.IconSelected)
 	e.actionList(d.Actions)
-	for _, key := range d.Keys {
+	keys := d.Keys[:KeyFarLeft]
+	if e.color {
+		keys = d.Keys[:]
+	}
+	for _, key := range keys {
 		e.actionList(key)
 	}
 	e.u32(d.Reserved)
 	e.string(d.LeftKeyName)
 	e.string(d.RightKeyName)
+	if e.color {
+		e.string(d.FarLeftKeyName)
+		e.string(d.FarRightKeyName)
+	}
 	e.panel(d.FirstPanel)
 	e.u8(d.Attributes)
+	if e.color {
+		e.u8(d.RFExtender)
+		e.u32(d.Reserved2)
+	}
 }
 
 func (p *Panel) encode(e *encoded) {
@@ -269,7 +297,7 @@ func (f *Frame) encode(e *encoded) {
 	e.icon(f.Icon)
 	e.u32(f.Reserved)
 	e.u8(f.Font)
-	e.u8(uint8(f.Colors))
+	e.colors(f.Colors)
 	e.children(f.Children)
 }
 
@@ -301,7 +329,7 @@ func (b *Button) encode(e *encoded) {
 		e.icon(s.Icon)
 	}
 	for _, s := range b.States {
-		e.u8(uint8(s.Colors))
+		e.colors(s.Colors)
 	}
 }
 
@@ -339,7 +367,11 @@ func (e *encoded) action(a *Action) {
 		e.button(a.Button)
 	case ActionJump, ActionMarantzJump:
 		if a.IsSpecialJump() {
-			e.unreadValue(a.P1)
+			if a.Device != nil {
+				e.device(a.Device)
+			} else {
+				e.unreadValue(a.P1)
+			}
 			e.u32(a.P2)
 			return
 		}

@@ -42,6 +42,13 @@ func (c *cursor) u32() uint32 {
 	return binary.BigEndian.Uint32(c.d.data[c.pos-4:])
 }
 
+func (c *cursor) color() Color {
+	if c.d.color {
+		return Color{Raw: c.u32(), Indexed: true}
+	}
+	return Color{Raw: uint32(c.u8())}
+}
+
 // rest returns the remaining bytes, without spare capacity, so that an append
 // by a caller cannot change the next record.
 func (c *cursor) rest() []byte {
@@ -77,7 +84,8 @@ func (r ref) device() *Device         { return load[Device](r, kindDevice) }
 func (r ref) timer() *Timer           { return load[Timer](r, kindTimer) }
 
 // decode leaves the span and the reserved tail to Decode, because the header
-// length depends on where the records start.
+// length depends on where the records start. Decode also reads the capability
+// and the attribute position, because they select the layout.
 func (h *Header) decode(c *cursor) {
 	h.Version = c.ref("version").string()
 	h.Reserved1 = c.u32()
@@ -91,13 +99,13 @@ func (h *Header) decode(c *cursor) {
 	h.Minute = c.u8()
 	h.Second = c.u8()
 	h.Reserved3 = c.u32()
-	c.pos += 4 // Second magic.
-	h.Capability = c.u32()
-	c.pos += 8 // Second CRC position and attribute position.
+	c.pos += 16 // Second magic, capability, CRC position and attribute position.
 	h.FirstHome = c.ref("first home").device()
 	h.FirstDevice = c.ref("first device").device()
 	h.FirstMacro = c.ref("first macro").device()
-	h.FirstTimer = c.ref("first timer").timer()
+	if h.attrPos == timerHeaderAttrPos {
+		h.FirstTimer = c.ref("first timer").timer()
+	}
 	h.Attributes = c.u32()
 	h.MacroPanel = c.ref("macro panel").panel()
 }
@@ -119,6 +127,10 @@ func (i *IRCode) decode(c *cursor) {
 	c.pos += 2
 	i.Name = c.ref("name").string()
 	i.Data = c.rest()
+	if c.d.color {
+		n := min(prefixSize, len(i.Data))
+		i.Prefix, i.Data = i.Data[:n:n], i.Data[n:]
+	}
 }
 
 func (d *Device) decode(c *cursor) {
@@ -129,14 +141,26 @@ func (d *Device) decode(c *cursor) {
 	d.IconUnselected = c.ref("unselected icon").icon()
 	d.IconSelected = c.ref("selected icon").icon()
 	d.Actions = c.ref("action list").actionList()
-	for i := range d.Keys {
-		d.Keys[i] = c.ref(fmt.Sprintf("hard key %d", i)).actionList()
+	keys := d.Keys[:KeyFarLeft]
+	if c.d.color {
+		keys = d.Keys[:]
+	}
+	for i := range keys {
+		keys[i] = c.ref(fmt.Sprintf("hard key %d", i)).actionList()
 	}
 	d.Reserved = c.u32()
 	d.LeftKeyName = c.ref("left key name").string()
 	d.RightKeyName = c.ref("right key name").string()
+	if c.d.color {
+		d.FarLeftKeyName = c.ref("far left key name").string()
+		d.FarRightKeyName = c.ref("far right key name").string()
+	}
 	d.FirstPanel = c.ref("first panel").panel()
 	d.Attributes = c.u8()
+	if c.d.color {
+		d.RFExtender = c.u8()
+		d.Reserved2 = c.u32()
+	}
 }
 
 // hiddenPanel is a flag in the name pointer of a panel.
@@ -161,7 +185,7 @@ func (f *Frame) decode(c *cursor) {
 	f.Icon = c.ref("icon").icon()
 	f.Reserved = c.u32()
 	f.Font = c.u8()
-	f.Colors = Color(c.u8())
+	f.Colors = c.color()
 	f.Children = c.children()
 }
 
@@ -211,7 +235,7 @@ func (b *Button) decode(c *cursor) {
 		b.States[i].Icon = c.ref(field).icon()
 	}
 	for i := range b.States {
-		b.States[i].Colors = Color(c.u8())
+		b.States[i].Colors = c.color()
 	}
 }
 
@@ -249,10 +273,12 @@ func (a *Action) decode(c *cursor, label string) {
 		a.Device = p1.device()
 		a.Button = p2.button()
 	case ActionJump, ActionMarantzJump:
-		if !a.IsSpecialJump() {
-			a.Device = p1.device()
-			a.Panel = p2.panel()
+		if a.IsSpecialJump() {
+			c.d.jumps = append(c.d.jumps, a)
+			return
 		}
+		a.Device = p1.device()
+		a.Panel = p2.panel()
 	case ActionKeyAlias, ActionDeviceAlias:
 		a.Device = p1.device()
 	}

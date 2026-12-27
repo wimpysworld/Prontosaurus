@@ -72,6 +72,14 @@ func (d *document) setImage(b *ccf.Button, pressed bool, icon *ccf.Icon) {
 	}
 }
 
+// setExtender changes the route of one device in a colour file.
+func (d *document) setExtender(device *ccf.Device, value uint8) {
+	if device.RFExtender != value {
+		device.RFExtender = value
+		d.edited()
+	}
+}
+
 func textOf(s *ccf.String) string {
 	if s == nil {
 		return ""

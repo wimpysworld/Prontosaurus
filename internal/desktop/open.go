@@ -14,9 +14,9 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
-// An RU940 holds 1404 KiB, so a larger file is not a configuration for it, nor
-// an image for its screen.
-const maxFile = 4 << 20
+// A TSU6000 holds the most, 5952 KiB. So a larger file is not a configuration
+// for any supported remote, nor an image for its screen.
+const maxFile = 8 << 20
 
 // loaded is the result of an attempt to load or save a file. Both fields are empty
 // when the person cancels the file chooser.
@@ -41,7 +41,7 @@ func (w *window) importImage(b *ccf.Button, pressed bool) {
 	file, background := w.doc.file, b.States[panel.State(b, pressed)].Colors.Background()
 	images := dialog.File().Title("Import an image").Filter("PNG images (*.png)", "png", "PNG").Filter("All files", "*")
 	w.load("open", choose(images.Load), func(path string) (func(), error) {
-		icon, err := readImage(path, background)
+		icon, err := readImage(path, background, file.HasColor())
 		return func() {
 			if w.doc.file == file { // Another file can open first.
 				w.doc.setImage(b, pressed, icon)

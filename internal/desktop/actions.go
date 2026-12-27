@@ -87,7 +87,8 @@ func (d *document) setStep(list **ccf.ActionList, i int, a ccf.Action) {
 }
 
 // setCommand makes a step send a command in Pronto Hex. The step gets its own
-// IR code, because other actions can use the old one.
+// IR code, because other actions can use the old one. In a colour file, that
+// code gets an empty prefix, because the old prefix can name the old command.
 func (d *document) setCommand(list **ccf.ActionList, i int, name *ccf.String, text string) error {
 	old := (*list).Actions[i]
 	if old.Type != ccf.ActionIRCode {
@@ -150,11 +151,14 @@ func buttonsOf(p *ccf.Panel) (buttons []*ccf.Button, names []string) {
 }
 
 // keysOf returns the names of the hard keys of a device.
-func keysOf(device *ccf.Device) []string {
-	names := make([]string, len(ccf.KeyNames))
-	for i, name := range ccf.KeyNames {
+func (d *document) keysOf(device *ccf.Device) []string {
+	names := make([]string, len(d.file.KeyNames()))
+	for i, name := range d.file.KeyNames() {
 		names[i] = capital(name) + " key"
-		own := map[int]*ccf.String{ccf.KeyLeft: device.LeftKeyName, ccf.KeyRight: device.RightKeyName}[i]
+		own := map[int]*ccf.String{
+			ccf.KeyLeft: device.LeftKeyName, ccf.KeyRight: device.RightKeyName,
+			ccf.KeyFarLeft: device.FarLeftKeyName, ccf.KeyFarRight: device.FarRightKeyName,
+		}[i]
 		if textOf(own) != "" {
 			names[i] += " " + quoted(own)
 		}
@@ -164,9 +168,10 @@ func keysOf(device *ccf.Device) []string {
 
 // listsOf returns the names of the action lists of a device, in the order of
 // document.list.
-func listsOf(device *ccf.Device) []string {
-	names := append([]string{"The device itself"}, keysOf(device)...)
-	for i, list := range append([]*ccf.ActionList{device.Actions}, device.Keys[:]...) {
+func (d *document) listsOf(device *ccf.Device) []string {
+	keys := d.keysOf(device)
+	names := append([]string{"The device itself"}, keys...)
+	for i, list := range append([]*ccf.ActionList{device.Actions}, device.Keys[:len(keys)]...) {
 		if n := len(stepsIn(list)); n > 0 {
 			names[i] += ", " + count(n, "action")
 		}

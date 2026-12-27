@@ -47,7 +47,8 @@ public class Dump
 			h.year, h.month, h.day, h.hour, h.minute, h.seconds));
 		out.println("header capability=" + hex(h.capability, 8) + " attrPos=" + h.attrPos + " attr=" + hex(h.attr, 8)
 			+ " factory=" + h.isFactoryCCF() + " configReadOnly=" + h.isConfigReadOnly() + " homeReadOnly=" + h.isHomeReadOnly());
-		out.println("header color=" + h.hasColor() + " timers=" + h.hasTimers() + " udb=" + h.hasUDB());
+		out.println("header color=" + h.hasColor() + " timers=" + h.hasTimers() + " udb=" + h.hasUDB()
+			+ (h.hasColor() ? " channelID=" + h.channelID : ""));
 		StringBuilder models = new StringBuilder();
 		for (ProntoModel m : ProntoModel.getModelByCapability(h.capability))
 		{
@@ -84,7 +85,8 @@ public class Dump
 		for (; d != null; d = d.next)
 		{
 			out.println(list + "[" + i++ + "] " + id(d) + " name=" + str(d.name) + " attr=" + hex(d.attr, 2)
-				+ " iconUnselected=" + id(d.iconUnselected) + " iconSelected=" + id(d.iconSelected));
+				+ " iconUnselected=" + id(d.iconUnselected) + " iconSelected=" + id(d.iconSelected)
+				+ (d.getHeader().hasColor() ? " rfExtender=" + d.rfExtender : ""));
 			actions("  action", d.action);
 			CCFHardKey keys[] = d.getHardKeys();
 			for (int k = 0; k < keys.length; k++)
@@ -188,21 +190,31 @@ public class Dump
 	}
 
 	// Digest of Tonto's decoded pixels: row by row, one byte per pixel. For a
-	// grey image the byte is the level 0 to 3, 0 is black.
+	// grey image the byte is the level 0 to 3, 0 is black. For a colour image it
+	// is the first index with that colour.
 	private static String pixels(CCFIcon icon)
 	{
-		if (icon.isColor()) { return "none"; }
 		try
 		{
 			int rgb[] = icon.getRGBImage();
 			byte b[] = new byte[icon.width * icon.height];
-			for (int i = 0; i < b.length; i++) { b[i] = (byte)CCFColor.rgbToGrayIndex(rgb[i]); }
+			for (int i = 0; i < b.length; i++) { b[i] = (byte)(icon.isColor() ? index(rgb[i]) : CCFColor.rgbToGrayIndex(rgb[i])); }
 			return sha(b);
 		}
 		catch (RuntimeException e)
 		{
 			return "error:" + e.getClass().getSimpleName();
 		}
+	}
+
+	private static int index(int rgb)
+	{
+		java.awt.Color all[] = CCFColor.getColorModel(true);
+		for (int i = 0; i < all.length; i++)
+		{
+			if (all[i].getRGB() == rgb) { return i; }
+		}
+		throw new IllegalArgumentException("no index");
 	}
 
 	private static String color(int c, CCFHeader h)

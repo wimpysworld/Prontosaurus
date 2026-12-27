@@ -1,5 +1,5 @@
 // Package ccf reads, checks and writes Classic (CCF) Philips Pronto
-// configurations for the RU940.
+// configurations for the RU940, and for the RU970 and the TSU6000 in colour.
 //
 // Decode returns one Go object for each record in the file, so records that
 // share a target share its pointer. Byte slices in the model refer to the
@@ -7,6 +7,8 @@
 // configuration, change a field or replace a record with a new one. A new
 // record has a zero Span.
 package ccf
+
+import "slices"
 
 // Span is the position of a record in the file.
 type Span struct {
@@ -26,6 +28,29 @@ type File struct {
 
 	data   []byte
 	starts map[int]bool // The offset of each record, with the header.
+}
+
+// HasColor reports whether the file is for an RU970 or a TSU6000. Such a file
+// has 256 colours, two more hard keys, and a radio setting for each device.
+func (f *File) HasColor() bool { return f.Header.Capability == colorCapability }
+
+// KeyNames returns the names of the hard keys of the remote.
+func (f *File) KeyNames() []string {
+	if f.HasColor() {
+		return keyNames[:]
+	}
+	return keyNames[:KeyFarLeft]
+}
+
+// RFChannel returns the radio channel that the file stores. It returns false
+// when the place of the channel is not known. The sources disagree about which
+// channel each value selects.
+func (f *File) RFChannel() (uint8, bool) {
+	h := &f.Header
+	if !f.HasColor() || h.attrPos != timerHeaderAttrPos {
+		return 0, false
+	}
+	return h.ReservedTail[len(h.ReservedTail)-1], true
 }
 
 // Header is the record at the start of the file.
@@ -49,7 +74,9 @@ type Header struct {
 	FirstTimer   *Timer
 	Attributes   uint32
 	MacroPanel   *Panel
-	ReservedTail []byte // 2 bytes, or 4 when Tonto wrote the file.
+	ReservedTail []byte // 2 bytes, or 4 when Tonto wrote the file. In colour 8, and RFChannel reads the last.
+
+	attrPos uint32 // It selects the form of the header.
 }
 
 // String is a length-prefixed string without its length byte.
@@ -67,15 +94,29 @@ func (s *String) Text() string {
 	return string(runes)
 }
 
-// Color is a stored grey colour byte.
-type Color uint8
+// Color is a stored foreground and background. Both are levels from 0 (black)
+// to 3 (white) in one byte, or indexes of the 256 colours in four bytes.
+type Color struct {
+	Raw     uint32
+	Indexed bool // Raw has four bytes.
+}
 
-// Foreground returns the foreground level, from 0 (black) to 3 (white).
-func (c Color) Foreground() uint8 { return uint8(c) & 3 }
+// Foreground returns the level or the index of the foreground.
+func (c Color) Foreground() uint8 {
+	if c.Indexed {
+		return uint8(c.Raw >> 24)
+	}
+	return uint8(c.Raw & 3)
+}
 
-// Background returns the background level, from 0 (black) to 3 (white). The
-// byte holds the background three times, and this is the lowest pair.
-func (c Color) Background() uint8 { return uint8(c) >> 2 & 3 }
+// Background returns the level or the index of the background. The file holds
+// the background three times, and this is the lowest one.
+func (c Color) Background() uint8 {
+	if c.Indexed {
+		return uint8(c.Raw & 0xff)
+	}
+	return uint8(c.Raw >> 2 & 3)
+}
 
 // Hard keys, as indexes of Device.Keys and as P2 of an ActionKeyAlias.
 const (
@@ -86,12 +127,13 @@ const (
 	KeyChannelDown
 	KeyChannelUp
 	KeyMute
+	KeyFarLeft // This and the next key are only on a colour remote.
+	KeyFarRight
 	keyCount
 )
 
-// KeyNames holds the names of the hard keys.
-var KeyNames = [keyCount]string{
-	"left", "right", "volume down", "volume up", "channel down", "channel up", "mute",
+var keyNames = [keyCount]string{
+	"left", "right", "volume down", "volume up", "channel down", "channel up", "mute", "far left", "far right",
 }
 
 // Device is a home, device or macro entry.
@@ -108,6 +150,12 @@ type Device struct {
 	RightKeyName   *String
 	FirstPanel     *Panel
 	Attributes     uint8
+
+	// Only a colour file has these fields.
+	FarLeftKeyName  *String
+	FarRightKeyName *String
+	RFExtender      uint8 // 0 sends infrared without an extender.
+	Reserved2       uint32
 }
 
 // Panel is one screen of a device.
@@ -204,7 +252,8 @@ const (
 )
 
 // Action is one step of an action list or a timer. P1 and P2 are the stored
-// values. The pointers are the targets that P1 and P2 select for this Type.
+// values. The pointers are the targets that P1 and P2 select for this Type. A
+// special jump has a Device only when P1 names one.
 type Action struct {
 	Span
 	Type   uint8
@@ -246,7 +295,19 @@ type Timer struct {
 type IRCode struct {
 	Span
 	Name *String
-	Data []byte
+	// Prefix holds the 6 bytes before Data in a colour file. Their meaning is
+	// not known. A save writes zeros for nil, as Tonto does for a new code.
+	Prefix []byte
+	Data   []byte
+}
+
+// stored returns the bytes after the name.
+func (i *IRCode) stored(color bool) []byte {
+	prefix := i.Prefix
+	if color && prefix == nil {
+		prefix = make([]byte, prefixSize)
+	}
+	return slices.Concat(prefix, i.Data)
 }
 
 // Icon is an image. Data holds the stored, possibly compressed, pixels.

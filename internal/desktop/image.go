@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	"image/png"
 
@@ -12,10 +11,10 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
-// readImage converts a PNG file to the nearest levels of the screen, pixel for
-// pixel. The level background shows through transparent pixels, because an
-// icon has none.
-func readImage(path string, background uint8) (*ccf.Icon, error) {
+// readImage converts a PNG file to the nearest colours of the screen, pixel for
+// pixel. The background shows through transparent pixels, because an icon has
+// none.
+func readImage(path string, background uint8, inColor bool) (*ccf.Icon, error) {
 	data, err := read(path)
 	if err != nil {
 		return nil, err
@@ -32,12 +31,19 @@ func readImage(path string, background uint8) (*ccf.Icon, error) {
 	if err != nil {
 		return nil, fmt.Errorf("it is not a valid PNG image (%w)", err)
 	}
-	grey := image.NewGray(image.Rect(0, 0, config.Width, config.Height))
-	draw.Draw(grey, grey.Rect, image.NewUniform(panel.Greys[background]), image.Point{}, draw.Src)
-	draw.Draw(grey, grey.Rect, source, source.Bounds().Min, draw.Over)
-	pixels := make([]uint8, len(grey.Pix))
-	for i, y := range grey.Pix {
-		pixels[i] = uint8(panel.Greys.Index(color.Gray{Y: y})) //nolint:gosec // There are four levels.
+	size, palette := image.Rect(0, 0, config.Width, config.Height), panel.Palette(inColor)
+	newIcon := ccf.NewIcon
+	var flat draw.Image = image.NewGray(size)
+	if inColor {
+		newIcon, flat = ccf.NewColorIcon, image.NewRGBA(size)
 	}
-	return ccf.NewIcon(uint16(config.Width), uint16(config.Height), pixels), nil //nolint:gosec // The screen limits the size.
+	draw.Draw(flat, size, image.NewUniform(palette[background]), image.Point{}, draw.Src)
+	draw.Draw(flat, size, source, source.Bounds().Min, draw.Over)
+	pixels := make([]uint8, 0, size.Dx()*size.Dy())
+	for y := range size.Dy() {
+		for x := range size.Dx() {
+			pixels = append(pixels, uint8(palette.Index(flat.At(x, y)))) //nolint:gosec // A palette has at most 256 colours.
+		}
+	}
+	return newIcon(uint16(config.Width), uint16(config.Height), pixels), nil //nolint:gosec // The screen limits the size.
 }

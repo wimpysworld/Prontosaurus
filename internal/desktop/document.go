@@ -99,7 +99,7 @@ func (d *document) setPressed(pressed bool) {
 }
 
 func (d *document) draw() {
-	d.screen = panel.Draw(d.controls, d.pressed)
+	d.screen = panel.Draw(d.controls, d.pressed, d.file != nil && d.file.HasColor())
 	d.revision++
 }
 

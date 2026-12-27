@@ -16,6 +16,9 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
+// noKey is the P2 of a draft that waits for a hard key.
+const noKey = math.MaxUint32
+
 // stepKinds holds the actions that the editor can make. The others stay in a
 // list as they are.
 var stepKinds = []struct {
@@ -25,7 +28,7 @@ var stepKinds = []struct {
 	{"Send an IR code", ccf.Action{Type: ccf.ActionIRCode}},
 	{"Wait", ccf.Action{Type: ccf.ActionDelay, P2: 100}},
 	{"Press a button", ccf.Action{Type: ccf.ActionButtonAlias}},
-	{"Press a hard key", ccf.Action{Type: ccf.ActionKeyAlias, P2: uint32(len(ccf.KeyNames))}},
+	{"Press a hard key", ccf.Action{Type: ccf.ActionKeyAlias, P2: noKey}},
 	{"Run the actions of a device", ccf.Action{Type: ccf.ActionDeviceAlias}},
 	{"Go to a panel", ccf.Action{Type: ccf.ActionJump}},
 	{"Go forward", ccf.Action{Type: ccf.ActionJump, P2: ccf.JumpForward}},
@@ -117,7 +120,7 @@ func (s *steps) missing() string {
 			return "Choose a panel"
 		case a.Type == ccf.ActionButtonAlias && a.Button == nil:
 			return "Choose a button"
-		case a.Type == ccf.ActionKeyAlias && a.P2 >= uint32(len(ccf.KeyNames)):
+		case a.Type == ccf.ActionKeyAlias && int64(a.P2) >= int64(len(s.doc.file.KeyNames())):
 			return "Choose a key"
 		}
 	}
@@ -282,7 +285,7 @@ func (s *steps) build(c *guigui.Context, a *guigui.ChildAdder, ring bool) {
 			name, err := newString(text)
 			if err == nil {
 				to := s.draft
-				to.IRCode = &ccf.IRCode{Name: name, Data: s.draft.IRCode.Data}
+				to.IRCode = &ccf.IRCode{Name: name, Prefix: s.draft.IRCode.Prefix, Data: s.draft.IRCode.Data}
 				s.use(to)
 			}
 			return err
@@ -345,10 +348,11 @@ func (s *steps) buildPickers(kind int) {
 
 	if draft.Type == ccf.ActionKeyAlias {
 		key := -1
-		if draft.P2 < uint32(len(ccf.KeyNames)) {
+		keys := d.keysOf(draft.Device)
+		if int64(draft.P2) < int64(len(keys)) {
 			key = int(draft.P2)
 		}
-		s.target.set("Key", keysOf(draft.Device), key, func(i int) {
+		s.target.set("Key", keys, key, func(i int) {
 			s.use(ccf.Action{Type: draft.Type, Device: draft.Device, P2: uint32(i)}) //nolint:gosec // There are few keys.
 		})
 		return

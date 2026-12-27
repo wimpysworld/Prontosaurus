@@ -1,9 +1,8 @@
-// Package panel draws a panel as the RU940 shows it, in native pixels.
+// Package panel draws a panel as the remote shows it, in native pixels.
 package panel
 
 import (
 	"image"
-	"image/color"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
@@ -13,11 +12,8 @@ import (
 // times.
 const Limit = 2048
 
-// Bounds is the screen of the RU940.
+// Bounds is the screen of every supported remote.
 var Bounds = image.Rect(0, 0, ccf.PanelWidth, ccf.PanelHeight)
-
-// Greys holds the four levels of the screen, as Tonto shows them.
-var Greys = color.Palette{color.Gray{Y: 0}, color.Gray{Y: 80}, color.Gray{Y: 176}, color.Gray{Y: 255}}
 
 // Control is one appearance of a frame or a button. The same Child appears
 // more than once when its frame has several parents.
@@ -105,11 +101,18 @@ func Points(font uint8) int {
 	return 8 // As Tonto does for an unknown size.
 }
 
-// Draw returns the screen with the controls from Place. Each pixel is a level
-// from 0 (black) to 3 (white).
-func Draw(controls []Control, pressed bool) *image.Paletted {
-	d := drawer{screen: image.NewPaletted(Bounds, Greys), pixels: map[*ccf.Icon][]uint8{}, labels: labels{}}
-	d.fill(Bounds, 3)
+// Draw returns the screen with the controls from Place.
+func Draw(controls []Control, pressed, inColor bool) *image.Paletted {
+	d := drawer{
+		screen: image.NewPaletted(Bounds, Palette(inColor)), inColor: inColor,
+		pixels: map[*ccf.Icon][]uint8{}, labels: labels{},
+	}
+	const white = 3
+	if inColor {
+		d.fill(Bounds, greysInColors[white])
+	} else {
+		d.fill(Bounds, white)
+	}
 	for _, c := range controls {
 		if c.Visible.Empty() {
 			continue
@@ -126,9 +129,10 @@ func Draw(controls []Control, pressed bool) *image.Paletted {
 }
 
 type drawer struct {
-	screen *image.Paletted
-	pixels map[*ccf.Icon][]uint8
-	labels labels
+	screen  *image.Paletted
+	inColor bool
+	pixels  map[*ccf.Icon][]uint8
+	labels  labels
 }
 
 func (d *drawer) control(c Control, icon *ccf.Icon, colors ccf.Color, name *ccf.String, font uint8) {
@@ -138,15 +142,15 @@ func (d *drawer) control(c Control, icon *ccf.Icon, colors ccf.Color, name *ccf.
 	}
 	if points := Points(font); name != nil && points > 0 {
 		clip := d.screen.SubImage(c.Visible).(*image.Paletted)
-		d.labels.draw(clip, c.Bounds, name.Text(), points, Greys[colors.Foreground()])
+		d.labels.draw(clip, c.Bounds, name.Text(), points, d.screen.Palette[colors.Foreground()])
 	}
 }
 
-func (d *drawer) fill(r image.Rectangle, level uint8) {
+func (d *drawer) fill(r image.Rectangle, index uint8) {
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		row := d.screen.Pix[d.screen.PixOffset(r.Min.X, y):][:r.Dx()]
 		for x := range row {
-			row[x] = level
+			row[x] = index
 		}
 	}
 }
@@ -156,7 +160,7 @@ func (d *drawer) fill(r image.Rectangle, level uint8) {
 func (d *drawer) icon(c Control, icon *ccf.Icon) {
 	pixels, ok := d.pixels[icon]
 	if !ok {
-		pixels, _ = icon.Pixels()
+		pixels, _ = Pixels(icon, d.inColor)
 		d.pixels[icon] = pixels
 	}
 	if pixels == nil {

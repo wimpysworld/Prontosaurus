@@ -245,9 +245,9 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	if v.drawn != v.doc.revision {
 		v.drawn = v.doc.revision
 		pixels := make([]byte, 0, 4*len(v.doc.screen.Pix))
-		for _, level := range v.doc.screen.Pix {
-			y := panel.Greys[level].(color.Gray).Y
-			pixels = append(pixels, y, y, y, 255)
+		for _, i := range v.doc.screen.Pix {
+			r, g, b, _ := v.doc.screen.Palette[i].RGBA()
+			pixels = append(pixels, byte(r>>8), byte(g>>8), byte(b>>8), 255) //nolint:gosec // Each has 16 bits.
 		}
 		v.image.WritePixels(pixels)
 	}
@@ -267,7 +267,7 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 		return
 	}
 	// The outline is outside the control, so it hides none of its pixels. Two
-	// tones show on every grey.
+	// tones show on every colour.
 	r := v.doc.controls[v.doc.control].Visible
 	r = image.Rectangle{Min: origin.Add(r.Min.Mul(pixel)), Max: origin.Add(r.Max.Mul(pixel))}
 	outline(dst, r.Inset(-line), theme.paper, line)

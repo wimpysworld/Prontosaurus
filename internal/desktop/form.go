@@ -87,6 +87,8 @@ type form struct {
 
 	name, x, y, width, height field
 	list                      picker // The action list of a device.
+	extender                  picker // Only for a colour file.
+	channel                   bw.Text
 	steps                     steps
 	size, problems, detail    bw.Text
 	images                    [2]artwork    // Normal and pressed.
@@ -130,7 +132,11 @@ func (v *form) icon(pressed bool) *ccf.Icon {
 // stops returns the widgets in the order that Tab visits them.
 func (v *form) stops() []guigui.Widget {
 	if v.button() == nil {
-		return append([]guigui.Widget{&v.list}, v.steps.stops()...)
+		stops := append([]guigui.Widget{&v.list}, v.steps.stops()...)
+		if v.doc.file.HasColor() {
+			stops = append([]guigui.Widget{&v.extender}, stops...)
+		}
+		return stops
 	}
 	stops := []guigui.Widget{&v.name.input, &v.x.input, &v.y.input, &v.width.input, &v.height.input}
 	stops = append(stops, v.steps.stops()...)
@@ -154,9 +160,37 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	device := v.doc.shownDevice()
 	a.AddWidget(&v.list)
 	v.list.ring = v.ring
-	v.list.set("Actions of", listsOf(device), v.doc.list, v.doc.selectList)
+	v.list.set("Actions of", v.doc.listsOf(device), v.doc.list, v.doc.selectList)
+	if v.doc.file.HasColor() {
+		v.buildRoute(a, device)
+	}
 	v.buildProblems(a, device)
 	return nil
+}
+
+// buildRoute shows the stored values, because no source from Philips says which
+// extender or channel each one selects.
+func (v *form) buildRoute(a *guigui.ChildAdder, device *ccf.Device) {
+	const highest = 16
+	names := []string{"0, no extender"}
+	for i := 1; i <= highest; i++ {
+		names = append(names, strconv.Itoa(i))
+	}
+	current := int(device.RFExtender)
+	if current > highest {
+		names, current = append(names, strconv.Itoa(current)), len(names)
+	}
+	a.AddWidget(&v.extender)
+	v.extender.ring = v.ring
+	v.extender.set("RF extender, stored value", names, current, func(i int) {
+		v.doc.setExtender(device, uint8(i)) //nolint:gosec // The list is short.
+	})
+	channel := "unknown"
+	if n, ok := v.doc.file.RFChannel(); ok {
+		channel = strconv.Itoa(int(n))
+	}
+	a.AddWidget(&v.channel)
+	setNote(&v.channel, "The value 0 sends infrared with no extender.\n\nRF channel of the file, stored value: "+channel+". You cannot change it here.")
 }
 
 func (v *form) buildProblems(a *guigui.ChildAdder, object any) {
@@ -296,6 +330,11 @@ func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r i
 		p.y += u / 2
 	}
 	if button == nil {
+		if v.doc.file.HasColor() {
+			p.full(&v.extender)
+			p.text(&v.channel)
+			p.y += u / 2
+		}
 		p.full(&v.list)
 	}
 	v.steps.place(p)

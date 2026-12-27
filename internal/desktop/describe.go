@@ -71,6 +71,9 @@ func (d *document) describe() string {
 }
 
 func colours(c ccf.Color) string {
+	if c.Indexed {
+		return fmt.Sprintf("number %d for the text, on number %d", c.Foreground(), c.Background())
+	}
 	return greyNames[c.Foreground()] + " text on " + greyNames[c.Background()]
 }
 
@@ -85,7 +88,7 @@ func (d *document) image(icon *ccf.Icon) string {
 	case others > 1:
 		text += fmt.Sprintf(", shared with %d other controls", others)
 	}
-	if _, err := icon.Pixels(); err != nil {
+	if _, err := panel.Pixels(icon, d.file.HasColor()); err != nil {
 		text += fmt.Sprintf(", not readable (%v)", err)
 	}
 	return text
@@ -130,10 +133,11 @@ func (d *document) action(a *ccf.Action) string {
 	case ccf.ActionDelay:
 		return fmt.Sprintf("Wait %d ms", a.P2)
 	case ccf.ActionKeyAlias:
-		if int64(a.P2) >= int64(len(ccf.KeyNames)) {
+		keys := d.file.KeyNames()
+		if int64(a.P2) >= int64(len(keys)) {
 			return "Press a missing key of " + device
 		}
-		return fmt.Sprintf("Press the %s key of %s", ccf.KeyNames[a.P2], device)
+		return fmt.Sprintf("Press the %s key of %s", keys[a.P2], device)
 	case ccf.ActionDeviceAlias:
 		return "Run the actions of " + device
 	case ccf.ActionTimer:
