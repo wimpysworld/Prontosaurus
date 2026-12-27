@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -55,6 +56,33 @@ func TestSaveRenamedControl(t *testing.T) {
 		}
 		if !reflect.DeepEqual(now.FileHeader, old.FileHeader) || raw(t, now) != raw(t, old) {
 			t.Errorf("member %d changed from %+v to %+v", n, old.FileHeader, now.FileHeader)
+		}
+	}
+}
+
+// TestSaveWindowsComment catches the refusal of a file whose archive comment has
+// the line ends of Windows, and a change of that comment on saving.
+func TestSaveWindowsComment(t *testing.T) {
+	example, err := os.ReadFile("testdata/ng-example.pcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The comment and its length, in two bytes, are the end of the archive.
+	end := len(example) - len(openArchive(t, example).Comment) - 2
+	for _, comment := range []string{"Type:013\r\nVersion:003.000\r\n", "Type:013\r\nVersion:003.001"} {
+		source := slices.Concat(example[:end], []byte{byte(len(comment) & 0xff), 0}, []byte(comment))
+		f, err := Decode(source)
+		if err != nil {
+			t.Errorf("%q: %v", comment, err)
+			continue
+		}
+		f.SetLabel(f.Items[0], []byte("Lamp"))
+		saved, err := f.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := openArchive(t, saved).Comment; got != comment || bytes.Equal(saved, source) {
+			t.Errorf("the archive comment of the edited file is %q, want %q", got, comment)
 		}
 	}
 }

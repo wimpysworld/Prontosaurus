@@ -60,8 +60,7 @@ type Ref[T any] struct {
 	Target  *T
 }
 
-// Variant is the content of the archive comment. No source says which remote
-// each type is.
+// Variant is the content of the archive comment.
 type Variant struct {
 	Type    string // Such as "007".
 	Version string // Such as "003.001".
