@@ -90,6 +90,13 @@ func (c *checker) file(f *File) {
 		c.report(file, "The file names two versions.", keeps,
 			"The archive comment has version %s, and the XML has version %.*q.", f.Version, maxText, version)
 	}
+	// The vendor editors read such a line as the version of the file. Prontosaurus
+	// stops at the free text, as parseComment does.
+	if _, text, _ := strings.Cut(f.Comment, "\nComments:"); strings.Contains(text, "\nVersion:") {
+		c.report(file, "The comment of the file has a line that starts with \"Version:\". The Philips editors can show the file as an empty project.",
+			"The project is intact here. Prontosaurus cannot change this comment, and a save keeps it.",
+			"The free text of the archive comment has a Version line.")
+	}
 	for _, i := range f.Images {
 		c.member(owner{}.child(i, "image", i.ID, ""), "image", i.FileName.Value, i.Member)
 	}
