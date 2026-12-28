@@ -274,6 +274,7 @@ type Action struct {
 	Port     int           // The number of the relay.
 	Command  Value[string] // "Open", "Close" or "Toggle".
 
-	Delay Value[int]    // In milliseconds. A channel macro has one too.
-	Sound Value[string] // The file name.
+	Delay   Value[int]    // In milliseconds. A channel macro has one too.
+	delayID string        // Of the delay in a channel macro. It counts with the ids of the actions.
+	Sound   Value[string] // The file name.
 }

@@ -258,6 +258,9 @@ func (w *writer) action(e *Element, a *Action) {
 				}
 			}
 		}
+		if delay := child(e, "Delay"); delay != nil {
+			w.setID(delay, a.delayID)
+		}
 	}
 }
 
@@ -396,6 +399,14 @@ func (w *writer) attribute(e *Element, text, name, value string) string {
 		return text
 	}
 	return text[:at[2]] + `"` + strings.ReplaceAll(escaper.Replace(value), `"`, "&quot;") + `"` + text[at[3]:]
+}
+
+// setID gives a part of a record another id.
+func (w *writer) setID(e *Element, id string) {
+	if id != e.Attr("Id") {
+		start := Span{Offset: e.Offset, Length: e.Content.Offset - e.Offset}
+		w.Patch(start, w.attribute(e, w.stored(start), "Id", id))
+	}
 }
 
 // refer writes a reference. A zero Ref removes it.

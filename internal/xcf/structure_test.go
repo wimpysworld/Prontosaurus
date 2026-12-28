@@ -55,9 +55,9 @@ func TestAddActivity(t *testing.T) {
 	}
 }
 
-// TestCopiedLibraryID catches two activities that have a library entry with the
-// same id after a copy, which no real file has.
-func TestCopiedLibraryID(t *testing.T) {
+// TestCopiedIDs catches an activity and its copy that use the same id for a library
+// entry or an action. No real file does this.
+func TestCopiedIDs(t *testing.T) {
 	f, err := Decode(readExample(t))
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +70,41 @@ func TestCopiedLibraryID(t *testing.T) {
 	if f, err = Decode(data); err != nil {
 		t.Fatal(err)
 	}
-	old, got := f.Activities[1].Libraries, f.Activities[2].Libraries
-	if len(old) != 1 || len(got) != 1 || old[0].ID == got[0].ID || got[0].Member != old[0].Member {
-		t.Errorf("the activities have the libraries %v and %v, want two entries with their own ids and one file", old, got)
+	users := map[string]*Activity{}
+	var visit func(a *Activity, parent *Element)
+	visit = func(a *Activity, parent *Element) {
+		for _, e := range parent.Children {
+			kind := "action"
+			switch parent.Name {
+			case "Includes":
+				kind = "library"
+				fallthrough
+			case "ActionList", "Start", "End", ActionChannelMacro:
+				if id := e.Attr("Id"); id != "" {
+					if by := users[kind+id]; by != nil && by != a {
+						t.Errorf("two activities have the %s %s %s", kind, e.Name, id)
+					}
+					users[kind+id] = a
+				}
+			}
+			visit(a, e)
+		}
+	}
+	for _, a := range f.Activities {
+		visit(a, a.Element)
+	}
+}
+
+// TestSwitchFirmKey catches a switch that removes the own actions of a firm key,
+// because the vendor editors then drop the firm key.
+func TestSwitchFirmKey(t *testing.T) {
+	f, err := Decode(readExample(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := f.Activities[1].Keys
+	at := slices.IndexFunc(keys, func(k *Key) bool { return k.Kind == KeyFirm })
+	if k := keys[at-1]; k.Kind != KeyHard || k.KeyID.Value != keys[at].KeyID.Value || f.CannotSwitch(k) == "" {
+		t.Error("the hard key record of the firm key can use the actions of the system activity")
 	}
 }

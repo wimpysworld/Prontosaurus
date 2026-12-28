@@ -210,10 +210,7 @@ func (w *writer) libraries(a *Activity) {
 	for _, l := range a.Libraries {
 		if l.Element != nil {
 			kept[l.Element] = true
-			if e := l.Element; l.ID != e.Attr("Id") {
-				start := Span{Offset: e.Offset, Length: e.Content.Offset - e.Offset}
-				w.Patch(start, w.attribute(e, w.stored(start), "Id", l.ID))
-			}
+			w.setID(l.Element, l.ID)
 			continue
 		}
 		if list == nil || !w.canChange(a.Element, name) {

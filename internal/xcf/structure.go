@@ -61,7 +61,7 @@ const actionID = "action"
 func (f *File) highest(parent *Element) {
 	for _, e := range parent.Children {
 		kind := e.Name
-		if slices.Contains([]string{"ActionList", "Start", "End"}, parent.Name) {
+		if slices.Contains([]string{"ActionList", "Start", "End", ActionChannelMacro}, parent.Name) {
 			kind = actionID
 		}
 		id, _ := strconv.Atoi(e.Attr("Id"))
@@ -410,11 +410,16 @@ func (c *copier) action(old *Action, ids map[string]string, within string) *Acti
 		return nil
 	}
 	a := *old
-	key := within + old.ID
-	if ids[key] == "" {
-		ids[key] = c.file.newID(actionID)
+	newID := func(key string) string {
+		if ids[key] == "" {
+			ids[key] = c.file.newID(actionID)
+		}
+		return ids[key]
 	}
-	a.ID = ids[key]
+	a.ID = newID(within + old.ID)
+	if old.delayID != "" {
+		a.delayID = newID("Delay " + old.delayID)
+	}
 	a.Start, a.End = c.action(old.Start, ids, "Start "), c.action(old.End, ids, "End ")
 	c.actions = append(c.actions, &a)
 	return &a

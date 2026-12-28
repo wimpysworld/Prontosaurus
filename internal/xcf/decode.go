@@ -456,6 +456,9 @@ func (d *decoder) action(e *Element) *Action {
 		a.Start = d.within(e, "Start")
 		a.End = d.within(e, "End")
 		a.Delay = value(d, e, "Delay", strconv.Atoi)
+		if delay := e.Child("Delay"); delay != nil {
+			a.delayID = delay.Attr("Id")
+		}
 	case ActionRelay:
 		a.Extender = ref(e, "ExtenderId", d.extenders)
 		if port := e.Child("ExtenderPort"); port != nil {

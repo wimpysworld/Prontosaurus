@@ -148,8 +148,12 @@ func (f *File) NewAction(owner any, old *Action, a Action) (*Action, error) {
 // CannotSwitch says why SwitchKey cannot change a key, or returns an empty string.
 func (f *File) CannotSwitch(k *Key) string {
 	for _, a := range f.Activities {
-		if a.Kind == "System" && slices.Contains(a.Keys, k) {
+		switch {
+		case !slices.Contains(a.Keys, k):
+		case a.Kind == "System":
 			return "it is the key of the system activity"
+		case k.NoPunchThrough && slices.ContainsFunc(a.Keys, func(o *Key) bool { return o.Kind == KeyFirm && o.KeyID.Value == k.KeyID.Value }):
+			return "ProntoEdit Professional would then remove the firm key from the screen"
 		}
 	}
 	names := func(e *Element) (all []string) {
