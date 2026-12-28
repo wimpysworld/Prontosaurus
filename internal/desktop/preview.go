@@ -150,7 +150,7 @@ func (v *screen) hold(c *guigui.Context, b *guigui.WidgetBounds) {
 // under returns the button or the hard key at the pointer.
 func (v *screen) under(c *guigui.Context, b *guigui.WidgetBounds) (pressKind, int) {
 	at := image.Pt(ebiten.CursorPosition())
-	if !b.IsHitAtCursor() || at.In(v.cover) {
+	if !b.IsHitAtCursor() {
 		return pressNone, -1
 	}
 	if i := v.keyAtCursor(b); i >= 0 {

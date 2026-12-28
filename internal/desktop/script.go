@@ -21,7 +21,6 @@ type scriptView struct {
 	guigui.DefaultWidget
 	doc     *document.Document
 	ring    bool
-	top     int // The room for the messages about the file.
 	turn    func(again bool)
 	command func(c *guigui.Context) bool
 
@@ -254,7 +253,7 @@ func (v *scriptView) caretText() string {
 func (v *scriptView) split(c *guigui.Context, r image.Rectangle) (head, reason, body image.Rectangle) {
 	head, reason, body = r, r, r
 	head.Max.Y = r.Min.Y + 11*bw.UnitSize(c)/9
-	reason.Min.Y = head.Max.Y + v.top
+	reason.Min.Y = head.Max.Y
 	reason.Max.Y = reason.Min.Y
 	if v.failure() != "" {
 		reason.Max.Y += v.reason.Measure(c, guigui.FixedWidthConstraints(v.words(c, reason).Dx())).Y + 4*bw.UnitSize(c)/9
@@ -326,7 +325,6 @@ func (v *scriptView) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBoun
 }
 
 func (v *scriptView) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteInt(v.top)
 	k.WriteString(v.failure())
 	if text := v.shown(); text != nil {
 		k.WriteInt(int(text.view.y))

@@ -332,9 +332,12 @@ func (d *Document) SetPressed(pressed bool) {
 }
 
 func (d *Document) draw() {
-	d.Screen = d.format.draw(d.Shown, d.Controls, func(i int) bool { return d.Pressed || i == d.held-1 })
+	d.Screen = d.format.draw(d.Shown, d.Controls, d.shownPressed)
 	d.Revision++
 }
+
+// shownPressed reports whether the control with an index shows as pressed.
+func (d *Document) shownPressed(i int) bool { return d.Pressed || i == d.held-1 }
 
 // Settled reports whether the selection and the document can change now. Each
 // method that selects something for the person asks it first.

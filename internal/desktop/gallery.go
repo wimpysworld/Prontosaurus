@@ -555,7 +555,7 @@ func (h *held) writeState(k *guigui.StateKeyWriter) {
 // release over the panel.
 func (v *screen) carry(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
 	h, cursor := &v.held, image.Pt(ebiten.CursorPosition())
-	h.over = b.IsHitAtCursor() && !cursor.In(v.cover)
+	h.over = b.IsHitAtCursor()
 	h.drops = h.over && cursor.In(v.glass(c, b)) && !v.doc.Shown.IsZero()
 	size := h.picture.Bounds().Size()
 	h.at = nativePixel(cursor, v.origin(b), v.pixel(c)).Sub(size.Div(2))

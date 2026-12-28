@@ -136,6 +136,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.previews())
 	k.WriteInt(w.left)
 	k.WriteInt(w.right)
+	k.WriteBool(ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)) // For divide.
 }
 
 func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
@@ -163,7 +164,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	if right {
 		a.AddWidget(w.rightPane())
 	}
-	w.buildMessages(a) // Over the canvas.
+	w.buildMessages(a)
 	a.AddWidget(&w.status)
 	// The splitters come after the panes that they cover.
 	if left {
@@ -1140,11 +1141,11 @@ func (w *window) useTheme(c *guigui.Context, t settings.Theme) {
 	w.keep(func(s *settings.Settings) { s.Theme = t })
 }
 
-// areas are the parts of the window. The message about a file goes over the top
-// of the canvas, and the list of problems goes above the status line.
+// areas are the parts of the window from the top. The messages and the list of
+// problems take their room from the panes.
 type areas struct {
-	bar, tools, body, problems, status image.Rectangle
-	left, middle, right                image.Rectangle // The parts of body.
+	bar, tools, messages, body, problems, status image.Rectangle
+	left, middle, right                          image.Rectangle // The parts of body.
 }
 
 func lineWidth(c *guigui.Context) int { return max(1, int(c.Scale())) }
@@ -1152,16 +1153,29 @@ func lineWidth(c *guigui.Context) int { return max(1, int(c.Scale())) }
 func (w *window) divide(c *guigui.Context, r image.Rectangle) {
 	u := bw.UnitSize(c)
 	a := &w.areas
-	*a = areas{r, r, r, r, r, r, r, r}
+	messages, problems := a.messages.Dy(), a.problems.Dy()
+	// A press can close a message or change the problems, and the panes must not
+	// move under the pointer while it is down.
+	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+		messages, problems = 0, 0
+		for _, v := range w.banners() {
+			_, height := v.place(c, r.Dx(), func(guigui.Widget, image.Rectangle) {})
+			messages += height
+		}
+		if w.showsProblems() {
+			// The messages can leave little room, and the panes need some of it.
+			most := min(240*u/27, r.Dy()/2, r.Dy()-7*u/2-messages-200*u/27)
+			problems = max(120*u/27, min(w.problems.height(c, r.Dx()), most))
+		}
+	}
+	*a = areas{r, r, r, r, r, r, r, r, r}
 	a.bar.Max.Y = r.Min.Y + u
 	a.tools.Min.Y = a.bar.Max.Y
 	a.tools.Max.Y = a.tools.Min.Y + 3*u/2
+	a.messages.Min.Y, a.messages.Max.Y = a.tools.Max.Y, a.tools.Max.Y+messages
 	a.status.Min.Y = r.Max.Y - u
-	a.problems.Min.Y, a.problems.Max.Y = a.status.Min.Y, a.status.Min.Y
-	if w.showsProblems() {
-		a.problems.Min.Y = max(a.tools.Max.Y, a.status.Min.Y-min(240*u/27, r.Dy()/2))
-	}
-	a.body.Min.Y, a.body.Max.Y = a.tools.Max.Y, a.problems.Min.Y
+	a.problems.Min.Y, a.problems.Max.Y = a.status.Min.Y-problems, a.status.Min.Y
+	a.body.Min.Y, a.body.Max.Y = a.messages.Max.Y, a.problems.Min.Y
 	left, right := w.widths(c, w.left, w.right)
 	a.left, a.middle, a.right = a.body, a.body, a.body
 	a.left.Max.X = a.body.Min.X + left
@@ -1176,25 +1190,12 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	tools := a.tools
 	tools.Max.Y -= line
 	l.LayoutWidget(&w.tools, tools)
-	w.start.top, w.canvas.top, w.codes.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, 0, image.Rectangle{}
-	bars := 0 // The height of the message bars.
+	message := a.messages
 	for _, v := range w.banners() {
-		bar := a.middle
-		bar.Min.Y += bars
-		if w.inCodes || w.inScript {
-			bar.Min.Y += 11 * bw.UnitSize(c) / 9
-		} else if !w.doc.File().IsZero() {
-			bar.Min.Y += w.canvas.head(c)
-		}
-		closed, height := v.heights(c, bar.Dx())
-		bar.Max.Y = bar.Min.Y + height
-		if v == &w.readOnly { // It never goes away, so it must not hide the remote.
-			w.canvas.top = closed
-		}
-		bars += height
-		w.start.top, w.codes.top, w.script.top = bars, bars, bars
-		w.canvas.screen.cover = w.canvas.screen.cover.Union(bar)
-		l.LayoutWidget(v, bar)
+		_, height := v.place(c, message.Dx(), func(guigui.Widget, image.Rectangle) {})
+		message.Max.Y = message.Min.Y + height
+		l.LayoutWidget(v, message)
+		message.Min.Y = message.Max.Y
 	}
 	l.LayoutWidget(&w.start, a.body)
 	l.LayoutWidget(&w.canvas, a.middle)

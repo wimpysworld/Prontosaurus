@@ -10,6 +10,7 @@ import (
 type properties struct {
 	guigui.DefaultWidget
 	doc    *document.Document
+	codes  bool      // The Codes view is in the middle.
 	shown  inspected // The selection that the scroll position belongs to.
 	header paneHeader
 	view   scroller
@@ -33,6 +34,8 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	v.header.title = "Properties"
 	if v.form.script != nil {
 		v.header.title = "Script"
+	} else if v.codes {
+		v.header.title = "Infrared code"
 	}
 	v.form.doc, v.form.steps.doc, v.form.scroll = v.doc, v.doc, &v.view
 	v.view.content = &v.form
@@ -50,5 +53,9 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 }
 
 func (v *properties) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	v.view.head = 0
+	if v.codes {
+		v.view.head = v.form.actionsTop()
+	}
 	l.LayoutWidget(&v.view, v.header.place(c, b.Bounds(), l))
 }

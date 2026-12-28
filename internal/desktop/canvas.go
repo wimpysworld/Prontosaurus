@@ -28,7 +28,6 @@ type canvas struct {
 	strip  strip
 	scroll bw.Panel
 	screen screen
-	top    int // The room for the message about a read-only file.
 }
 
 func (v *canvas) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -75,14 +74,13 @@ func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	area := b.Bounds()
 	tools := area
 	tools.Max.Y = area.Min.Y + v.head(c)
-	area.Min.Y = tools.Max.Y + v.top
+	area.Min.Y = tools.Max.Y
 	if !showsRemote(v.doc) {
 		l.LayoutWidget(&v.note, area.Inset(bw.UnitSize(c)/2))
 		return
 	}
 	l.LayoutWidget(&v.strip, tools)
 	v.screen.arrange(c, area.Size())
-	v.screen.hidden = max(0, v.screen.cover.Max.Y-area.Min.Y)
 	v.screen.follows(c)
 	l.LayoutWidget(&v.scroll, area)
 }
@@ -97,13 +95,17 @@ type screen struct {
 	fit    bool      // arrange chooses the zoom.
 	plain  bool      // The screen without the outline of the remote.
 	image  *ebiten.Image
-	drawn  uint64 // The revision in image.
+	outer  *ebiten.Image     // The controls that cross the edge of the screen, or nil.
+	reach  image.Point       // The corner of outer on the panel.
+	cut    []image.Rectangle // The places of those controls.
+	drawn  uint64            // The revision in image and outer.
 	ring   bool
 
 	keys   []remoteKey // The keys of the outline, and then the rows of the card.
 	placed int         // How many of them are on the outline.
 	card   keyCard
-	note   bw.Text // For a device without a panel.
+	note   bw.Text  // For a device without a panel.
+	thumbs [2]thumb // At the right and at the bottom.
 	tip    tip
 	over   int     // The index of the key at the pointer, or -1.
 	turned float64 // The part of a zoom step that the wheel made.
@@ -113,9 +115,7 @@ type screen struct {
 	remote image.Rectangle // The outline, or the screen alone.
 	corner image.Point     // The corner of the panel.
 
-	cover  image.Rectangle // Where a message bar lies over the canvas.
-	hidden int             // The height of the part of the view under cover.
-	seen   seen            // What follows brought into view last.
+	seen seen // What follows brought into view last.
 
 	marks     marks
 	press     press
@@ -153,6 +153,10 @@ func (v *screen) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		setText(&v.note, v.note.Value(), theme.ink, 1, true)
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
+	}
+	for i := range v.thumbs { // Above the texts of the card.
+		a.AddWidget(&v.thumbs[i])
+		c.SetPassthrough(&v.thumbs[i], true)
 	}
 	if v.tip.shown() {
 		a.AddWidget(&v.tip)
@@ -203,7 +207,7 @@ func (v *screen) pickKey(k *remoteKey) {
 // pointer, or -1.
 func (v *screen) keyAtCursor(b *guigui.WidgetBounds) int {
 	cursor := image.Pt(ebiten.CursorPosition())
-	if !b.IsHitAtCursor() || cursor.In(v.cover) {
+	if !b.IsHitAtCursor() {
 		return -1
 	}
 	at := cursor.Sub(b.Bounds().Min)
@@ -392,6 +396,17 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	if v.drawn != v.doc.Revision {
 		v.drawn = v.doc.Revision
 		v.image.WritePixels(v.doc.Screen.Pix)
+		if v.outer != nil {
+			v.outer.Deallocate()
+			v.outer = nil
+		}
+		var outer *image.RGBA
+		if outer, v.cut = v.doc.Outside(); outer != nil {
+			v.outer, v.reach = ebiten.NewImageFromImage(outer), outer.Rect.Min
+		}
+	}
+	if v.try == nil { // The preview shows only what the remote shows.
+		v.drawOutside(c, dst, glass.Min)
 	}
 	var op ebiten.DrawImageOptions
 	op.GeoM.Scale(float64(v.pixel(c)), float64(v.pixel(c)))

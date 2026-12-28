@@ -21,8 +21,7 @@ import (
 type codesView struct {
 	guigui.DefaultWidget
 	ring bool
-	top  int  // The room for the messages about the file.
-	show bool // The inspector must scroll to the action of the selected row.
+	show bool // The inspector must scroll to the actions and the selected one.
 	// locks says why the codes of this kind of file do not show, or is empty.
 	locks string
 
@@ -105,7 +104,7 @@ func (v *codesView) split(c *guigui.Context, r image.Rectangle) (tools, heads, r
 	u := bw.UnitSize(c)
 	tools, heads, rows = r, r, r
 	tools.Max.Y = r.Min.Y + 11*u/9
-	heads.Min.Y = tools.Max.Y + v.top
+	heads.Min.Y = tools.Max.Y
 	heads.Max.Y = heads.Min.Y
 	if len(v.rows.shown) > 0 {
 		heads.Max.Y += u
@@ -169,7 +168,6 @@ func (v *codesView) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.
 }
 
 func (v *codesView) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteInt(v.top)
 	k.WriteBool(len(v.rows.shown) > 0)
 }
 
@@ -375,6 +373,7 @@ func (w *window) buildCodes(c *guigui.Context) {
 	v := &w.codes
 	v.ring, v.search.command, v.rows.scroll = w.ring, w.command, &v.view
 	v.locks = w.doc.CannotListCodes(false)
+	w.properties.codes = w.inCodes
 	if w.inCodes {
 		v.rows.update(&w.doc, v.search.Value())
 	}
@@ -408,6 +407,7 @@ func (w *window) turnView(id commandID) {
 		v := &w.codes
 		v.rows.update(&w.doc, v.search.Value())
 		v.rows.follow = v.rows.at >= 0
+		v.show = v.rows.follow
 		w.focus = &v.search
 		if len(v.rows.shown) > 0 {
 			w.focus = &v.rows
@@ -431,7 +431,19 @@ func (w *window) pickCode(i int) {
 	w.codes.show = true
 }
 
-// showCode scrolls the inspector to the action of the row that the person chose.
+// actionsTop returns the place of the group with the actions in the form, or 0.
+func (v *form) actionsTop() int {
+	_, actions := v.titles()
+	for i := range v.groups.used {
+		if g := v.groups.all.At(i); g.title == actions {
+			return v.bounds[g].Min.Y
+		}
+	}
+	return 0
+}
+
+// showCode scrolls the inspector to the actions, and to the one of the row that the
+// person chose.
 func (w *window) showCode(c *guigui.Context) {
 	if !w.codes.show {
 		return
@@ -440,8 +452,11 @@ func (w *window) showCode(c *guigui.Context) {
 	form := &w.properties.form
 	list := &form.steps.list
 	if r, ok := form.bounds[list]; ok && list.at >= 0 {
-		r.Min.Y += list.row(c, list.at).Min.Y
-		w.properties.view.show(r, bw.UnitSize(c)/3)
+		view := &w.properties.view
+		view.head = form.actionsTop()
+		view.y = float64(view.head)
+		view.limit()
+		view.show(list.row(c, list.at).Add(r.Min), bw.UnitSize(c)/3)
 	}
 }
 

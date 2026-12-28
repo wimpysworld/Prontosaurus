@@ -158,12 +158,11 @@ func scaled(r image.Rectangle, origin image.Point, pixel int) image.Rectangle {
 func (v *screen) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	l.LayoutWidget(&v.tip, b.Bounds())
 	l.LayoutWidget(&v.label, v.labelBounds(c, b))
+	v.placeThumbs(c, b, l)
 	at := b.Bounds().Min
 	if v.doc.Shown.IsZero() {
 		// The panel can be larger than the view.
-		view := b.VisibleBounds()
-		view.Min.Y += v.hidden
-		l.LayoutWidget(&v.note, v.glass(c, b).Intersect(view).Inset(bw.UnitSize(c)/2))
+		l.LayoutWidget(&v.note, v.glass(c, b).Intersect(b.VisibleBounds()).Inset(bw.UnitSize(c)/2))
 	}
 	if v.placed == len(v.keys) {
 		return
@@ -185,6 +184,29 @@ func (v *screen) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		l.LayoutWidget(card.names.At(i), name)
 		l.LayoutWidget(card.counts.At(i), count)
 	}
+}
+
+// placeThumbs puts a thumb on each side of the view where the canvas scrolls.
+func (v *screen) placeThumbs(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	u, all, view := bw.UnitSize(c), b.Bounds(), b.VisibleBounds()
+	wide, gap := 5*u/27, 2*u/27
+	// along returns the start and the end of a thumb. The canvas starts at from.
+	along := func(from, size, start, room int) (int, int) {
+		length := max(room*room/size, u)
+		start += (room - length) * (start - from) / (size - room)
+		return start, start + length
+	}
+	var right, bottom image.Rectangle
+	if all.Dy() > view.Dy() {
+		right.Min.X, right.Max.X = view.Max.X-gap-wide, view.Max.X-gap
+		right.Min.Y, right.Max.Y = along(all.Min.Y, all.Dy(), view.Min.Y, view.Dy())
+	}
+	if all.Dx() > view.Dx() {
+		bottom.Min.Y, bottom.Max.Y = view.Max.Y-gap-wide, view.Max.Y-gap
+		bottom.Min.X, bottom.Max.X = along(all.Min.X, all.Dx(), view.Min.X, view.Dx())
+	}
+	l.LayoutWidget(&v.thumbs[0], right)
+	l.LayoutWidget(&v.thumbs[1], bottom)
 }
 
 // glass returns the place of the screen of the remote.
@@ -253,4 +275,21 @@ func (v *screen) drawRemote(c *guigui.Context, b *guigui.WidgetBounds, dst *ebit
 		drawIconIn(c, dst, "key", r, theme.ink)
 	}
 	box(c, dst, rows, nil, theme.edge, 2*u/9, float64(line))
+}
+
+// drawOutside draws the parts of the controls that are outside the screen. The
+// screen comes later and covers the rest. The panel starts at origin.
+func (v *screen) drawOutside(c *guigui.Context, dst *ebiten.Image, origin image.Point) {
+	if v.outer == nil {
+		return
+	}
+	at := origin.Add(v.reach.Mul(v.pixel(c)))
+	var op ebiten.DrawImageOptions
+	op.GeoM.Scale(float64(v.pixel(c)), float64(v.pixel(c)))
+	op.GeoM.Translate(float64(at.X), float64(at.Y))
+	op.ColorScale.ScaleAlpha(0.55)
+	dst.DrawImage(v.outer, &op)
+	for _, r := range v.cut {
+		dashedBorder(c, dst, scaled(r, origin, v.pixel(c)), theme.warning.fill, 0, float32(margin(c)/4))
+	}
 }

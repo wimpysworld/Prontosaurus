@@ -32,7 +32,6 @@ type start struct {
 	recent        []recentFile
 	pick, forget  func(path string)
 	ring          bool
-	top           int // The height of the message bar over the screen.
 
 	title, about      bw.Text
 	buttons           [3]choice
@@ -148,7 +147,7 @@ func (v *start) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chil
 	about := v.about.Measure(c, guigui.FixedWidthConstraints(left)).Y
 	title, drop := 34*u/27, 50*u/27
 	height := title + u/3 + about + u/3 + u/2 + 3*(2*u+u/3) + u/2 + drop
-	top := r.Min.Y + max(v.top+u/3, min(2*u, r.Dy()-height))
+	top := r.Min.Y + max(u/3, min(2*u, (r.Dy()-height)/2))
 
 	y := top
 	l.LayoutWidget(&v.title, image.Rect(x, y, x+left, y+title))
@@ -187,7 +186,7 @@ func (v *start) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chil
 func (v *start) Draw(c *guigui.Context, _ *guigui.WidgetBounds, dst *ebiten.Image) {
 	u := bw.UnitSize(c)
 	border(c, dst, v.box, theme.edge, 2*u/9, 1)
-	dashedBorder(c, dst, v.drop, theme.edge, u/3)
+	dashedBorder(c, dst, v.drop, theme.edge, u/3, float32(1.5*c.Scale()))
 	icon := v.drop
 	icon.Min.X += u / 2
 	icon.Max.X = icon.Min.X + 2*u/3
@@ -196,9 +195,9 @@ func (v *start) Draw(c *guigui.Context, _ *guigui.WidgetBounds, dst *ebiten.Imag
 
 // dashedBorder draws each dash as a line of its own, because a stroke of
 // Ebitengine has no dashes.
-func dashedBorder(c *guigui.Context, dst *ebiten.Image, r image.Rectangle, clr color.Color, radius int) {
+func dashedBorder(c *guigui.Context, dst *ebiten.Image, r image.Rectangle, clr color.Color, radius int, width float32) {
 	var path vector.Path
-	x0, y0, x1, y1 := float32(r.Min.X)+0.75, float32(r.Min.Y)+0.75, float32(r.Max.X)-0.75, float32(r.Max.Y)-0.75
+	x0, y0, x1, y1 := float32(r.Min.X)+width/2, float32(r.Min.Y)+width/2, float32(r.Max.X)-width/2, float32(r.Max.Y)-width/2
 	corner, dash := float32(radius), float32(bw.UnitSize(c))/6
 	side := func(ax, ay, bx, by float32) {
 		dx, dy := bx-ax, by-ay
@@ -223,7 +222,7 @@ func dashedBorder(c *guigui.Context, dst *ebiten.Image, r image.Rectangle, clr c
 	var op vector.DrawPathOptions
 	op.AntiAlias = true
 	op.ColorScale.ScaleWithColor(clr)
-	vector.StrokePath(dst, &path, &vector.StrokeOptions{Width: float32(1.5 * c.Scale())}, &op)
+	vector.StrokePath(dst, &path, &vector.StrokeOptions{Width: width}, &op)
 }
 
 // stack puts the texts that are not empty under each other, in the middle of

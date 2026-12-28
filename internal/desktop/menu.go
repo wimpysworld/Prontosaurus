@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/guigui-gui/guigui"
@@ -192,7 +193,8 @@ func (v *menu) placeLines(c *guigui.Context) {
 	v.scrollTo(v.scroll)
 }
 
-// itemsWidth returns the width of the longest item.
+// itemsWidth returns the width of the longest item, which is not without a limit: a
+// name of a file can be very long.
 func (v *menu) itemsWidth(c *guigui.Context) int {
 	u, longest := bw.UnitSize(c), 0
 	measure := func(t *bw.Text, value string) int {
@@ -206,7 +208,7 @@ func (v *menu) itemsWidth(c *guigui.Context) int {
 		}
 		longest = max(longest, width)
 	}
-	return longest
+	return min(longest, 12*u)
 }
 
 // height is that of the whole list.
@@ -436,6 +438,10 @@ type menuRow struct {
 	lit        bool
 	start      int // The height of the separator.
 	text, keys bw.Text
+
+	ruler bw.Text // Measures a text. It has no bounds.
+	short string  // The text of the item that fits, from the last Layout.
+	full  string  // The text that short belongs to.
 }
 
 func (v *menuRow) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -443,11 +449,16 @@ func (v *menuRow) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(v.item.rule)
 	k.WriteBool(v.item.checked)
 	k.WriteBool(v.item.off)
+	k.WriteString(v.short)
 }
 
 func (v *menuRow) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&v.text)
 	a.AddWidget(&v.keys)
+	a.AddWidget(&v.ruler)
+	if v.full != v.item.text {
+		v.full, v.short = v.item.text, v.item.text
+	}
 	ink, subtle := theme.ink, theme.subtle
 	switch {
 	case v.item.off:
@@ -458,7 +469,7 @@ func (v *menuRow) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	if v.item.heading {
 		setText(&v.text, v.item.text, theme.subtle, 0.875, true)
 	} else {
-		setText(&v.text, v.item.text, ink, 1, false)
+		setText(&v.text, v.short, ink, 1, false)
 	}
 	setText(&v.keys, v.item.keys, subtle, 0.875, false)
 	v.text.SetEllipsisString("…")
@@ -479,6 +490,26 @@ func (v *menuRow) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Ch
 	}
 	l.LayoutWidget(&v.text, text)
 	l.LayoutWidget(&v.keys, keys)
+	if !v.item.heading {
+		v.short = v.cut(c, text.Dx())
+	}
+}
+
+// cut returns the text of the item with "…" in place of its middle, when it is
+// wider than the room.
+func (v *menuRow) cut(c *guigui.Context, room int) string {
+	fits := func(s string) bool {
+		setText(&v.ruler, s, theme.ink, 1, false)
+		return v.ruler.Measure(c, guigui.Constraints{}).X <= room
+	}
+	if fits(v.full) {
+		return v.full
+	}
+	letters := []rune(v.full)
+	short := func(n int) string { // With n letters at each side.
+		return string(letters[:n]) + "…" + string(letters[len(letters)-n:])
+	}
+	return short(max(0, sort.Search(len(letters)/2, func(n int) bool { return !fits(short(n)) })-1))
 }
 
 func (v *menuRow) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {

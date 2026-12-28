@@ -118,6 +118,15 @@ func (v *problems) split(c *guigui.Context, r image.Rectangle) (header, heads, r
 	return header, heads, rows
 }
 
+// height returns the height of the list with all its rows.
+func (v *problems) height(c *guigui.Context, width int) int {
+	_, _, rows := v.split(c, image.Rectangle{})
+	if len(v.list) > 0 {
+		rows.Min.Y += v.rows.Measure(c, guigui.FixedWidthConstraints(width)).Y
+	}
+	return rows.Min.Y
+}
+
 // problemColumns returns the places of the texts of a row, without the
 // padding.
 func problemColumns(c *guigui.Context, r image.Rectangle) [3]image.Rectangle {
