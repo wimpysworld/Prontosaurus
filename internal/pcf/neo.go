@@ -394,7 +394,11 @@ func (d *decoder) neoItem(i *Item) {
 	}
 	x, y := number("position_x", -0x8000, 0x7fff), number("position_y", -0x8000, 0x7fff)
 	i.Position = Value[Point]{x.Span, Point{x.Value, y.Value - d.variant.top()}}
-	width, height := number("dimension_width", 0, 0x7fff), number("dimension_height", 0, 0x7fff)
+	smallest := 0
+	if ipronto { // A real file has panels without an image that have the size -1.
+		smallest = -1
+	}
+	width, height := number("dimension_width", smallest, 0x7fff), number("dimension_height", smallest, 0x7fff)
 	i.Size = Value[Size]{width.Span, Size{width.Value, height.Value}}
 	if i.BitmapNormal = ref(d, e, "bitmap_normal", d.bitmaps); i.Kind == ItemPanel {
 		if i.BitmapNormal.Element != nil {

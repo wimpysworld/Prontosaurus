@@ -97,7 +97,7 @@ func (f *ng) button(control ID) ID {
 
 func (f *ng) bounds(control ID) (at, size image.Point) {
 	if i, ok := control.record.(*pcf.Item); ok {
-		return image.Point(i.Position.Value), image.Pt(i.Size.Value.Width, i.Size.Value.Height)
+		return i.Bounds().Min, i.Bounds().Size()
 	}
 	return at, size
 }
@@ -105,7 +105,10 @@ func (f *ng) bounds(control ID) (at, size image.Point) {
 func (f *ng) put(control ID, at, size image.Point) changes {
 	i := control.record.(*pcf.Item)
 	undo := changes{keep(&i.Position), keep(&i.Size)}
-	i.Position.Value, i.Size.Value = pcf.Point(at), pcf.Size{Width: size.X, Height: size.Y}
+	if _, old := f.bounds(control); size != old { // A move keeps a size of -1.
+		i.Size.Value = pcf.Size{Width: size.X, Height: size.Y}
+	}
+	i.Position.Value = pcf.Point(at)
 	return undo
 }
 

@@ -21,7 +21,11 @@
 // error or diagnostic quotes them. Do not print File.XML, File.Root or an Element.
 package pcf
 
-import "github.com/wimpysworld/Prontosaurus/internal/archive"
+import (
+	"image"
+
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
+)
 
 // These types belong to all formats. In a new record, a Span is where the text
 // that the record starts from has the value.
@@ -201,6 +205,13 @@ type Item struct {
 	NoFill           bool        // The page shows through a panel. Only version 4.1 has it.
 	System           bool        // A system function (GID) takes the place of the actions.
 	Script           string      // Buttons of version 4.1 only. It has its stored line ends.
+}
+
+// Bounds returns the space of the item on its page. A width or a height of -1,
+// which real iPronto files have, covers nothing.
+func (i *Item) Bounds() image.Rectangle {
+	at := image.Point(i.Position.Value)
+	return image.Rectangle{Min: at, Max: at.Add(image.Pt(max(0, i.Size.Value.Width), max(0, i.Size.Value.Height)))}
 }
 
 // Key kinds, which are the names of the elements.
