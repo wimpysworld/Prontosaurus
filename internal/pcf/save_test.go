@@ -87,6 +87,50 @@ func TestSaveWindowsComment(t *testing.T) {
 	}
 }
 
+// TestSaveUnknownTimerRecord catches the loss of a record with an unknown
+// meaning in a file without a timer.
+func TestSaveUnknownTimerRecord(t *testing.T) {
+	const unknown = "<UserTimers>\n<FOO id=\"1\">keep me</FOO>\n</UserTimers>\n"
+	f := decoded(t, withXML(t, "testdata/ng-example.pcf", func(xml string) string {
+		return strings.Replace(xml, "<Roots>", unknown+"<Roots>", 1)
+	}))
+	f.SetText(&f.Items[0].Label, []byte("Lamp"))
+	if saved := decoded(t, encoded(t, f)); !strings.Contains(string(saved.XML), unknown) {
+		t.Errorf("the saved file does not have %q", unknown)
+	}
+}
+
+// withXML returns an archive with another ConfigEdit.xml.
+func withXML(t *testing.T, path string, change func(string) string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := openArchive(t, data)
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	for _, f := range r.File {
+		if f.Name != "/ConfigEdit.xml" {
+			if err := w.Copy(f); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		member, err := w.Create(f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(member, change(content(t, f))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(w.SetComment(r.Comment), w.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
 func openArchive(t *testing.T, data []byte) *zip.Reader {
 	t.Helper()
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
