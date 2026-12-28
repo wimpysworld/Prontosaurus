@@ -1,7 +1,9 @@
 package xcf
 
 import (
+	"bytes"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -107,4 +109,40 @@ func TestSwitchFirmKey(t *testing.T) {
 	if k := keys[at-1]; k.Kind != KeyHard || k.KeyID.Value != keys[at].KeyID.Value || f.CannotSwitch(k) == "" {
 		t.Error("the hard key record of the firm key can use the actions of the system activity")
 	}
+}
+
+// TestRetargetJump catches a jump with a transition that cannot get another target,
+// or that loses the transition.
+func TestRetargetJump(t *testing.T) {
+	f, err := Decode(change(t, readExample(t), func(_ string, data []byte) []byte {
+		return bytes.Replace(data, []byte("</PageId>"), []byte("</PageId><TransitionMode>None</TransitionMode>"), 1)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := f.Activities[1]
+	p, _ := f.AddPage(a, "Other")
+	for i := range f.items() {
+		for n, old := range i.Actions {
+			if old.TransitionMode.Value == "" {
+				continue
+			}
+			step, err := f.NewAction(i, old, Action{Kind: old.Kind, Jump: old.Jump, Activity: Ref[Activity]{Target: a}, Page: Ref[Page]{Target: p}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			actions := slices.Clone(i.Actions)
+			actions[n] = step
+			f.SetActions(i, actions)
+			data, err := f.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(read(t, openZIP(t, data).File[0].Open), "<PageId>"+p.ID+"</PageId><TransitionMode>None</TransitionMode>") {
+				t.Error("the saved jump does not have the new page and the old transition")
+			}
+			return
+		}
+	}
+	t.Fatal("the example has no page jump")
 }
