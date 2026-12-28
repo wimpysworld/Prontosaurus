@@ -173,7 +173,7 @@ func (f *classic) font(control ID) (int, string) {
 	if i := int(*fontOf(control)); i < len(names) {
 		return i, names[i]
 	}
-	return -1, noFont
+	return -1, "Unknown, shown at 8 points" // As panel.Points does.
 }
 
 func (f *classic) setFont(control ID, i int) changes {
