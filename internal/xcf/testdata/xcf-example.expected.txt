@@ -37,5 +37,6 @@ activity 21 Normal "Watch" TSU9600
     Function "Screen 1" "Louder"
     Delay 250
   key 62 HardKey 9
+  key 63 HardKey 4 own
   key 63 FirmKey 4 "Menu" font ProntoMaestro 14 Middle Center at 0,435 size 128x60 colours 30,40,50 90,100,110 250,240,230 images 2 5
   script "watch" "var ready = true;"

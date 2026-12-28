@@ -36,6 +36,7 @@ No vendor specification of the format is public. Each structure below follows re
 | Serial function | One file |
 | Library in `Libraries/`, listed in `Includes` | All 14 files that list a library |
 | `ChannelMacro` | Four files |
+| `HardKey` record with `NoPunchThrough` before each `FirmKey` record, with the same ids | All files with a firm key. The vendor editors drop a firm key without it |
 | `ProntoType`, `HardKeyLinkEnabled`, `KeyId` | The 15 files from version 3 of the editor |
 | Linked button with a copy of the action list of its key, with the same `Id` | The two files for the TSW9500 |
 | `]]>` in a script as `]]]]><![CDATA[>` | None. The form comes from an analysis of the vendor editor |

@@ -57,10 +57,11 @@ ITEMS_MORE = {
     51: ("Button", (10, 60), (120, 48), (5, 5), ("Channel 12", None, 14, None, "Top Center"), "", "",
          (37, {38: ("channel", 12, 3, 1, 4, 300), 39: ("jump", "PageUpJump", None, None)}), None),
 }
-# id: (KeyID, "HardKey", None or (action list, script name, script)) or (KeyID, "FirmKey", position, size, images, label)
+# id: (KeyID, "HardKey", None or (action list, script name, script)) or
+# (KeyID, "FirmKey", action list, position, size, images, label). A firm key also has a HardKey record with its actions.
 KEYS_SYSTEM = {12: (8, "HardKey", ((15, {16: ("delay", 100)}), "", "")), 13: (9, "HardKey", None)}
 KEYS_WATCH = {61: (8, "HardKey", (LOUDER, "volumeUp", "")), 62: (9, "HardKey", None),
-              63: (4, "FirmKey", (0, 435), (128, 60), (2, 5), ("Menu", None, 14, None, PLAIN))}
+              63: (4, "FirmKey", (64, {}), (0, 435), (128, 60), (2, 5), ("Menu", None, 14, None, PLAIN))}
 # id: (kind, name, hidden, script name, script, repeat interval, items)
 PAGES_SYSTEM = {11: ("System", "System", False, "", "", 0, {})}
 PAGES_WATCH = {24: ("Normal", "Main", False, "main", "", 5000, ITEMS_MAIN),
@@ -133,7 +134,7 @@ def action(key, value):
     channel, device, start, end, delay = fields
     return tag("ChannelMacro", tag("Channel", channel), tag("DeviceId", device),
                tag("Start", use(device, start, Id=key + 100)), tag("End", use(device, end, Id=key + 200)),
-               tag("Delay", delay), Id=key)
+               tag("Delay", delay, Id=key + 300), Id=key)
 
 
 def action_list(value):
@@ -169,18 +170,19 @@ def item(key, value):
     return tag("Item", tag(kind, *content), Id=key)
 
 
-def key_record(key, value):
+def key_records(key, value):
     key_id, kind, *fields = value
     own = None
     if kind == "FirmKey":
-        position, size, shown, text = fields
+        actions, position, size, shown, text = fields
+        yield from key_records(key, (key_id, "HardKey", (actions, "", "")))
         content = [*area(position, size, True), *images(shown), label(text)]
     elif fields[0]:
         actions, name, body = fields[0]
         own, content = tag("NoPunchThrough"), [action_list(actions), tag("ScriptName", name), script(body)]
     else:
         content = []
-    return tag("Key", tag("KeyID", key_id), own, tag(kind, *content), Id=key)
+    yield tag("Key", tag("KeyID", key_id), own, tag(kind, *content), Id=key)
 
 
 def page(key, value):
@@ -211,7 +213,7 @@ def activity(key, value):
     includes = [tag("Script", tag("FileName", LIBRARY[0]), Id=1, AutoInclude="True")] if library else []
     return tag("Activity", tag(kind, *system), tag("Name", name), tag("ProntoType", model), tag("Includes", *includes),
                action_list(actions), tag("Pages", *(page(*p) for p in pages.items())),
-               tag("Keys", *(key_record(*k) for k in keys.items())), tag("ScriptName", script_name), script(body), Id=key)
+               tag("Keys", *(record for k in keys.items() for record in key_records(*k))), tag("ScriptName", script_name), script(body), Id=key)
 
 
 def function(key, value):
@@ -336,7 +338,8 @@ def expected():
             item_lines(2, items)
         for number, (key_id, form, *fields) in keys.items():
             if form == "FirmKey":
-                position, size, shown, text = fields
+                _, position, size, shown, text = fields
+                line(1, "key", number, "HardKey", key_id, "own")
                 line(1, "key", number, form, key_id, label_text(text), place(position, size, True), shown_images(shown))
                 continue
             line(1, "key", number, form, key_id, "own" if fields[0] else "")
