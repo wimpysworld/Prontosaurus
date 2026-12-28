@@ -185,14 +185,14 @@ type HardKey struct {
 	Nameable bool
 }
 
-// Text returns the name for a sentence, for example `Left key "Guide"`.
+// Text returns the name for a sentence, for example "Left key “Guide”".
 func (k HardKey) Text() string {
 	text := k.Name
 	if !strings.Contains(text, "key") {
 		text += " key"
 	}
 	if k.Label != "" {
-		text += fmt.Sprintf(" %q", k.Label)
+		text += " “" + label(k.Label) + "”"
 	}
 	return text
 }

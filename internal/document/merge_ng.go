@@ -86,7 +86,7 @@ func (f *ng) merge(from format, chosen []ID) (first Part, summary MergeSummary, 
 				names[n] = label(other.name(ID{r}))
 			}
 		}
-		place := strings.Join(names, " > ")
+		place := strings.Join(names, " › ")
 		if l.Action != nil {
 			summary.Left = append(summary.Left, leftAction(place, other.pageActionText(l.Action).String(), l.Why))
 		} else {

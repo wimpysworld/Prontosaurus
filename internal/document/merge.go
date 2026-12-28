@@ -34,7 +34,7 @@ type MergeDevice struct {
 
 // LeftBehind is something that the merge leaves out, or changes.
 type LeftBehind struct {
-	Place  string // Such as "Amplifier > Main > Radio".
+	Place  string // Such as "Amplifier › Main › Radio".
 	Reason string // One sentence.
 	Lost   bool   // False for a note, such as another RF channel.
 }

@@ -179,7 +179,7 @@ func (q *question) askRemove(number int, kind, name string, uses []string, remov
 	q.mode, q.remove = asksDelete, remove
 	q.name = "this " + kind
 	if name != "" {
-		q.name = fmt.Sprintf("the %s %q", kind, strings.ReplaceAll(name, "\n", " "))
+		q.name = fmt.Sprintf("the %s “%s”", kind, strings.ReplaceAll(name, "\n", " "))
 	}
 	them := "it"
 	if number > 1 {

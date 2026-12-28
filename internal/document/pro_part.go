@@ -228,12 +228,12 @@ func (f *professional) ownerText(owner any) string {
 			return text
 		}
 		if i := f.keyList(idOf(a), owner); i > 0 {
-			return text + " > " + f.hardKeys(idOf(a))[i-1].Text()
+			return text + " › " + f.hardKeys(idOf(a))[i-1].Text()
 		}
 		for _, p := range a.Pages {
 			for _, c := range f.place(idOf(p)) {
 				if r := recordOf(c); r.record == owner {
-					return text + " > " + label(p.Name.Value) + " > " + label(f.name(r))
+					return text + " › " + label(p.Name.Value) + " › " + label(f.name(r))
 				}
 			}
 		}

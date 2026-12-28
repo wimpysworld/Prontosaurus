@@ -296,7 +296,8 @@ func (s *steps) build(r *rows) {
 			r.remark("info", "The remote gives this "+word+" its own function, so it cannot have actions.", theme.subtle, theme.subtle)
 			return
 		}
-		none := r.text("No actions.", theme.subtle, 1, false)
+		none := r.text("No actions.", theme.ink, 1, false)
+		setText(none, none.Value(), theme.ink, 1, true)
 		r.place(func(p *column) {
 			height := p.height(none, p.right-p.left)
 			top := p.take(height)
@@ -466,12 +467,11 @@ func (s *steps) buildEditor(r *rows) {
 		s.buildCode(r)
 	}
 	if missing := s.missing(); missing != "" {
-		clr := theme.warning.text
 		until := "the list keeps the old one."
 		if s.starts() {
 			until = "the file does not have it."
 		}
-		r.remark("warn", missing+" to finish this action. Until then, "+until, clr, clr)
+		r.remark("warn", missing+" to finish this action. Until then, "+until, theme.warning.fill, theme.ink)
 	}
 }
 

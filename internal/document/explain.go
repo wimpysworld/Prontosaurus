@@ -52,7 +52,7 @@ func Explain(err error, saving bool) Message {
 	case errors.As(err, &invalid):
 		// The other faults are in the problem list, and there can be thousands.
 		fault := invalid.Faults[0]
-		m.Text, m.Detail = fault.Text+" "+fault.Fix, fault.String()
+		m.Text, m.Detail = fault.Text+" "+fault.Fix, detailOf(fault)
 		if fault.Object != nil {
 			m.Text = fault.Place + ": " + m.Text
 		}

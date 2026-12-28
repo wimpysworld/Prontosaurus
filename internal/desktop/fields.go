@@ -25,9 +25,15 @@ func (v *form) buildSettings(part document.Part, fields []document.Field) {
 	d, locked := v.doc, v.doc.ReadOnly() != ""
 	for i, f := range fields {
 		if f.Reason != "" {
-			v.fact(f.Label, cmp.Or(f.Value.Text, "None"), locked)
+			from := (*column).value
+			if f.Sentences[0] != "" {
+				from = func(p *column) int { return p.left + p.px(20) } // Beside the icon.
+				v.remarkAt("lock", f.Value.Text, theme.subtle, theme.ink, 1, func(p *column) int { return p.left })
+			} else {
+				v.fact(f.Label, cmp.Or(f.Value.Text, "None"), locked)
+			}
 			if !locked && (i+1 == len(fields) || fields[i+1].Reason != f.Reason) {
-				v.note(f.Reason, theme.subtle)
+				v.noteAt(f.Reason, theme.subtle, from)
 			}
 			continue
 		}

@@ -137,7 +137,7 @@ func (m *importer) device(old *ccf.Device) {
 		if own := keyName(old, i); own != nil {
 			k.Label.Target.Raw.Value = pageText(textOf(*own))
 		}
-		m.list(old.Keys[i], &k.ActionList, place+" > "+Capital(name)+" key")
+		m.list(old.Keys[i], &k.ActionList, place+" › "+Capital(name)+" key")
 	}
 
 	for p := old.FirstPanel; p != nil; p = p.Next {
@@ -152,7 +152,7 @@ func (m *importer) device(old *ccf.Device) {
 		if m.pages[p] == nil {
 			m.pages[p], m.home[p] = page, old
 		}
-		m.panel(old, p, page, place+" > "+label(textOf(p.Name)))
+		m.panel(old, p, page, place+" › "+label(textOf(p.Name)))
 		if len(m.to.file.Items) > maxImport { // The caller refuses the import.
 			return
 		}
@@ -176,7 +176,7 @@ func (m *importer) control(d *ccf.Device, page *pcf.Page, c panel.Control, place
 		kind, record = pcf.ItemButton, button
 	}
 	name := m.from.name(idOf(c.Child))
-	place += " > " + label(name)
+	place += " › " + label(name)
 	if at := c.Bounds.Min; min(at.X, at.Y) < math.MinInt16 || max(at.X, at.Y, c.Bounds.Dx(), c.Bounds.Dy()) > math.MaxInt16 {
 		m.leave(place, "This control", "its position or size is out of the range of a Pronto NG file")
 		return

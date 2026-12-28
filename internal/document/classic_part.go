@@ -680,9 +680,9 @@ func (f *classic) ownerText(o ownedList) string {
 	}
 	switch {
 	case o.button != nil:
-		return text + " > " + label(textOf(o.panel.Name)) + " > " + label(textOf(o.button.Name))
+		return text + " › " + label(textOf(o.panel.Name)) + " › " + label(textOf(o.button.Name))
 	case o.key != "":
-		return text + " > " + Capital(o.key) + " key"
+		return text + " › " + Capital(o.key) + " key"
 	}
 	return text
 }

@@ -48,7 +48,8 @@ func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 		if !slices.ContainsFunc(v.doc.Rows, func(r document.Row) bool { return !r.Panel.IsZero() }) {
 			text = "This configuration has no " + word + "s."
 		}
-		setNote(&v.note, text)
+		setNote(&v.note, "")
+		setText(&v.note, text, theme.ink, 1, true)
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
 		return nil
@@ -149,7 +150,7 @@ func (v *screen) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&v.note)
 		c.SetPassthrough(&v.note, true)
 		setNote(&v.note, "This "+v.doc.DeviceWord()+" has no "+v.doc.Traits().PanelWord+"s.")
-		setText(&v.note, v.note.Value(), theme.ink, 1, false)
+		setText(&v.note, v.note.Value(), theme.ink, 1, true)
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)
 	}

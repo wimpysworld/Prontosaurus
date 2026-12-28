@@ -215,9 +215,11 @@ func (v *merge) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			setNote(&v.note, "")
 			setLead(&v.note, "Prontosaurus cannot merge these "+parts+".", " "+v.failure, theme.ink, theme.ink)
 		case number == 0:
-			setNote(&v.note, "Choose the "+parts+" to add. What cannot come across appears here.")
+			setNote(&v.note, "")
+			setLead(&v.note, "Choose the "+parts+" to add.", " What cannot come across appears here.", theme.ink, theme.subtle)
 		default:
-			setNote(&v.note, "Nothing stays behind.")
+			setNote(&v.note, "")
+			setLead(&v.note, "Nothing stays behind.", "", theme.ink, theme.ink)
 		}
 	}
 

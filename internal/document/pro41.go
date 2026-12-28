@@ -110,7 +110,10 @@ func (f *ng) keyFields(device ID, list int) []Field {
 		return nil
 	}
 	k := keysIn(d)[list-1]
-	field := Field{Label: "Use the actions of the system device", Kind: FieldSwitch, Value: FieldValue{On: !k.NoPunchThrough}}
+	field := Field{
+		Label: "Use the actions of the system device", Kind: FieldSwitch, Value: FieldValue{On: !k.NoPunchThrough},
+		Sentences: [2]string{ownActions, "This key uses the actions of the system device."},
+	}
 	field.set = func(to FieldValue) (changes, error) { return replace(&k.NoPunchThrough, !to.On), nil }
 	if d == f.file.SystemDevice.Target {
 		field = field.fixed("You cannot change this, because it is the key of the system device.")

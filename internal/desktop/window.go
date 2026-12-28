@@ -282,7 +282,7 @@ func (w *window) buildBars(c *guigui.Context) {
 	}
 	s.list = func() { w.run(c, cmdProblems) }
 	s.choose = nil
-	if !w.state(c, cmdRemote).off {
+	if len(w.doc.Remotes()) > 1 && !w.state(c, cmdRemote).off {
 		s.choose = func() { w.run(c, cmdRemote) }
 	}
 	s.problems, s.level = "No problems", 0
@@ -351,9 +351,13 @@ func (w *window) widths(c *guigui.Context, left, right int) (l, r int) {
 
 // askModel shows the models that a new file can be for.
 func (w *window) askModel(anchor image.Rectangle) {
-	var items []menuItem
+	items, last := []menuItem{{text: "Choose the model of your remote", heading: true}}, ""
 	for i, name := range document.Models() {
-		items = append(items, menuItem{text: name, act: func() { w.newFile(i) }})
+		family, screen := document.ModelFacts(i)
+		if family != last {
+			items, last = append(items, menuItem{text: family, heading: true, rule: true}), family
+		}
+		items = append(items, menuItem{text: name, keys: screen, act: func() { w.newFile(i) }})
 	}
 	w.menu.show(items, anchor)
 }
@@ -471,7 +475,7 @@ func (w *window) commitFields() (guigui.Widget, string) {
 func (w *window) wrongField() (guigui.Widget, string) {
 	for _, f := range w.fields() {
 		if f.failure != "" {
-			return &f.input, fmt.Sprintf("Correct the entry %q first. %s", f.name, f.failure)
+			return &f.input, fmt.Sprintf("Correct the entry “%s” first. %s", f.name, f.failure)
 		}
 	}
 	return nil, ""
