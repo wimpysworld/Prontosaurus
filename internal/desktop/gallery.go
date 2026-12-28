@@ -614,9 +614,11 @@ func (w *window) buildGallery(c *guigui.Context) {
 		t.off, t.act = s.off, func() { w.run(c, id) }
 		t.hint, t.keys = s.hint(c, id)
 	}
-	v.remove.off, v.remove.act = !list.isOwn() || list.at() < 0, w.removeItem
+	v.remove.off, v.remove.act = w.previews() || !list.isOwn() || list.at() < 0, w.removeItem
 	v.remove.hint = "Delete the item"
-	if v.remove.off {
+	if w.previews() {
+		v.remove.hint = "Stop the preview first."
+	} else if v.remove.off {
 		v.remove.hint = "Select one of your own items first."
 	}
 }
@@ -624,6 +626,8 @@ func (w *window) buildGallery(c *guigui.Context) {
 // insertState returns whether an item can go in the document now.
 func (w *window) insertState() commandState {
 	switch {
+	case w.previews():
+		return commandState{off: true, why: "Stop the preview first."}
 	case w.whyNot("") != "":
 		return commandState{off: true, why: w.whyNot("")}
 	case w.doc.Shown.IsZero():

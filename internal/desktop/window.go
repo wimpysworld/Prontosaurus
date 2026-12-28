@@ -90,6 +90,8 @@ type window struct {
 	readOnly   banner // Stays while a read-only file is open.
 	start      start  // In place of the panes while no file is open.
 	problems   problems
+	trial      trial         // The state of the preview.
+	trail      trail         // In place of properties during the preview.
 	listOpen   bool          // The person wants to see problems.
 	listed     problemSource // What problems shows.
 	menu       menu          // The models, the parts to add, or the commands for a line of the tree.
@@ -131,6 +133,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.inCodes)
 	k.WriteBool(w.inScript)
 	k.WriteBool(w.rightOff)
+	k.WriteBool(w.previews())
 	k.WriteInt(w.left)
 	k.WriteInt(w.right)
 }
@@ -158,7 +161,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&w.canvas)
 	}
 	if right {
-		a.AddWidget(&w.properties)
+		a.AddWidget(w.rightPane())
 	}
 	w.buildMessages(a) // Over the canvas.
 	a.AddWidget(&w.status)
@@ -178,6 +181,9 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.buildSplitters(c)
 	w.structure.tree.ring, w.structure.tree.idle = w.ring, w.away
 	w.structure.tree.menu = func(at image.Point) {
+		if w.previews() {
+			return
+		}
 		w.back = &w.structure.tree // The commands are for the tree from now on.
 		w.menu.show(w.actions.items(c, treeMenu), image.Rectangle{Min: at, Max: at})
 	}
@@ -187,6 +193,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.buildCanvas(c)
 	w.buildGallery(c)
 	w.buildCodes(c)
+	w.buildPreview()
 	w.buildStart(c)
 	form := &w.properties.form
 	form.importImage, form.exportImage = w.importImage, w.exportImage
@@ -229,6 +236,14 @@ func (w *window) leftPane() guigui.Widget {
 	return &w.structure
 }
 
+// rightPane returns what the right pane shows.
+func (w *window) rightPane() guigui.Widget {
+	if w.previews() {
+		return &w.trail
+	}
+	return &w.properties
+}
+
 // sides reports which side panes are in view. The start screen has none.
 func (w *window) sides() (left, right bool) {
 	open := !w.doc.File().IsZero()
@@ -259,6 +274,9 @@ func (w *window) buildBars(c *guigui.Context) {
 
 	s := &w.status
 	s.open, s.message = open, w.message
+	if w.previews() && w.message == "" {
+		s.message = "Preview: the file does not change"
+	}
 	if w.inScript && w.message == "" {
 		s.message = "Prontosaurus does not run scripts"
 	}
@@ -381,6 +399,9 @@ func (w *window) panes() [4][]guigui.Widget {
 	}
 	if !w.rightOff {
 		panes[2] = w.properties.form.stops
+		if w.previews() {
+			panes[2] = w.trail.stops()
+		}
 	}
 	if w.showsProblems() {
 		panes[3] = w.problems.stops()
@@ -400,7 +421,7 @@ func (w *window) stops() []guigui.Widget {
 // fields returns the entries in view for what is in the document.
 func (w *window) fields() []*field {
 	var fields []*field
-	if !w.rightOff {
+	if !w.rightOff && !w.previews() {
 		fields = append(fields, w.properties.form.fields...)
 	}
 	if w.inScript {
@@ -429,7 +450,7 @@ func (w *window) commitEntries() (guigui.Widget, string) {
 // unfinishedStep returns the widget where an action waits for a target, or nil.
 func (w *window) unfinishedStep() (guigui.Widget, string) {
 	steps := &w.properties.form.steps
-	if w.rightOff || steps.doc == nil { // Nil before the first build.
+	if w.rightOff || w.previews() || steps.doc == nil { // Nil before the first build.
 		return nil, ""
 	}
 	at, missing := steps.unfinished()
@@ -593,6 +614,9 @@ func (w *window) command(c *guigui.Context) bool {
 	if !ok {
 		return false
 	}
+	if id == cmdDeselect && w.previews() {
+		id = cmdPreview // Esc stops it.
+	}
 	if w.typing(c) {
 		if !commands[id].chords(c)[0].primary || isTextKey(id) {
 			return false // These keys are for the text.
@@ -754,6 +778,9 @@ func (w *window) forStep(id commandID) bool {
 
 // state returns what a command is now.
 func (w *window) state(c *guigui.Context, id commandID) commandState {
+	if w.previews() && !staysOn(id) {
+		return commandState{off: true, why: "Stop the preview first."}
+	}
 	if w.forStep(id) {
 		return w.stepState(c, id)
 	}
@@ -823,6 +850,10 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !d.Traits().Scripts, checked: w.inScript, why: "This kind of file has no scripts."}
 	case cmdCodes:
 		return commandState{off: !file, checked: w.inCodes}
+	case cmdPreview:
+		return commandState{off: !file, checked: w.previews(), why: w.whyNot("")}
+	case cmdPreviewAgain:
+		return commandState{off: !w.previews()}
 	case cmdStructurePane:
 		return commandState{off: !file, checked: !w.leftOff && !w.inGallery}
 	case cmdGallery:
@@ -965,6 +996,14 @@ func (w *window) run(c *guigui.Context, id commandID) {
 
 	case cmdLayout, cmdScript, cmdCodes:
 		w.turnView(id)
+	case cmdPreview:
+		if w.previews() {
+			w.stopPreview()
+		} else {
+			w.startPreview()
+		}
+	case cmdPreviewAgain:
+		w.previewAgain()
 	case cmdStructurePane, cmdGallery:
 		if on := w.state(c, id).checked; !on {
 			w.showLeft(id == cmdGallery)
@@ -1148,7 +1187,7 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	if showRight {
 		right := a.right
 		right.Min.X += line
-		l.LayoutWidget(&w.properties, right)
+		l.LayoutWidget(w.rightPane(), right)
 		split(&w.rightSplit, a.right.Min.X)
 	}
 	l.LayoutWidget(&w.modal, image.Rectangle{Min: a.bar.Min, Max: a.bar.Min})

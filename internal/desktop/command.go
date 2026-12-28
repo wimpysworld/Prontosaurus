@@ -43,6 +43,8 @@ const (
 	cmdLayout
 	cmdScript
 	cmdCodes
+	cmdPreview
+	cmdPreviewAgain
 	cmdStructurePane
 	cmdGallery
 	cmdPropertiesPane
@@ -143,6 +145,8 @@ var commands = [commandCount]command{
 	cmdLayout:         {text: "Layout", keys: []chord{{primary: true, key: ebiten.KeyDigit1}}},
 	cmdScript:         {text: "Script", keys: []chord{{primary: true, key: ebiten.KeyDigit2}}},
 	cmdCodes:          {text: "Codes", keys: []chord{{primary: true, key: ebiten.KeyDigit3}}},
+	cmdPreview:        {text: "Preview", keys: []chord{{primary: true, key: ebiten.KeyDigit4}, {key: ebiten.KeyF5}}},
+	cmdPreviewAgain:   {text: "Start the Preview Again", keys: []chord{{primary: true, key: ebiten.KeyR}}},
 	cmdStructurePane:  {text: "Structure Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit1}}},
 	cmdGallery:        {text: "Gallery", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit2}}},
 	cmdPropertiesPane: {text: "Properties Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit3}}},
@@ -237,6 +241,8 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdLayout},
 		{id: cmdScript},
 		{id: cmdCodes},
+		{id: cmdPreview},
+		{id: cmdPreviewAgain},
 		{id: cmdStructurePane, rule: true},
 		{id: cmdGallery},
 		{id: cmdPropertiesPane},

@@ -15,12 +15,12 @@ import (
 
 // A notice is a message about the whole file.
 type notice struct {
-	level       int    // 0 for information, 1 for a warning, 2 for an error.
+	level       int    // 0 for information, 1 for a warning, 2 for an error, 3 for the preview.
 	title, text string // What happened. Why, and what the person can do.
 	detail      string // Empty hides "Show detail".
 	button      string // The action, for example "Save As…", or empty.
 	act         func()
-	stays       bool // No close tool: the read-only message.
+	stays       bool // No close tool: the read-only message and the preview.
 }
 
 // banner shows a notice. It lies over the canvas, so that nothing moves.
@@ -184,6 +184,8 @@ func severity(level int) (icon string, t tone) {
 		return "warn", theme.warning
 	case 2:
 		return "error", theme.failure
+	case 3:
+		return "play", theme.mode
 	}
 	return "lock", theme.selection // Only the read-only message uses it.
 }

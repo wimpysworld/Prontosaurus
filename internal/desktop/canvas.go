@@ -125,6 +125,7 @@ type screen struct {
 	// takeBack ends a drag without an edit.
 	takeBack func()
 	menu     func(at image.Point, keyboard bool) // The person asks for the context menu.
+	try      func(owner document.ID, list int)   // Presses a button or a key in the preview. Nil outside it.
 	drop     func(item *gallery.Item, at image.Point)
 }
 
@@ -133,6 +134,7 @@ func (v *screen) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteInt(v.zoom)
 	k.WriteBool(v.plain)
 	k.WriteBool(v.ring)
+	k.WriteBool(v.try != nil)
 	v.writeState(k)
 }
 
@@ -246,7 +248,7 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 		v.turn(delta)
 	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
 		v.begin(c, b)
-	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) && v.keyAtCursor(b) < 0:
+	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) && v.try == nil && v.keyAtCursor(b) < 0:
 		v.openMenu(c, b)
 	default:
 		return guigui.HandleInputResult{}
@@ -281,7 +283,8 @@ func (v *screen) visit(c *guigui.Context, i int) {
 // HandleButtonInput moves the selection with the arrow keys. With Shift, it
 // moves by a step of the grid, and with Alt too it changes the size. Page Up and
 // Page Down select a control, also one that is outside the panel, or a hard key.
-// With Shift, they add a control.
+// With Shift, they add a control. In the preview, Space presses the selection and
+// nothing changes it but Page Up and Page Down.
 func (v *screen) HandleButtonInput(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
 	if v.press.kind != pressNone { // No command can change what the pointer holds.
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
@@ -294,7 +297,11 @@ func (v *screen) HandleButtonInput(c *guigui.Context, b *guigui.WidgetBounds) gu
 	if alt && !shift || ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta) {
 		return guigui.HandleInputResult{}
 	}
-	if shift && !alt && inpututil.IsKeyJustPressed(ebiten.KeyF10) {
+	if v.try != nil && inpututil.IsKeyJustPressed(ebiten.KeySpace) {
+		v.trySelected()
+		return guigui.HandleInputByWidget(v)
+	}
+	if v.try == nil && shift && !alt && inpututil.IsKeyJustPressed(ebiten.KeyF10) {
 		v.menu(v.menuPoint(c, b), true)
 		return guigui.HandleInputByWidget(v)
 	}
@@ -308,9 +315,9 @@ func (v *screen) HandleButtonInput(c *guigui.Context, b *guigui.WidgetBounds) gu
 		}
 		down, up := repeats(ebiten.KeyPageDown), repeats(ebiten.KeyPageUp)
 		switch {
-		case shift && down:
+		case shift && down && v.try == nil:
 			v.extend(c, 1)
-		case shift && up:
+		case shift && up && v.try == nil:
 			v.extend(c, -1)
 		case down:
 			v.visit(c, (now+1)%n)
@@ -322,7 +329,7 @@ func (v *screen) HandleButtonInput(c *guigui.Context, b *guigui.WidgetBounds) gu
 		}
 	}
 	by, ok := arrowKey()
-	if !ok || !v.doc.Movable() {
+	if !ok || v.try != nil || !v.doc.Movable() {
 		return guigui.HandleInputResult{}
 	}
 	if shift && !alt {
