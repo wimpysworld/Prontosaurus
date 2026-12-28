@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
@@ -559,10 +558,4 @@ func (f *ng) timerFields(timer ID) []Field {
 		fields = append(fields, used, last)
 	}
 	return fields
-}
-
-// small returns a text that starts with a small letter.
-func small(s string) string {
-	_, n := utf8.DecodeRuneInString(s)
-	return strings.ToLower(s[:n]) + s[n:]
 }

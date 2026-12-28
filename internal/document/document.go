@@ -45,7 +45,7 @@ type format interface {
 	// Navigation and drawing.
 	rows() []Row
 	place(p ID) []panel.Control
-	draw(p ID, controls []panel.Control, pressed bool) *image.RGBA
+	draw(p ID, controls []panel.Control, pressed func(i int) bool) *image.RGBA
 	outline() *panel.Outline
 
 	// Labels, position and size.
@@ -110,6 +110,7 @@ type format interface {
 
 	radioFormat
 	timerFormat
+	previewFormat
 	codeFormat
 	scriptFormat
 
@@ -227,6 +228,7 @@ type Document struct {
 	last    uint64     // The highest number that a state got.
 	saved   uint64     // The number of the state on the disk.
 	disk    []byte     // The content of the file at Path, when Prontosaurus last read or wrote it.
+	held    int        // The index of the control that Hold draws as pressed, plus 1.
 	moving  drag       // What the last step moves, while the gesture lasts.
 	chosen  ID         // The part of the last choice in the tree, until another choice.
 	waits   bool       // The last step added an action that still waits for its target.
@@ -312,6 +314,7 @@ func (d *Document) Show(device, p ID) {
 
 // placeShown brings Shown and Controls up to date with the rest of the selection.
 func (d *Document) placeShown() {
+	d.held = 0
 	if !d.Panel.IsZero() {
 		d.Shown = d.Panel
 	} else if panels, _ := d.Panels(d.Device); len(panels) == 0 || d.Device.IsZero() { // Without a device, they are of the macro editor.
@@ -329,7 +332,7 @@ func (d *Document) SetPressed(pressed bool) {
 }
 
 func (d *Document) draw() {
-	d.Screen = d.format.draw(d.Shown, d.Controls, d.Pressed)
+	d.Screen = d.format.draw(d.Shown, d.Controls, func(i int) bool { return d.Pressed || i == d.held-1 })
 	d.Revision++
 }
 

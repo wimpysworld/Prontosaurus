@@ -172,7 +172,7 @@ func (f *professional) place(p ID) []panel.Control {
 	return panel.PlaceProfessional(a, p.record.(*xcf.Page), f.area(a))
 }
 
-func (f *professional) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
+func (f *professional) draw(p ID, controls []panel.Control, pressed func(i int) bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Pictures{}
 	}

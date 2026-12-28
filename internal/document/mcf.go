@@ -173,7 +173,7 @@ func (f *project) rows() []Row {
 }
 
 // draw shows the image of a favourite. No source says where the remote puts it.
-func (f *project) draw(p ID, _ []panel.Control, _ bool) *image.RGBA {
+func (f *project) draw(p ID, _ []panel.Control, _ func(int) bool) *image.RGBA {
 	screen := image.NewRGBA(image.Rect(0, 0, mcf.ScreenWidth, mcf.ScreenHeight))
 	draw.Draw(screen, screen.Rect, image.White, image.Point{}, draw.Src)
 	if v, ok := p.record.(*mcf.Favorite); ok && v.Image != "" {
@@ -234,6 +234,11 @@ func (f *project) keyList(device ID, object any) int {
 	return slices.Index(f.keys[a].others, k) + 1
 }
 
+// No source says what the remote does with a jump in a macro in a macro.
+func (f *project) linkedJump() (string, Mark) { return cannotFollow, MarkLost }
+
+func (f *project) sharedKey(ID, int) ID { return ID{} }
+
 func actionsOf(k *mcf.Key) []*mcf.Action {
 	if k == nil || k.Macro == nil {
 		return nil
@@ -256,7 +261,7 @@ func (f *project) stepTexts(list ID) []StepText {
 	var texts []StepText
 	for i, a := range actionsOf(k) {
 		if i == maxItems {
-			return append(texts, StepText{Icon: "more", Verb: tooLong})
+			return append(texts, StepText{Icon: "more", Verb: tooLong, Broken: true})
 		}
 		texts = append(texts, f.actionText(a))
 	}
@@ -268,7 +273,7 @@ func (f *project) actionText(a *mcf.Action) StepText {
 	value := label(fileText(a.Value))
 	to := func(icon, verb, missing string) StepText {
 		if a.Target == nil {
-			return StepText{Icon: icon, Verb: missing}
+			return StepText{Icon: icon, Verb: missing, Broken: true}
 		}
 		return StepText{Icon: icon, Verb: verb, Name: f.targetText(a.Target)}
 	}

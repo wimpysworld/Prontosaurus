@@ -44,6 +44,24 @@ func numbered(a *xcf.Activity, number int) ID {
 	return ID{}
 }
 
+// sharedKey returns the key of the system activity, when the key passes a press on
+// to it.
+func (f *professional) sharedKey(owner ID, list int) ID {
+	k, ok := f.list(owner, list).record.(*xcf.Key)
+	if !ok || k.NoPunchThrough {
+		return ID{}
+	}
+	for _, a := range f.file.Activities {
+		if a.Kind == "System" {
+			return numbered(a, k.KeyID.Value)
+		}
+	}
+	return ID{}
+}
+
+// No source says what the remote does with a jump at the start of an activity.
+func (f *professional) linkedJump() (string, Mark) { return cannotFollow, MarkLost }
+
 func professionalActions(list ID) []*xcf.Action {
 	switch o := list.record.(type) {
 	case *xcf.Activity:
@@ -215,7 +233,7 @@ func (f *professional) actionText(a *xcf.Action) StepText {
 	switch a.Kind {
 	case xcf.ActionFunction:
 		if a.Function.Target == nil {
-			return StepText{Icon: "signal", Verb: "Send a missing function", Name: fileText(a.LastFunction.Value)}
+			return StepText{Icon: "signal", Verb: "Send a missing function", Name: fileText(a.LastFunction.Value), Broken: true}
 		}
 		return textOn("signal", "Send", device, label(fileText(a.Function.Target.Name.Value)))
 	case xcf.ActionDelay:
@@ -230,7 +248,7 @@ func (f *professional) actionText(a *xcf.Action) StepText {
 			name = label(fileText(x.Name.Value))
 		}
 		verb := cmp.Or(map[string]string{"Open": "Open", "Close": "Close", "Toggle": "Switch"}[a.Command.Value], "Use")
-		return StepText{Icon: "signal", Verb: fmt.Sprintf("%s the relay %d of", verb, a.Port), Name: name}
+		return StepText{Icon: "signal", Verb: fmt.Sprintf("%s the relay %d of", verb, a.Port), Name: name, Broken: a.Extender.Target == nil}
 	case xcf.ActionSound:
 		return StepText{Icon: "beep", Verb: "Play the sound", Name: fileText(a.Sound.Value)}
 	}
@@ -244,7 +262,7 @@ func (f *professional) jumpText(a *xcf.Action) StepText {
 	}
 	page := func(verb string) StepText {
 		if a.Page.Target == nil {
-			return StepText{Icon: "jump", Verb: "Go to a missing page", Name: activity}
+			return StepText{Icon: "jump", Verb: "Go to a missing page", Name: activity, Broken: true}
 		}
 		return StepText{Icon: "jump", Verb: verb, Name: activity + " › " + label(a.Page.Target.Name.Value)}
 	}
@@ -259,7 +277,7 @@ func (f *professional) jumpText(a *xcf.Action) StepText {
 		return page("Go to page")
 	case xcf.JumpActivity:
 		if to == nil {
-			return StepText{Icon: "jump", Verb: "Go to a missing activity"}
+			return StepText{Icon: "jump", Verb: "Go to a missing activity", Broken: true}
 		}
 		return StepText{Icon: "jump", Verb: "Go to activity", Name: activity}
 	case "BrowseForwardJump":

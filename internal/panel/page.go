@@ -56,12 +56,12 @@ type Images map[*pcf.Bitmap]image.Image
 // how a remote draws. In real files an image has the size of its control, and
 // its transparent parts show the page. The background shows outside the image.
 // The result has only the greys of the remote. When greys is 0, it has 65536
-// colours, or each 24-bit colour with deep.
-func DrawPage(controls []Control, pressed bool, images Images, area image.Rectangle, greys int, deep bool) *image.RGBA {
+// colours, or each 24-bit colour with deep. pressed takes an index in controls.
+func DrawPage(controls []Control, pressed func(i int) bool, images Images, area image.Rectangle, greys int, deep bool) *image.RGBA {
 	screen := image.NewRGBA(area)
 	draw.Draw(screen, area, image.White, image.Point{}, draw.Src)
 	text := labels{faces: map[int]font.Face{}}
-	for _, c := range controls {
+	for n, c := range controls {
 		if c.Visible.Empty() {
 			continue
 		}
@@ -70,7 +70,7 @@ func DrawPage(controls []Control, pressed bool, images Images, area image.Rectan
 		if len(i.Bitmaps) > 0 {
 			bitmap = i.Bitmaps[0].Target
 		}
-		if pressed && i.Kind == pcf.ItemButton {
+		if pressed(n) && i.Kind == pcf.ItemButton {
 			ink, background = i.TextColorPressed.Value, i.BGColorPressed.Value
 			if i.BitmapPressed.Target != nil {
 				bitmap = i.BitmapPressed.Target

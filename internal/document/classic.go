@@ -187,7 +187,7 @@ func (f *classic) place(p ID) []panel.Control {
 	return nil
 }
 
-func (f *classic) draw(_ ID, controls []panel.Control, pressed bool) *image.RGBA {
+func (f *classic) draw(_ ID, controls []panel.Control, pressed func(i int) bool) *image.RGBA {
 	screen := panel.Draw(controls, pressed, f.file.HasColor())
 	out := image.NewRGBA(screen.Rect)
 	draw.Draw(out, screen.Rect, screen, screen.Rect.Min, draw.Src)
@@ -735,7 +735,7 @@ func (f *classic) actionText(a *ccf.Action) StepText {
 		case textOf(a.IRCode.Name) == "":
 			return StepText{Icon: "signal", Verb: "Send an IR code without a name"}
 		}
-		return StepText{"signal", "Send IR code", label(textOf(a.IRCode.Name))}
+		return StepText{Icon: "signal", Verb: "Send IR code", Name: label(textOf(a.IRCode.Name))}
 	case ccf.ActionButtonAlias:
 		if a.Button == nil {
 			return textFor("link", "Press a missing button of", device)
@@ -770,7 +770,7 @@ func (f *classic) actionText(a *ccf.Action) StepText {
 		return textFor("link", "Run the actions of", device)
 	case ccf.ActionTimer:
 		if a.Timer == nil {
-			return StepText{Icon: "timer", Verb: "Use a missing timer"}
+			return StepText{Icon: "timer", Verb: "Use a missing timer", Broken: true}
 		}
 		return StepText{Icon: "timer", Verb: "Use the timer " + hours(a.Timer)}
 	case ccf.ActionBeep:

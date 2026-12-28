@@ -57,7 +57,7 @@ func (f *ng) place(p ID) []panel.Control {
 	return nil
 }
 
-func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
+func (f *ng) draw(p ID, controls []panel.Control, pressed func(i int) bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Images{}
 	}
@@ -424,7 +424,7 @@ func (s Step) pageAction() pcf.Action {
 // target.
 func (f *ng) pageActionText(a *pcf.Action) StepText {
 	if a == nil {
-		return StepText{Icon: "more", Verb: "A missing action"}
+		return StepText{Icon: "more", Verb: "A missing action", Broken: true}
 	}
 	device := ""
 	if a.Device.Target != nil {
@@ -432,14 +432,16 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 	}
 	switch a.Kind {
 	case pcf.ActionIRCode:
+		missing := a.Code.Value == ""
 		if name := labelOf(a.Name); name != "" {
-			return StepText{"signal", "Send IR code", label(name)}
+			return StepText{Icon: "signal", Verb: "Send IR code", Name: label(name), Broken: missing}
 		}
 		if f.neo() { // No code there has a name.
-			return StepText{Icon: "signal", Verb: "Send a learned IR code"}
+			return StepText{Icon: "signal", Verb: "Send a learned IR code", Broken: missing}
 		}
-		return StepText{Icon: "signal", Verb: "Send an IR code without a name"}
+		return StepText{Icon: "signal", Verb: "Send an IR code without a name", Broken: missing}
 	case pcf.ActionDatabaseCode:
+		return StepText{Icon: "signal", Verb: "Send the database function", Name: a.FunctionID.Value}
 	case pcf.ActionDeviceCode:
 		return StepText{Icon: "signal", Verb: "Send the database function of this control"}
 	case pcf.ActionButtonAlias:
