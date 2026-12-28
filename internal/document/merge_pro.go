@@ -39,6 +39,11 @@ func (f *professional) merge(from format, chosen []ID) (first Part, summary Merg
 	for _, d := range added.Devices {
 		summary.Left = append(summary.Left, LeftBehind{Place: label(f.name(idOf(d))), Reason: "This device comes across too, because an action uses it."})
 	}
+	for _, x := range added.Extenders {
+		if x.HasAddress() { // Never show the address itself.
+			summary.Left = append(summary.Left, LeftBehind{Place: label(x.Name.Value), Reason: "This extender comes across too, with its network address."})
+		}
+	}
 	for _, l := range added.Left {
 		names := make([]string, len(l.Where))
 		for n, r := range l.Where {

@@ -23,7 +23,8 @@ type LeftOut struct {
 // Merged is what MergeActivities added.
 type Merged struct {
 	Activities []*Activity
-	Devices    []*Device // Those that the actions need and that the file did not have.
+	Devices    []*Device   // Those that the actions need and that the file did not have.
+	Extenders  []*Extender // Those that the file did not have.
 	Images     int
 	Left       []LeftOut
 }
@@ -282,11 +283,18 @@ func (m *merger) extender(old *Extender) *Extender {
 		x := *old
 		x.ID, n = m.file.newID("Extender"), &x
 		insert(&m.undo, &m.file.Extenders, len(m.file.Extenders), n)
+		m.added.Extenders = append(m.added.Extenders, n)
 	case alike(m.file.Extenders[at].Element, old.Element):
 		n = m.file.Extenders[at]
 	}
 	m.extenders[old] = n
 	return n
+}
+
+// HasAddress reports whether the extender has an address in the network.
+func (x *Extender) HasAddress() bool {
+	e := child(x.Element, "IPAddress")
+	return e != nil && strings.TrimSpace(e.Text) != ""
 }
 
 // device returns the device of this file for one of the other file. It copies the

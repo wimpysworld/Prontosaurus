@@ -116,6 +116,9 @@ func (f *ng) merge(from format, chosen []ID) (first Part, summary MergeSummary, 
 	for _, d := range added {
 		add(d.ActionList)
 		s := d.Settings.Target
+		if s != nil && s.HasNetX() { // Never show the address itself.
+			summary.Left = append(summary.Left, LeftBehind{Place: label(labelOf(d.Name)), Reason: "This device comes across with the network address of its extender."})
+		}
 		if channel < 0 || !usesRadio(s) {
 			continue
 		}
