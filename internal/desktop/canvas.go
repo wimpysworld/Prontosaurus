@@ -13,6 +13,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
+	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
@@ -113,6 +114,7 @@ type screen struct {
 
 	marks     marks
 	press     press
+	held      held    // An item of the gallery.
 	resizes   bool    // The last arrow key changed the size.
 	label     bw.Text // The position or the size during a drag.
 	patterns  *ebiten.Image
@@ -123,6 +125,7 @@ type screen struct {
 	// takeBack ends a drag without an edit.
 	takeBack func()
 	menu     func(at image.Point, keyboard bool) // The person asks for the context menu.
+	drop     func(item *gallery.Item, at image.Point)
 }
 
 func (v *screen) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -202,7 +205,7 @@ func (v *screen) keyAtCursor(b *guigui.WidgetBounds) int {
 
 func (v *screen) Tick(_ *guigui.Context, b *guigui.WidgetBounds) error {
 	over := v.keyAtCursor(b)
-	if v.press.kind != pressNone {
+	if v.press.kind != pressNone || v.held.moves {
 		over = -1
 	}
 	if over != v.over {
@@ -230,6 +233,9 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 	if v.press.kind != pressNone {
 		v.follow(c, b)
 		return guigui.HandleInputByWidget(v)
+	}
+	if v.held.moves {
+		return v.carry(c, b)
 	}
 	if !b.IsHitAtCursor() {
 		return guigui.HandleInputResult{}
@@ -355,6 +361,7 @@ func (v *screen) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Ima
 	dst.DrawImage(v.image, &op)
 
 	v.drawMarks(c, b, dst)
+	v.drawHeld(c, b, dst)
 }
 
 func outline(dst *ebiten.Image, r image.Rectangle, clr color.Color, width int) {

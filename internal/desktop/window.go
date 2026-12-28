@@ -16,6 +16,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
+	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/settings"
 )
 
@@ -28,6 +29,8 @@ func Run(version, path string) error {
 	w.question.version = version
 	w.canvas.screen.marks = marks{step: 8, snapsGrid: true, snapsGuides: true}
 	w.settings, w.noSettings = settings.Path()
+	w.gallery.list.set = gallery.Set()
+	_ = w.readGallery() // The gallery shows the error.
 	kept := settings.Load(w.settings)
 	w.showRecent(kept.Recent)
 	if mode := colorModes[kept.Theme]; mode != ebiten.ColorModeUnknown {
@@ -71,7 +74,10 @@ type window struct {
 	actions    actions
 	bar        menubar
 	tools      toolbar
+	leftTabs   paneTabs
 	structure  structure
+	gallery    galleryPane // In place of structure when inGallery is set.
+	inGallery  bool
 	canvas     canvas
 	codes      codesView // In place of canvas when inCodes is set.
 	inCodes    bool
@@ -120,6 +126,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.away)
 	k.WriteBool(w.unfinished()) // The Save tool comes before the entries.
 	k.WriteBool(w.leftOff)
+	k.WriteBool(w.inGallery)
 	k.WriteBool(w.inCodes)
 	k.WriteBool(w.inScript)
 	k.WriteBool(w.rightOff)
@@ -136,7 +143,8 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&w.tools)
 	left, right := w.sides()
 	if left {
-		a.AddWidget(&w.structure)
+		a.AddWidget(&w.leftTabs)
+		a.AddWidget(w.leftPane())
 	}
 	switch {
 	case w.doc.File().IsZero():
@@ -176,6 +184,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	name := &w.structure.tree.name
 	name.turn, name.input.command = w.turn, w.command
 	w.buildCanvas(c)
+	w.buildGallery(c)
 	w.buildCodes(c)
 	w.buildStart(c)
 	form := &w.properties.form
@@ -206,6 +215,14 @@ func (w *window) buildStart(c *guigui.Context) {
 	v.recent, v.pick, v.forget, v.ring = w.recent, w.openPath, w.forget, w.ring
 }
 
+// leftPane returns what the left pane shows under its tabs.
+func (w *window) leftPane() guigui.Widget {
+	if w.inGallery {
+		return &w.gallery
+	}
+	return &w.structure
+}
+
 // sides reports which side panes are in view. The start screen has none.
 func (w *window) sides() (left, right bool) {
 	open := !w.doc.File().IsZero()
@@ -227,6 +244,10 @@ func (w *window) buildBars(c *guigui.Context) {
 	}
 
 	w.tools.actions, w.tools.ring = &w.actions, w.ring
+	w.leftTabs.actions, w.leftTabs.ring, w.leftTabs.chosen = &w.actions, w.ring, cmdStructurePane
+	if w.inGallery {
+		w.leftTabs.chosen = cmdGallery
+	}
 	w.tools.create = w.askModel
 	w.tools.add = func(anchor image.Rectangle) { w.menu.show(w.actions.items(c, addMenu), anchor) }
 
@@ -339,7 +360,10 @@ func (w *window) panes() [4][]guigui.Widget {
 		return panes
 	}
 	if !w.leftOff {
-		panes[0] = w.structure.stops()
+		panes[0] = append(w.leftTabs.stops(), w.structure.stops()...)
+		if w.inGallery {
+			panes[0] = append(w.leftTabs.stops(), w.gallery.stops()...)
+		}
 	}
 	switch {
 	case w.inCodes:
@@ -376,7 +400,7 @@ func (w *window) fields() []*field {
 	if w.inScript {
 		fields = append(fields, &w.script.text)
 	}
-	if !w.leftOff && w.structure.tree.renames {
+	if !w.leftOff && !w.inGallery && w.structure.tree.renames {
 		fields = append(fields, &w.structure.tree.name)
 	}
 	return fields
@@ -533,6 +557,9 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 		if !w.doc.File().IsZero() {
 			slices.Reverse(panes[1]) // Go to the remote, the script or the codes, not to the tools above them.
 		}
+		if n := len(w.leftTabs.stops()); len(panes[0]) > 0 { // The same for the tabs of the left pane.
+			panes[0] = slices.Concat(panes[0][n:], panes[0][:n])
+		}
 		w.step(c, panes[:], shift)
 	case pressed(ebiten.KeyF10) && shift:
 		if tree := &w.structure.tree; c.IsFocusedOrHasFocusedDescendant(tree) && w.doc.Part() != (document.Part{}) {
@@ -575,7 +602,7 @@ func (w *window) command(c *guigui.Context) bool {
 
 // typing reports whether an entry has the focus.
 func (w *window) typing(c *guigui.Context) bool {
-	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input, &w.codes.search, &w.script.text.input, &w.script.reader), func(v *entry) bool {
+	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input, &w.gallery.search, &w.codes.search, &w.script.text.input, &w.script.reader), func(v *entry) bool {
 		return c.IsFocusedOrHasFocusedDescendant(v)
 	})
 }
@@ -617,6 +644,10 @@ func focusOn(c *guigui.Context, v guigui.Widget) {
 	case *tree:
 		if len(v.nodes) > 0 {
 			v.bringIntoView(v.at()) // The ring is there.
+		}
+	case *tiles:
+		if len(v.shown) > 0 {
+			v.choose(max(v.at(), 0))
 		}
 	}
 }
@@ -686,6 +717,9 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		return ebiten.Termination
 	}
 	if w.focus != nil {
+		if w.inGallery && w.focus == guigui.Widget(&w.structure.tree) {
+			w.focus = &w.gallery.list
+		}
 		if stops := w.stops(); !slices.Contains(stops, w.focus) {
 			w.focus = stops[0] // Its pane or its item went away.
 		}
@@ -747,6 +781,12 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: len(d.Remotes()) == 0}
 	case cmdImportCodes, cmdExportCodes:
 		return w.codeListState(id == cmdImportCodes)
+	case cmdImportGallery:
+		return commandState{off: !file, why: w.whyNot("")}
+	case cmdExportGallery:
+		return commandState{off: len(w.gallery.list.own) == 0, why: "You have no items of your own."}
+	case cmdAddToGallery:
+		return w.addToGalleryState()
 
 	case cmdUndo:
 		return commandState{off: !d.CanUndo(), why: "Nothing to undo."}
@@ -776,7 +816,9 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdCodes:
 		return commandState{off: !file, checked: w.inCodes}
 	case cmdStructurePane:
-		return commandState{off: !file, checked: !w.leftOff}
+		return commandState{off: !file, checked: !w.leftOff && !w.inGallery}
+	case cmdGallery:
+		return commandState{off: !file, checked: !w.leftOff && w.inGallery}
 	case cmdPropertiesPane:
 		return commandState{off: !file, checked: !w.rightOff}
 	case cmdProblems:
@@ -865,6 +907,12 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.importCodes()
 	case cmdExportCodes:
 		w.exportCodes()
+	case cmdImportGallery:
+		w.importGallery()
+	case cmdExportGallery:
+		w.exportGallery()
+	case cmdAddToGallery:
+		w.addToGallery()
 	case cmdConfig:
 		if w.doc.SelectFile() {
 			w.rightOff = false
@@ -903,16 +951,17 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdMoveDown:
 		move(true)
 	case cmdFind:
-		w.leftOff, w.focus = false, &w.structure.filter
+		w.leftOff, w.inGallery, w.focus = false, false, &w.structure.filter
 
 	case cmdLayout, cmdScript, cmdCodes:
 		w.turnView(id)
-	case cmdStructurePane:
-		if !w.settle() { // As for the other pane, because of a rename.
-			return
+	case cmdStructurePane, cmdGallery:
+		if on := w.state(c, id).checked; !on {
+			w.showLeft(id == cmdGallery)
+		} else if w.settle() { // As for the other pane, because of a rename.
+			w.leftOff = true
+			w.focus = w.back // It can be in the pane.
 		}
-		w.leftOff = !w.leftOff
-		w.focus = w.back // It can be in the pane.
 	case cmdPropertiesPane:
 		// A pane that is not in view must not hold a wrong entry.
 		if !w.settle() {
@@ -980,7 +1029,7 @@ func (w *window) rename() {
 	}
 	left := &w.structure
 	left.tree.reveal()
-	if w.leftOff = false; !left.tree.startRename() {
+	if w.leftOff, w.inGallery = false, false; !left.tree.startRename() {
 		left.tree.clear()             // The filter hides the line.
 		if !left.tree.startRename() { // The list is too long for the line.
 			form := &w.properties.form
@@ -1079,7 +1128,11 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	if showLeft {
 		left := a.left
 		left.Max.X -= line
-		l.LayoutWidget(&w.structure, left)
+		tabs := left
+		tabs.Max.Y = tabs.Min.Y + 11*bw.UnitSize(c)/9
+		l.LayoutWidget(&w.leftTabs, tabs)
+		left.Min.Y = tabs.Max.Y
+		l.LayoutWidget(w.leftPane(), left)
 		split(&w.leftSplit, left.Max.X)
 	}
 	if showRight {

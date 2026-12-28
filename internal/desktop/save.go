@@ -502,6 +502,7 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		{"Leave the text of a script", "F6 or Shift+Tab"},
 		{"One more, one less in a number field", "Up, Down"},
 		{"Move an action", "Drag its row"},
+		{"Insert the selected gallery item", "Enter"},
 	} {
 		add(k[0], k[1])
 	}

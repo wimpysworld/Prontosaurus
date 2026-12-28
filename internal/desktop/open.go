@@ -214,6 +214,8 @@ func notFound(verb string, err error) notice {
 		n.text = "The configuration does not change."
 	case "export":
 		n.text = "Nothing is exported."
+	case "read", "write":
+		n.text = "The gallery did not change."
 	default:
 		n.text = "Your changes are still open here, but they are not saved."
 	}

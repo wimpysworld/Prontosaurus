@@ -60,6 +60,7 @@ func (v *screen) writeState(k *guigui.StateKeyWriter) {
 	k.WriteBool(v.marks.borders)
 	k.WriteBool(v.marks.grid)
 	k.WriteInt(v.marks.step)
+	v.held.writeState(k)
 	p := &v.press
 	k.WriteInt(int(p.kind))
 	k.WriteBool(p.moves)
@@ -163,7 +164,7 @@ func (v *screen) follow(c *guigui.Context, b *guigui.WidgetBounds) {
 // end ends a press and keeps what it did.
 func (v *screen) end() {
 	p := v.press
-	v.press = press{}
+	v.press, v.held = press{}, held{}
 	if p.kind == pressNone || p.file != v.doc.File() || p.edits != v.doc.Edits {
 		return
 	}
@@ -427,22 +428,31 @@ func (v *screen) handleAt(c *guigui.Context, at image.Point) (handle image.Point
 // buildLabel sets the text that shows the position or the size during a drag.
 func (v *screen) buildLabel(c *guigui.Context, a *guigui.ChildAdder) {
 	p := &v.press
+	if v.held.drops {
+		v.addLabel(c, a, v.held.at)
+		return
+	}
 	if !p.moves || p.kind == pressBand || p.edits != v.doc.Edits {
 		return
 	}
 	at := image.Point{}
 	switch roots := v.doc.Roots(); {
 	case p.kind == pressHandle:
-		size := v.doc.Controls[v.doc.Control].Bounds.Size()
-		setText(&v.label, fmt.Sprintf("%d × %d", size.X, size.Y), theme.onTone, 0.875, true)
+		at = v.doc.Controls[v.doc.Control].Bounds.Size()
 	case len(roots) == 1: // As the form shows it.
 		at, _ = v.doc.Bounds(p.lead)
 	case len(roots) > 1:
 		at = v.around(roots).Min
 	}
-	if p.kind == pressControl {
-		setText(&v.label, fmt.Sprintf("%d, %d", at.X, at.Y), theme.onTone, 0.875, true)
+	v.addLabel(c, a, at)
+}
+
+func (v *screen) addLabel(c *guigui.Context, a *guigui.ChildAdder, at image.Point) {
+	format := "%d, %d"
+	if v.press.kind == pressHandle {
+		format = "%d × %d"
 	}
+	setText(&v.label, fmt.Sprintf(format, at.X, at.Y), theme.onTone, 0.875, true)
 	a.AddWidget(&v.label)
 	c.SetPassthrough(&v.label, true)
 	v.label.SetHorizontalAlign(bw.HorizontalAlignCenter)
@@ -452,12 +462,16 @@ func (v *screen) buildLabel(c *guigui.Context, a *guigui.ChildAdder) {
 // labelBounds puts the label above the selection, or under it when there is no
 // room.
 func (v *screen) labelBounds(c *guigui.Context, b *guigui.WidgetBounds) image.Rectangle {
-	roots := v.doc.Roots()
-	if p := &v.press; !p.moves || p.kind == pressBand || len(roots) == 0 {
+	var r image.Rectangle
+	if p := &v.press; v.held.drops {
+		r = v.held.bounds()
+	} else if roots := v.doc.Roots(); p.moves && p.kind != pressBand && len(roots) > 0 {
+		r = v.around(roots)
+	} else {
 		return image.Rectangle{}
 	}
 	u := bw.UnitSize(c)
-	r := scaled(v.around(roots), v.origin(b), v.pixel(c))
+	r = scaled(r, v.origin(b), v.pixel(c))
 	size := image.Pt(v.label.Measure(c, guigui.Constraints{}).X+8*u/27, 16*u/27)
 	at := image.Pt(r.Min.X, r.Min.Y-8*u/27-size.Y)
 	if at.Y < b.VisibleBounds().Min.Y {

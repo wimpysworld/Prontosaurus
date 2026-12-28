@@ -165,6 +165,19 @@ var icons = map[string]func(line, solid *vector.Path){
 			l.CubicTo(8, 10, x, 11, x, 14)
 		}
 	},
+	"tree": func(l, _ *vector.Path) {
+		roundRect(l, 1.75, 1.75, 5, 3.5, 0.75)
+		sketch(l, "M4.25 5.25v6.5h4M4.25 8h4")
+		roundRect(l, 8.25, 6.5, 6, 3, 0.75)
+		roundRect(l, 8.25, 10.75, 6, 3, 0.75)
+	},
+	"gallery": func(l, _ *vector.Path) {
+		for _, at := range [][2]float32{{2, 2}, {9, 2}, {2, 9}, {9, 9}} {
+			roundRect(l, at[0], at[1], 5, 5, 1)
+		}
+	},
+	"import": func(l, _ *vector.Path) { sketch(l, "M8 2v8M5 7l3 3 3-3M2.5 11v2.5h11V11") },
+	"export": func(l, _ *vector.Path) { sketch(l, "M8 10V2M5 5l3-3 3 3M2.5 11v2.5h11V11") },
 	"script": func(l, _ *vector.Path) {
 		sketch(l, "M6 2.5A2 2 0 0 0 4 4.5V6.5A1.5 1.5 0 0 1 2.5 8A1.5 1.5 0 0 1 4 9.5V11.5A2 2 0 0 0 6 13.5"+
 			"M10 2.5A2 2 0 0 1 12 4.5V6.5A1.5 1.5 0 0 0 13.5 8A1.5 1.5 0 0 0 12 9.5V11.5A2 2 0 0 1 10 13.5")
