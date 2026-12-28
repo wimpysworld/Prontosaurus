@@ -140,8 +140,11 @@ func (w *writer) texts(a *Action, e *Element) {
 	if a.Kept != pro41Database {
 		return
 	}
+	if code := e.Child("IRCODE"); code != nil {
+		e = code
+	}
 	for n, r := range a.Texts {
-		setRef(w, e.Child("IRCODE").Child(pro41Database), pro41Texts[n], r, "Strings")
+		setRef(w, e.Child(pro41Database), pro41Texts[n], r, "Strings")
 	}
 }
 

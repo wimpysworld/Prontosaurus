@@ -98,6 +98,7 @@ type writer struct {
 	tables map[string]*table
 	pages  map[*Item]*Page // The page of each ProntoNEO button.
 	images []*Member       // The files of the new image records.
+	added  string          // The text of the new ProntoNEO image records.
 	eol    string
 	err    error // The first error in a new record.
 }
@@ -309,7 +310,10 @@ func (w *writer) action(a *Action, e *Element) {
 		}
 		setRef(w, e, name, a.Name, "Strings")
 	case ActionDatabaseCode:
-		setRef(w, e.Child("IRCODE").Child(a.Kind), "ModuleExtData", a.Settings, "ModuleExtDatas")
+		if code := e.Child("IRCODE"); code != nil {
+			e = code
+		}
+		setRef(w, e.Child(a.Kind), "ModuleExtData", a.Settings, "ModuleExtDatas")
 	case ActionButtonAlias, ActionJump, ActionKeyAlias:
 		e = e.Child(a.Kind)
 		setRef(w, e, "ModuleRef", a.Device, "Modules")
