@@ -12,10 +12,11 @@ import (
 // frequency, and the number of burst pairs that go out once and that repeat.
 const prontoHeader = 4
 
-// shortPairs holds the number of repeating pairs of each type that names a
-// code instead of its bursts: RC5, RC5x, RC6 and RC6A. The forms come from
+// shortPairs holds the lowest number of repeating pairs of each type that names
+// a code instead of its bursts: RC5, RC5x, RC6 and RC6A. The forms come from
 // "Pronto IR Formats" in the wiki of hifi-remote.com, and from Marcel Majoor's
-// description of the Pronto formats.
+// description of the Pronto formats. In real files, most RC5 and RC6 codes have
+// two pairs.
 var shortPairs = map[uint16]uint16{0x5000: 1, 0x5001: 2, 0x6000: 1, 0x6001: 2}
 
 // ParseProntoHex returns the data of an IRCode for a command in Pronto Hex.
@@ -47,8 +48,12 @@ func ParseProntoHex(text string) ([]byte, error) {
 	if len(words) < prontoHeader {
 		return nil, fmt.Errorf("this command needs a header of %d words, and its length is %d. Enter the complete command", prontoHeader, len(words))
 	}
-	if isShort && (words[2] != 0 || words[3] != short) {
-		return nil, fmt.Errorf("words 3 and 4 are %04X %04X. A command of the type %04X needs 0000 %04X", words[2], words[3], words[0], short)
+	if isShort && (words[2] != 0 || words[3] < short || words[3] > 2) {
+		need := "0000 0002"
+		if short == 1 {
+			need = "0000 0001 or 0000 0002"
+		}
+		return nil, fmt.Errorf("words 3 and 4 are %04X %04X. A command of the type %04X needs %s", words[2], words[3], words[0], need)
 	}
 	pairs := int(words[2]) + int(words[3])
 	if pairs == 0 {

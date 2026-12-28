@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -19,7 +20,12 @@ const (
 	neoMaxLabel   = 100
 	// The file stores each vertical position with this many pixels more.
 	neoTop = 21
+	// No gallery item has these screens, so the document refuses each of them.
+	neoScreen     gallery.Screen = "4 greys and 100 × 129 pixels"
+	iprontoScreen gallery.Screen = "24-bit colour and larger pages"
 )
+
+var errNEOCode = errors.New("Prontosaurus cannot write a new infrared code in this kind of file yet") //nolint:staticcheck // It starts with a name.
 
 var neoFonts = []pcf.Font{{Name: "STANDARD", Size: 8}, {Name: "STANDARD", Size: 10}, {Name: "STANDARD", Size: 12}}
 
@@ -117,6 +123,19 @@ func (d *Document) CannotAddDevice() string {
 		return f.file.CannotAddDevice()
 	}
 	return ""
+}
+
+// neoStep changes a step so that the document only moves, copies or deletes it. It
+// does so for the infrared codes of version 4.1 too.
+// The function of a database code is in the record of its button or key.
+func neoStep(s Step) Step {
+	switch s.page.Kind {
+	case pcf.ActionIRCode:
+		s.Kind = -1
+	case pcf.ActionDatabaseCode:
+		s.page.Kind = pcf.ActionDeviceCode
+	}
+	return s
 }
 
 // checkNEOLabel refuses a label that the remote cannot show. Its font has no

@@ -331,6 +331,7 @@ type copier struct {
 	lists   map[string]*copiedList // By the old id.
 	made    map[any]any            // The new activity or page of each old one.
 	actions []*Action
+	foreign bool // The old records are in another file, so no list can stay shared.
 }
 
 // copiedList keeps the new ids, because a linked button has the same list as its
@@ -386,7 +387,7 @@ func (c *copier) item(old *Item) *Item {
 	i := *old
 	i.ID = c.file.newID("Item")
 	// A linked button without its key in the copied part keeps the list.
-	if !old.Linked.Value || c.lists[old.ListID] != nil {
+	if !old.Linked.Value || c.foreign || c.lists[old.ListID] != nil {
 		i.ListID, i.Actions = c.list(old.ListID, old.Actions)
 	}
 	i.Items = each(old.Items, c.item)

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
 // Kind is what an action does. It is -1 for an action that cannot change here.
@@ -33,7 +34,11 @@ type Step struct {
 	Function              ID
 	Key                   int // The number that the action uses for the key, or -1.
 	Delay                 int
-	code                  *ccf.IRCode // Not nil for KindIRCode.
+	code                  *ccf.IRCode // Not nil for KindIRCode, but nil when page has the code.
+	// page is a copy of an IR code or a database code of a Pronto NG file, and name
+	// is its name as stored. An edit can change the record in its place.
+	page pcf.Action
+	name string
 }
 
 // NewStep returns an action without its target. An action without a command
@@ -47,13 +52,27 @@ func NewStep(kind Kind) Step {
 }
 
 // HasCode reports whether the action has a command to send.
-func (s Step) HasCode() bool { return s.code != nil && s.code.Data != nil }
+func (s Step) HasCode() bool {
+	return s.page.Code.Value != "" || s.code != nil && s.code.Data != nil
+}
 
 // CodeName returns the name of the IR code.
-func (s Step) CodeName() string { return textOf(s.code.Name) }
+func (s Step) CodeName() string {
+	if s.page.Kind != "" {
+		return pageName([]byte(s.name))
+	}
+	return textOf(s.code.Name)
+}
 
-// CodeHex returns the IR code in Pronto Hex.
-func (s Step) CodeHex() string { return ccf.FormatProntoHex(s.code.Data) }
+// CodeHex returns the IR code in Pronto Hex. It is empty for a code of a Pronto NG
+// file with a CodeLock.
+func (s Step) CodeHex() string {
+	if s.page.Kind != "" {
+		hex, _ := s.learnedHex()
+		return hex
+	}
+	return ccf.FormatProntoHex(s.code.Data)
+}
 
 // WithCodeName returns the action with another name for its IR code. It gets
 // its own code, because other actions can use the old one.
@@ -61,6 +80,12 @@ func (s Step) WithCodeName(name string) (Step, error) {
 	raw, err := newString(name)
 	if err != nil {
 		return s, err
+	}
+	if s.page.Kind != "" {
+		if name != s.CodeName() {
+			s.name = string(pageText(name))
+		}
+		return s, nil
 	}
 	s.code = &ccf.IRCode{Name: raw, Prefix: s.code.Prefix, Data: s.code.Data}
 	return s, nil

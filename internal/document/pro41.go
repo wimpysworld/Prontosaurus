@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -16,6 +17,17 @@ import (
 // of a Pronto NG file. The names come from the later versions.
 
 func (f *ng) pro41() bool { return f.file.Variant.Family() == pcf.Pro41 }
+
+// ofProfessional reports whether a format is a Professional file of any version.
+func ofProfessional(f format) bool {
+	switch f := f.(type) {
+	case *professional:
+		return true
+	case *ng:
+		return f.pro41()
+	}
+	return false
+}
 
 // needsXCF refuses a Professional file with another extension, because a gallery
 // and a file of the vendor editor have the same archive comment.
@@ -39,9 +51,9 @@ func (f *ng) pro41Size() pcf.Size {
 	return pcf.Size{Width: 640, Height: 480}
 }
 
-func (f *ng) pro41Screen() string {
+func (f *ng) pro41Screen() gallery.Screen {
 	size := f.pro41Size()
-	return fmt.Sprintf("%d × %d pixels, colour", size.Width, size.Height)
+	return gallery.Screen(fmt.Sprintf("%d × %d pixels, colour", size.Width, size.Height))
 }
 
 // backlight is a key of the files that the key map of no Professional remote has.
@@ -60,7 +72,7 @@ func (f *ng) pro41Facts() string {
 		keys[k.KeyID.Value] = true
 	}
 	delete(keys, backlight)
-	return f.pro41Screen() + ", " + count(len(keys), "hard key")
+	return string(f.pro41Screen()) + ", " + count(len(keys), "hard key")
 }
 
 // specialJumps holds the words for each SPECIALACTION of real files.

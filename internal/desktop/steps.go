@@ -3,6 +3,7 @@ package desktop
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"image"
 	"math"
 	"slices"
@@ -36,6 +37,12 @@ type steps struct {
 
 	kind, device, panel, target picker
 	time, name, code            field
+
+	codeKind picker   // Pronto Hex, or a kind with numbers.
+	numbers  [3]field // For a kind with numbers.
+	signal   signal
+	form     int   // 0 for Pronto Hex, or an index in document.CodeKinds plus 1.
+	digits   []int // The numbers of form. One is -1 until the person enters it.
 
 	// The draft is the selected step as the pickers show it. It goes in the
 	// document when it has every target, so an unfinished choice changes nothing.
@@ -78,6 +85,32 @@ func (s *steps) load() {
 		s.within = s.doc.PanelOf(s.draft.Button, s.draft.Device)
 	}
 	s.loaded = s.draft
+	s.readForm()
+}
+
+// readForm finds the form in which the code of the draft shows.
+func (s *steps) readForm() {
+	s.form, s.digits = 0, nil
+	if s.draft.Kind == document.KindIRCode {
+		kind, _ := document.CodeNumbers(s.draft.CodeHex())
+		s.useForm(kind + 1)
+	}
+}
+
+// useForm shows the code in a form. The numbers of another kind are empty.
+func (s *steps) useForm(form int) {
+	s.form, s.digits = form, nil
+	if form == 0 {
+		return
+	}
+	kind, numbers := document.CodeNumbers(s.draft.CodeHex())
+	for i := range document.CodeKinds()[form-1].Fields {
+		n := -1
+		if kind == form-1 && i < len(numbers) {
+			n = numbers[i]
+		}
+		s.digits = append(s.digits, n)
+	}
 }
 
 // missing names what the draft needs before it can go in the document.
@@ -88,6 +121,9 @@ func (s *steps) missing() string {
 	a := &s.draft
 	switch a.Kind {
 	case document.KindIRCode:
+		if i := slices.Index(s.digits, -1); i >= 0 {
+			return "Enter the " + strings.ToLower(document.CodeKinds()[s.form-1].Fields[i].Name)
+		}
 		if !a.HasCode() {
 			return "Enter the Pronto Hex"
 		}
@@ -135,13 +171,18 @@ func (s *steps) locked(list document.ID) bool {
 // needs, or nil.
 func (s *steps) unfinished() (guigui.Widget, string) {
 	missing := s.missing()
-	if missing == "" || s.draft == s.loaded {
+	empty := slices.Index(s.digits, -1)
+	typed := slices.ContainsFunc(s.digits, func(n int) bool { return n >= 0 })
+	if missing == "" || s.draft == s.loaded && (empty < 0 || !typed) {
 		return nil, ""
 	}
 	for _, p := range s.pickers() {
 		if p.current < 0 {
 			return p, missing
 		}
+	}
+	if empty >= 0 {
+		return &s.numbers[empty].input, missing
 	}
 	return &s.code.input, missing
 }
@@ -238,7 +279,7 @@ func (s *steps) pickers() []*picker {
 
 // edits reports whether a widget belongs to the editor of the selected action.
 func (s *steps) edits(w guigui.Widget) bool {
-	return slices.Contains([]guigui.Widget{&s.kind, &s.device, &s.panel, &s.target, &s.time.input, &s.name.input, &s.code.input}, w)
+	return slices.Contains([]guigui.Widget{&s.kind, &s.device, &s.panel, &s.target, &s.time.input, &s.name.input, &s.code.input, &s.codeKind, &s.numbers[0].input, &s.numbers[1].input, &s.numbers[2].input}, w)
 }
 
 func (s *steps) build(r *rows) {
@@ -394,7 +435,12 @@ func (s *steps) choices() []menuItem {
 
 // buildEditor shows the draft.
 func (s *steps) buildEditor(r *rows) {
+	if lock := s.draft.CodeLock(); s.draft.Kind < 0 && lock != "" {
+		r.remark("lock", lock, theme.subtle, theme.subtle)
+		return
+	}
 	if s.draft.Kind < 0 {
+		s.buildSignal(r) // A code of a ProntoNEO file has one.
 		r.remark("info", "This action cannot change here. You can move it or remove it.", theme.subtle, theme.subtle)
 		return
 	}
@@ -463,16 +509,101 @@ func (s *steps) buildCode(r *rows) {
 		return err
 	})
 	r.field("Name", &s.name, 1, 1)
-	s.code.input.SetMultiline(true)
-	s.code.input.SetWrapMode(bw.WrapModeNormal)
-	s.code.input.mono = true
-	s.code.build(r.a, "Pronto Hex", s.entry, s.draft.CodeHex(), func(text string) error {
-		err := s.doc.SetCommand(s.at.list, s.at.index, s.draft, text)
+	if lock := s.draft.CodeLock(); lock != "" {
+		r.remark("lock", lock, theme.subtle, theme.subtle)
+		s.buildSignal(r)
+		return
+	}
+	kinds, names := s.doc.CodeKinds(), []string{"Pronto Hex"}
+	for _, k := range kinds {
+		names = append(names, k.Name)
+	}
+	s.codeKind.set(names, s.form, func(i int) {
+		if s.settle() {
+			s.entry++
+			s.useForm(i)
+		}
+	})
+	r.picker("Kind", &s.codeKind)
+	if s.form > 0 {
+		for i, f := range kinds[s.form-1].Fields {
+			s.buildNumber(r, i, f)
+		}
+	} else {
+		s.buildHex(r)
+	}
+	if s.missing() == "" { // The signal of the old code would mislead.
+		s.buildSignal(r)
+	}
+}
+
+// send puts a command in the document, with the name of the draft.
+func (s *steps) send(hex string) error {
+	err := s.doc.SetCommand(s.at.list, s.at.index, s.draft, hex)
+	if err == nil {
+		s.draft = s.all()[s.at.index]
+	}
+	return err
+}
+
+// buildNumber shows one number of a code. The code goes in the document when it
+// has all of them.
+func (s *steps) buildNumber(r *rows, i int, of document.CodeField) {
+	f, value := &s.numbers[i], ""
+	if s.digits[i] >= 0 {
+		value = strconv.Itoa(s.digits[i])
+	}
+	f.build(r.a, of.Name, s.entry, value, func(text string) error {
+		n, ok := wholeNumber(text)
+		if !ok || n < 0 || n > of.Max {
+			return fmt.Errorf("the %s must be a whole number from 0 to %d", strings.ToLower(of.Name), of.Max)
+		}
+		old := s.digits[i]
+		s.digits[i] = n
+		if slices.Contains(s.digits, -1) {
+			return nil
+		}
+		hex, err := document.CodeHex(s.form-1, s.digits)
 		if err == nil {
-			s.draft = s.all()[s.at.index]
+			err = s.send(hex)
+		}
+		if err != nil {
+			s.digits[i] = old // The entry keeps the text, and shows why.
 		}
 		return err
 	})
+	r.field(of.Name, f, 1, 1)
+}
+
+// buildSignal draws what the draft sends, when somebody knows it.
+func (s *steps) buildSignal(r *rows) {
+	of := s.draft.Signal()
+	once, repeat := lengthOf(of.Once), lengthOf(of.Repeat)
+	if once+repeat == 0 {
+		return
+	}
+	s.signal.of = of
+	r.a.AddWidget(&s.signal)
+	r.place(func(p *column) {
+		height := s.signal.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.left)).Y
+		top := p.take(height)
+		p.put(&s.signal, image.Rect(p.left, top, p.right, top+height))
+	})
+	facts := [][2]string{{"Carrier", carrierText(of)}, {"Length", timeText(once + repeat)}, {"Repeats", "Nothing"}}
+	if repeat > 0 {
+		facts[2][1] = timeText(repeat)
+	}
+	for _, f := range facts {
+		text := r.text(f[1], theme.ink, 1, false)
+		r.row(f[0], nil, func(p *column, box image.Rectangle) { p.put(text, box) })
+	}
+}
+
+func (s *steps) buildHex(r *rows) {
+	s.code.input.SetMultiline(true)
+	s.code.input.SetWrapMode(bw.WrapModeNormal)
+	s.code.input.mono = true
+	s.code.build(r.a, "Pronto Hex", s.entry, s.draft.CodeHex(), s.send)
 	s.code.input.SetVerticalAlign(bw.VerticalAlignTop)
 	label := r.field("Pronto Hex", &s.code, 4, 6)
 	r.tips = append(r.tips, labelTip{label, "A learned code in Pronto Hex: groups of four hexadecimal digits."})
@@ -505,7 +636,8 @@ func (s *steps) buildPickers() []string {
 			to.step = document.NewStep(kinds[i])
 		}
 		s.entry++
-		s.within = to.within
+		s.within, s.draft = to.within, to.step
+		s.readForm()
 		s.use(to.step)
 	})
 
@@ -591,6 +723,9 @@ func isStepCommand(id commandID) bool {
 // stepState is state for the commands of isStepCommand.
 func (w *window) stepState(_ *guigui.Context, id commandID) commandState {
 	d := &w.doc
+	if w.back == &w.codes.rows && w.codes.rows.at < 0 && id != cmdPaste {
+		return commandState{off: true, why: "Select a code first."} // The action of the selection has no row.
+	}
 	n, full := len(d.Steps(d.Actions())), !w.properties.form.steps.canInsert()
 	if id != cmdCopy && n > 0 && w.properties.form.steps.locked(d.Actions()) {
 		return commandState{off: true, why: w.whyNot(d.StepNote(d.Actions()))}
@@ -619,7 +754,7 @@ func (w *window) stepState(_ *guigui.Context, id commandID) commandState {
 func (w *window) runStep(_ *guigui.Context, id commandID) {
 	d, steps := &w.doc, &w.properties.form.steps
 	remove := func() error {
-		if len(d.Steps(d.Actions())) == 1 {
+		if len(d.Steps(d.Actions())) == 1 && w.back != &w.codes.rows {
 			w.focus = &steps.add // The list and its tools go away.
 		}
 		d.RemoveStep(d.Actions(), d.Step)
@@ -637,13 +772,14 @@ func (w *window) runStep(_ *guigui.Context, id commandID) {
 			if err := d.CopyStep(); err != nil {
 				return err
 			}
+			w.copiedStep = true
 			return remove()
 		})
 	case cmdCopy:
 		w.change(func() error {
 			err := d.CopyStep()
 			if err == nil { // A copy is not an edit, so hear does not take it.
-				w.message = "Copied the action"
+				w.message, w.copiedStep = "Copied the action", true
 			}
 			return err
 		})

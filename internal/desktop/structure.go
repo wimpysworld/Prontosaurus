@@ -5,6 +5,7 @@ import (
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
+	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
@@ -15,14 +16,11 @@ import (
 type structure struct {
 	guigui.DefaultWidget
 	doc    *document.Document
-	header paneHeader
 	filter entry
 	tree   tree
 }
 
 func (v *structure) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	a.AddWidget(&v.header)
-	v.header.title = "Structure"
 	if !v.doc.File().IsZero() {
 		a.AddWidget(&v.filter)
 	}
@@ -67,13 +65,76 @@ func (v *structure) stops() []guigui.Widget {
 
 func (v *structure) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	u := bw.UnitSize(c)
-	r := v.header.place(c, b.Bounds(), l)
+	r := b.Bounds()
 	if !v.doc.File().IsZero() {
 		at := image.Pt(r.Min.X+u/3, r.Min.Y+2*u/9)
 		l.LayoutWidget(&v.filter, image.Rect(at.X, at.Y, r.Max.X-u/3, at.Y+u))
 		r.Min.Y = at.Y + u + 2*u/9
 	}
 	l.LayoutWidget(&v.tree, r)
+}
+
+// paneTabs chooses what the left pane shows. It is in place of a title.
+type paneTabs struct {
+	guigui.DefaultWidget
+	actions *actions
+	chosen  commandID
+	ring    bool
+	narrow  bool // There is no room for the icons.
+	tabs    [len(paneChoices)]control
+}
+
+var paneChoices = [...]struct {
+	id         commandID
+	text, icon string
+}{{cmdStructurePane, "Structure", "tree"}, {cmdGallery, "Gallery", "gallery"}}
+
+func (v *paneTabs) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) { k.WriteBool(v.narrow) }
+
+func (v *paneTabs) Build(c *guigui.Context, a *guigui.ChildAdder) error {
+	for i, t := range paneChoices {
+		w, s, chosen := &v.tabs[i], v.actions.state(c, t.id), t.id == v.chosen
+		a.AddWidget(w)
+		w.text, w.icon, w.ring = t.text, t.icon, v.ring
+		if v.narrow {
+			w.icon = ""
+		}
+		w.flat, w.off = !chosen, s.off && !chosen
+		w.hint, w.keys = s.hint(c, t.id)
+		w.act = func() {
+			if !chosen { // The command would hide the pane.
+				v.actions.run(c, t.id)
+			}
+		}
+	}
+	return nil
+}
+
+func (v *paneTabs) stops() []guigui.Widget { return []guigui.Widget{&v.tabs[0], &v.tabs[1]} }
+
+// box returns the space for the tabs, without the line under them.
+func (v *paneTabs) box(c *guigui.Context, b *guigui.WidgetBounds) image.Rectangle {
+	u, r := bw.UnitSize(c), b.Bounds()
+	top := r.Min.Y + (r.Dy()-lineWidth(c)-u)/2
+	return image.Rect(r.Min.X+u/3, top, r.Max.X-u/3, top+u)
+}
+
+func (v *paneTabs) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	gap := 2 * bw.UnitSize(c) / 27
+	r := v.box(c, b).Inset(gap)
+	v.narrow = r.Dx() < 200*bw.UnitSize(c)/27
+	left, right := r, r
+	left.Max.X = r.Min.X + (r.Dx()-gap)/2
+	right.Min.X = left.Max.X + gap
+	l.LayoutWidget(&v.tabs[0], left.Inset(-ringRoom(c)))
+	l.LayoutWidget(&v.tabs[1], right.Inset(-ringRoom(c)))
+}
+
+func (v *paneTabs) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	basicwidgetdraw.DrawRoundedRect(c, dst, v.box(c, b), theme.bar, 2*bw.UnitSize(c)/9)
+	line := b.Bounds()
+	line.Min.Y = line.Max.Y - lineWidth(c)
+	fillRect(dst, line, theme.line)
 }
 
 // paneHeader is the title of a side pane, with a line under it.

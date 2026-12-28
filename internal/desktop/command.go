@@ -17,6 +17,11 @@ const (
 	cmdSave
 	cmdSaveAs
 	cmdRemote
+	cmdMerge
+	cmdImportCodes
+	cmdExportCodes
+	cmdImportGallery
+	cmdExportGallery
 	cmdConfig
 	cmdQuit
 
@@ -37,7 +42,11 @@ const (
 
 	cmdLayout
 	cmdScript
+	cmdCodes
+	cmdPreview
+	cmdPreviewAgain
 	cmdStructurePane
+	cmdGallery
 	cmdPropertiesPane
 	cmdProblems
 	cmdZoomIn
@@ -63,6 +72,7 @@ const (
 	cmdAddButton
 	cmdAddTimer
 	cmdAddAction
+	cmdAddToGallery // In the menu of the canvas.
 
 	cmdAlignLeft
 	cmdAlignCentre
@@ -100,13 +110,18 @@ type command struct {
 }
 
 var commands = [commandCount]command{
-	cmdNew:    {text: "New…", keys: []chord{{primary: true, key: ebiten.KeyN}}},
-	cmdOpen:   {text: "Open…", keys: []chord{{primary: true, key: ebiten.KeyO}}},
-	cmdSave:   {text: "Save", keys: []chord{{primary: true, key: ebiten.KeyS}}},
-	cmdSaveAs: {text: "Save As…", keys: []chord{{primary: true, shift: true, key: ebiten.KeyS}}},
-	cmdRemote: {text: "Remote Model…"},
-	cmdConfig: {text: "Configuration Properties"},
-	cmdQuit:   {text: "Quit", keys: []chord{{primary: true, key: ebiten.KeyQ}}},
+	cmdNew:           {text: "New…", keys: []chord{{primary: true, key: ebiten.KeyN}}},
+	cmdOpen:          {text: "Open…", keys: []chord{{primary: true, key: ebiten.KeyO}}},
+	cmdSave:          {text: "Save", keys: []chord{{primary: true, key: ebiten.KeyS}}},
+	cmdSaveAs:        {text: "Save As…", keys: []chord{{primary: true, shift: true, key: ebiten.KeyS}}},
+	cmdRemote:        {text: "Remote Model…"},
+	cmdConfig:        {text: "Configuration Properties"},
+	cmdMerge:         {text: "Merge Devices from File…"},
+	cmdImportCodes:   {text: "Import Code List…"},
+	cmdExportCodes:   {text: "Export Code List…"},
+	cmdImportGallery: {text: "Import Gallery…"},
+	cmdExportGallery: {text: "Export Gallery…"},
+	cmdQuit:          {text: "Quit", keys: []chord{{primary: true, key: ebiten.KeyQ}}},
 
 	cmdUndo: {text: "Undo", keys: []chord{{primary: true, key: ebiten.KeyZ}}},
 	cmdRedo: {
@@ -129,7 +144,11 @@ var commands = [commandCount]command{
 
 	cmdLayout:         {text: "Layout", keys: []chord{{primary: true, key: ebiten.KeyDigit1}}},
 	cmdScript:         {text: "Script", keys: []chord{{primary: true, key: ebiten.KeyDigit2}}},
+	cmdCodes:          {text: "Codes", keys: []chord{{primary: true, key: ebiten.KeyDigit3}}},
+	cmdPreview:        {text: "Preview", keys: []chord{{primary: true, key: ebiten.KeyDigit4}, {key: ebiten.KeyF5}}},
+	cmdPreviewAgain:   {text: "Start the Preview Again", keys: []chord{{primary: true, key: ebiten.KeyR}}},
 	cmdStructurePane:  {text: "Structure Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit1}}},
+	cmdGallery:        {text: "Gallery", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit2}}},
 	cmdPropertiesPane: {text: "Properties Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit3}}},
 	cmdProblems:       {text: "Problems", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit4}}},
 	cmdZoomIn:         {text: "Zoom In", keys: []chord{{primary: true, key: ebiten.KeyEqual}}},
@@ -155,6 +174,7 @@ var commands = [commandCount]command{
 	cmdAddButton:     {text: "Button", keys: []chord{{primary: true, shift: true, key: ebiten.KeyB}}},
 	cmdAddTimer:      {text: "Timer"},
 	cmdAddAction:     {text: "Action", keys: []chord{{primary: true, shift: true, key: ebiten.KeyA}}},
+	cmdAddToGallery:  {text: "Add to Gallery"},
 
 	cmdAlignLeft:    {text: "Align Left", keys: []chord{{primary: true, shift: true, key: ebiten.KeyArrowLeft}}},
 	cmdAlignCentre:  {text: "Align Centre", keys: []chord{{primary: true, shift: true, key: ebiten.KeyH}}},
@@ -193,6 +213,11 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdSave, rule: true},
 		{id: cmdSaveAs},
 		{id: cmdRemote},
+		{id: cmdMerge, rule: true},
+		{id: cmdImportCodes},
+		{id: cmdExportCodes},
+		{id: cmdImportGallery},
+		{id: cmdExportGallery},
 		{id: cmdConfig, rule: true},
 		{id: cmdQuit, rule: true},
 	},
@@ -215,7 +240,11 @@ var barMenus = [len(menuTitles)][]menuEntry{
 	{
 		{id: cmdLayout},
 		{id: cmdScript},
+		{id: cmdCodes},
+		{id: cmdPreview},
+		{id: cmdPreviewAgain},
 		{id: cmdStructurePane, rule: true},
+		{id: cmdGallery},
 		{id: cmdPropertiesPane},
 		{id: cmdProblems},
 		{id: cmdZoomIn, rule: true},
@@ -288,6 +317,7 @@ var (
 		{id: cmdDelete},
 		{id: cmdFront, rule: true},
 		{id: cmdBack},
+		{id: cmdAddToGallery, rule: true},
 	}
 	addMenu = []menuEntry{
 		{id: cmdAddDevice}, {id: cmdAddMacroGroup}, {id: cmdAddPanel}, {id: cmdAddFrame}, {id: cmdAddButton}, {id: cmdAddTimer},

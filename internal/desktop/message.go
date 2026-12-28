@@ -22,6 +22,18 @@ func (w *window) readOnlyNotice() notice {
 	return notice{}
 }
 
+// lastingNotice returns the message that stays: the one about the preview, or
+// the one about a read-only file.
+func (w *window) lastingNotice() notice {
+	if w.previews() {
+		return notice{
+			level: 3, title: "Preview.", text: "Click a button or a key. Nothing is sent.",
+			button: "Stop the preview", act: w.stopPreview, stays: true,
+		}
+	}
+	return w.readOnlyNotice()
+}
+
 // problemSource is all that the list of problems depends on.
 type problemSource struct {
 	file  document.ID
@@ -44,7 +56,7 @@ func (w *window) buildMessages(a *guigui.ChildAdder) {
 		list.close = func() { w.listOpen = false }
 		a.AddWidget(list)
 	}
-	w.readOnly.notice, w.readOnly.ring = w.readOnlyNotice(), w.ring
+	w.readOnly.notice, w.readOnly.ring = w.lastingNotice(), w.ring
 	v := &w.banner
 	v.notice, v.ring = w.notice, w.ring
 	v.close = func() { w.notice = notice{} }
@@ -53,11 +65,10 @@ func (w *window) buildMessages(a *guigui.ChildAdder) {
 	}
 }
 
-// banners returns the message bars in view. An error covers the one about a
-// read-only file.
+// banners returns the message bars in view. An error covers the one that stays.
 func (w *window) banners() []*banner {
 	var bars []*banner
-	if w.readOnlyNotice().title != "" {
+	if w.lastingNotice().title != "" {
 		bars = append(bars, &w.readOnly)
 	}
 	if w.notice.title != "" {

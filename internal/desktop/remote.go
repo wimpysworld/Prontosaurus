@@ -209,6 +209,8 @@ func (v *screen) drawRemote(c *guigui.Context, b *guigui.WidgetBounds, dst *ebit
 	for i, k := range v.keys[:v.placed] {
 		r, fill := k.bounds.Add(at), theme.raised
 		switch {
+		case v.press.kind == pressKey && i == v.press.index:
+			fill = theme.mode.wash
 		case k.List == v.doc.List:
 			fill, selected = theme.selection.wash, r
 		case i == v.over:
@@ -237,6 +239,8 @@ func (v *screen) drawRemote(c *guigui.Context, b *guigui.WidgetBounds, dst *ebit
 	for i, k := range v.keys[v.placed:] {
 		r := k.bounds.Add(at)
 		switch {
+		case v.press.kind == pressKey && v.placed+i == v.press.index:
+			basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.mode.wash, 2*u/9)
 		case k.List == v.doc.List:
 			basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.selection.wash, 2*u/9)
 		case v.placed+i == v.over:

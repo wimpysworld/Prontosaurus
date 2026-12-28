@@ -101,13 +101,14 @@ func (w *window) arrange(id commandID) {
 	switch id {
 	case cmdCut:
 		if w.settle() { // The copy has the open entry.
+			w.copiedStep = false
 			w.removeControls(d.Cut)
 		}
 	case cmdCopy:
 		w.change(func() error {
 			err := d.Copy()
 			if err == nil { // A copy is not an edit, so hear does not take it.
-				w.message = d.Message
+				w.message, w.copiedStep = d.Message, false
 			}
 			return err
 		})

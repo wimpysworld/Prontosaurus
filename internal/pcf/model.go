@@ -13,9 +13,9 @@
 //
 // To edit a configuration, change the value of the position, the size, the font,
 // a colour or the alignment of an Item, or Hidden or a value of a Timer, or call
-// SetText, SetActions, SetAction, SetScript or an operation that adds, copies,
-// moves or deletes a part. Encode writes no other change. A new record never has
-// an Element or an ID.
+// SetText, SetActions, SetAction, SetCode, SetScript or an operation that adds,
+// copies, moves or deletes a part. Encode writes no other change. A new record
+// never has an Element or an ID.
 //
 // The ControlPanelSettings of version 4.1 can hold a Wi-Fi key in clear text. No
 // error or diagnostic quotes them. Do not print File.XML, File.Root or an Element.
@@ -100,7 +100,8 @@ type File struct {
 	Timers      []*Timer
 
 	lines   string             // The line end of the XML, or nothing.
-	source  []byte             // XML, and after it the text of parts.
+	source  []byte             // XML, and after it the text of parts and of joined.
+	joined  []*File            // The files that MergeDevices copied from.
 	parts   *Element           // The records that an added part starts from.
 	images  []*Bitmap          // The original Bitmaps.
 	members map[string]*Member // The original members by archive.Key.
@@ -253,11 +254,14 @@ type ActionList struct {
 const (
 	ActionIRCode       = "BASICIRCODE"
 	ActionDatabaseCode = "SPECIFICDBCODE"
-	ActionButtonAlias  = "BUTTONALIAS"
-	ActionJump         = "JUMPALIAS"
-	ActionKeyAlias     = "KEYALIAS"
-	ActionDelay        = "Delay"
-	ActionBeep         = "Beep"
+	// ActionDeviceCode is a database code too, but its function is in the record of
+	// the button or the key, and its database is that of the device.
+	ActionDeviceCode  = "DBCODE"
+	ActionButtonAlias = "BUTTONALIAS"
+	ActionJump        = "JUMPALIAS"
+	ActionKeyAlias    = "KEYALIAS"
+	ActionDelay       = "Delay"
+	ActionBeep        = "Beep"
 )
 
 // Action is one step of an action list. Kind selects the fields that apply, and

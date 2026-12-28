@@ -46,15 +46,17 @@ var toolbarTools = [...]struct {
 	{cmdSpaceDown, "spacev"},
 	{cmdFront, "front"},
 	{cmdBack, "back"},
+	{cmdPreview, "play"},
 }
 
 const (
-	toolNew   = 0
-	toolUndo  = 3
-	toolAdd   = 5
-	toolAlign = 6
-	toolSpace = 12
-	toolFront = 14
+	toolNew     = 0
+	toolUndo    = 3
+	toolAdd     = 5
+	toolAlign   = 6
+	toolSpace   = 12
+	toolFront   = 14
+	toolPreview = 16 // At the right.
 )
 
 func (v *toolbar) hides(i int) bool { return v.short && i >= toolSpace && i < toolFront }
@@ -79,11 +81,14 @@ func (v *toolbar) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			continue
 		}
 		s := v.actions.state(c, t.id)
-		w.off = s.off
+		w.off, w.selected = s.off, s.checked
 		w.hint, w.keys = s.hint(c, t.id)
 		w.act = func() { v.actions.run(c, t.id) }
 		if i == toolNew {
 			w.act = func() { v.create(v.boxes[i]) }
+		}
+		if i == toolPreview {
+			w.text = "Preview"
 		}
 	}
 	return nil
@@ -117,6 +122,9 @@ func (v *toolbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Ch
 			x += line + 2*u/9 + gap
 		}
 		size := v.tools[i].Measure(c, guigui.Constraints{})
+		if i == toolPreview {
+			x = r.Max.X - u/3 - size.X + 2*room
+		}
 		at := image.Pt(x-room, r.Min.Y+(r.Dy()-size.Y)/2)
 		bounds := image.Rectangle{Min: at, Max: at.Add(size)}
 		l.LayoutWidget(&v.tools[i], bounds)

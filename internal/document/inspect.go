@@ -286,21 +286,24 @@ func (d *Document) SizeLocked() string {
 }
 
 // StepText is one action in words. The window shows Name in bold after Verb.
-type StepText struct{ Icon, Verb, Name string }
+type StepText struct {
+	Icon, Verb, Name string
+	Broken           bool // The preview cannot follow it. Step tells a missing target.
+}
 
 func (t StepText) String() string { return strings.TrimSpace(t.Verb + " " + t.Name) }
 
 // textOn is an action with a target on a device, and textFor one with the device
 // itself. The name of a missing device is empty.
 func textOn(icon, verb, device, name string) StepText {
-	return StepText{icon, verb, cmp.Or(device, "Missing device") + " › " + name}
+	return StepText{Icon: icon, Verb: verb, Name: cmp.Or(device, "Missing device") + " › " + name}
 }
 
 func textFor(icon, verb, device string) StepText {
 	if device == "" {
 		return StepText{Icon: icon, Verb: verb + " a missing device"}
 	}
-	return StepText{icon, verb, device}
+	return StepText{Icon: icon, Verb: verb, Name: device}
 }
 
 func waitText(ms int64) StepText {
@@ -312,7 +315,7 @@ func waitText(ms int64) StepText {
 }
 
 func unknownText() StepText {
-	return StepText{Icon: "more", Verb: "An action that Prontosaurus does not know"}
+	return StepText{Icon: "more", Verb: "An action that Prontosaurus does not know", Broken: true}
 }
 
 // CopyStep keeps the selected action for PasteStep.
@@ -335,10 +338,7 @@ func (d *Document) selectedStep() (Step, error) {
 	if d.Step < 0 || d.Step >= len(all) {
 		return Step{}, errors.New("select an action first")
 	}
-	if all[d.Step].Kind < 0 {
-		return Step{}, errors.New("Prontosaurus cannot copy this kind of action yet") //nolint:staticcheck // It starts with a name.
-	}
-	return all[d.Step], nil
+	return all[d.Step], all[d.Step].cannotCopy()
 }
 
 // CanCopyStep returns why CopyStep and DuplicateStep would refuse the selected

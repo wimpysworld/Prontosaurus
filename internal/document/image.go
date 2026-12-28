@@ -37,8 +37,8 @@ func openImage(path string, limit image.Point) (image.Image, error) {
 	if config.Width < 1 || config.Height < 1 {
 		return nil, fmt.Errorf("%w: it has no pixels", errNotImage)
 	}
-	if config.Width > limit.X || config.Height > limit.Y {
-		return nil, fmt.Errorf("it has %d × %d pixels, and the screen has %d × %d. Use a smaller image", config.Width, config.Height, limit.X, limit.Y)
+	if err := fits(image.Pt(config.Width, config.Height), limit); err != nil {
+		return nil, err
 	}
 	if len(data) > maxFile {
 		return nil, fmt.Errorf("the image file is larger than %d MiB. Save the image in a smaller file", maxFile>>20)
@@ -48,6 +48,14 @@ func openImage(path string, limit image.Point) (image.Image, error) {
 		return nil, fmt.Errorf("%w: %w", errNotImage, err)
 	}
 	return img, nil
+}
+
+// fits returns why an image is too large for a screen, or nil.
+func fits(size, screen image.Point) error {
+	if size.X > screen.X || size.Y > screen.Y {
+		return fmt.Errorf("it has %d × %d pixels, and the screen has %d × %d. Use a smaller image", size.X, size.Y, screen.X, screen.Y)
+	}
+	return nil
 }
 
 // newIcon converts an image to the nearest colours of the screen, pixel for

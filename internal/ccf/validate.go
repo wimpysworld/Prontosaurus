@@ -400,11 +400,11 @@ func (c *checker) checkActions(owned ownedActions) {
 				continue
 			}
 			c.name(o, "IR code name", a.IRCode.Name)
-			if a.IRCode.Prefix != nil && !c.file.hasPrefix() {
+			if a.IRCode.Prefix != nil && !c.file.HasPrefix() {
 				c.report(Fault, o, fmt.Sprintf("The infrared code of action %d is from another kind of file.", i+1), "Delete the action, then add the code again.",
 					"The IR code of action %d has 6 bytes that this file has no place for. Delete the action, then add the code again.", i+1)
 			}
-			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.hasPrefix())) > maxIR {
+			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.HasPrefix())) > maxIR {
 				c.report(Fault, o, fmt.Sprintf("The infrared code of action %d is too long.", i+1), "Use a shorter code.",
 					"The IR code of action %d is too long. Shorten it.", i+1)
 			}

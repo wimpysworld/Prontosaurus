@@ -110,7 +110,8 @@ func (m Pictures) get(i *xcf.Image) image.Image {
 // than its control and the same proportions, so it gets the size of the control.
 // Its transparent parts show the page, because the colour behind them is mostly
 // the one that the vendor editor gives to a new control. The activity can be nil.
-func DrawProfessional(a *xcf.Activity, controls []Control, pressed bool, images Pictures, area image.Rectangle) *image.RGBA {
+// pressed takes an index in controls.
+func DrawProfessional(a *xcf.Activity, controls []Control, pressed func(i int) bool, images Pictures, area image.Rectangle) *image.RGBA {
 	screen := image.NewRGBA(area)
 	draw.Draw(screen, area, image.White, image.Point{}, draw.Src)
 	if a != nil {
@@ -123,7 +124,7 @@ func DrawProfessional(a *xcf.Activity, controls []Control, pressed bool, images 
 		}
 	}
 	text := labels{faces: map[int]font.Face{}, pixels: true}
-	for _, c := range controls {
+	for n, c := range controls {
 		if c.Visible.Empty() || c.Part != nil && c.Part.Kind == xcf.ItemGroup {
 			continue
 		}
@@ -138,7 +139,7 @@ func DrawProfessional(a *xcf.Activity, controls []Control, pressed bool, images 
 			normal = l.Images[0].Target
 		}
 		background := l.Background.Value
-		if pressed && (c.Firm != nil || c.Part.Kind == xcf.ItemButton) {
+		if pressed(n) && (c.Firm != nil || c.Part.Kind == xcf.ItemButton) {
 			background = l.BackgroundPressed.Value
 			if l.Pressed.Target != nil {
 				normal = l.Pressed.Target

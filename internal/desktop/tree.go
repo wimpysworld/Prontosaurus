@@ -24,6 +24,8 @@ type tree struct {
 	idle   bool                 // The focus is in another pane.
 	menu   func(at image.Point) // The person asks for the context menu.
 	clear  func()               // The button "Clear the filter".
+	// try takes a click or a key on a line in the preview. Nil outside it.
+	try func(n document.Node, byKey bool)
 
 	note     bw.Text // In place of the rows.
 	reset    control
@@ -287,6 +289,12 @@ func (v *tree) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) gu
 		v.fold(n.Fold, !n.Open)
 		return guigui.HandleInputByWidget(v)
 	}
+	if v.try != nil {
+		if !right {
+			v.try(n, false)
+		}
+		return guigui.HandleInputByWidget(v)
+	}
 	if v.doc.SelectNode(n) && right { // The commands of the menu are for the selection.
 		v.menu(at)
 	}
@@ -315,6 +323,10 @@ func (v *tree) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui.H
 	// With a modifier, an arrow key belongs to a command.
 	if len(v.nodes) == 0 || v.renames || ebiten.IsKeyPressed(ebiten.KeyAlt) || ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta) {
 		return guigui.HandleInputResult{}
+	}
+	if v.try != nil && activates() {
+		v.try(v.nodes[v.at()], true)
+		return guigui.HandleInputByWidget(v)
 	}
 	last := len(v.nodes)
 	for key, act := range map[ebiten.Key]func(){

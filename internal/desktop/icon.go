@@ -91,6 +91,7 @@ var icons = map[string]func(line, solid *vector.Path){
 	"tleft":   func(_, s *vector.Path) { sketch(s, "M4 8l7.5-5v10z") },
 	"tright":  func(_, s *vector.Path) { sketch(s, "M12 8 4.5 13V3z") },
 	"dotc":    func(_, s *vector.Path) { circle(s, 8, 8, 3) },
+	"play":    func(_, s *vector.Path) { sketch(s, "M5 3l8.5 5L5 13z") },
 	"restart": func(l, _ *vector.Path) { sketch(l, "M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3") },
 	"star": func(l, _ *vector.Path) {
 		sketch(l, "M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z")
@@ -165,6 +166,20 @@ var icons = map[string]func(line, solid *vector.Path){
 			l.CubicTo(8, 10, x, 11, x, 14)
 		}
 	},
+	"tree": func(l, _ *vector.Path) {
+		roundRect(l, 1.75, 1.75, 5, 3.5, 0.75)
+		sketch(l, "M4.25 5.25v6.5h4M4.25 8h4")
+		roundRect(l, 8.25, 6.5, 6, 3, 0.75)
+		roundRect(l, 8.25, 10.75, 6, 3, 0.75)
+	},
+	"gallery": func(l, _ *vector.Path) {
+		for _, at := range [][2]float32{{2, 2}, {9, 2}, {2, 9}, {9, 9}} {
+			roundRect(l, at[0], at[1], 5, 5, 1)
+		}
+	},
+	"merge":  func(l, _ *vector.Path) { sketch(l, "M2.5 4.5h4L9 8h4.5M2.5 11.5h4L9 8M11 5.5 13.5 8 11 10.5") },
+	"import": func(l, _ *vector.Path) { sketch(l, "M8 2v8M5 7l3 3 3-3M2.5 11v2.5h11V11") },
+	"export": func(l, _ *vector.Path) { sketch(l, "M8 10V2M5 5l3-3 3 3M2.5 11v2.5h11V11") },
 	"script": func(l, _ *vector.Path) {
 		sketch(l, "M6 2.5A2 2 0 0 0 4 4.5V6.5A1.5 1.5 0 0 1 2.5 8A1.5 1.5 0 0 1 4 9.5V11.5A2 2 0 0 0 6 13.5"+
 			"M10 2.5A2 2 0 0 1 12 4.5V6.5A1.5 1.5 0 0 0 13.5 8A1.5 1.5 0 0 0 12 9.5V11.5A2 2 0 0 1 10 13.5")

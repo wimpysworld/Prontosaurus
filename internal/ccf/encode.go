@@ -84,7 +84,7 @@ func (e *encoded) timer(t *Timer)           { pointer(e, t, kindTimer, 0) }
 // a file with data that can hold offsets it does not know. Call it only for a
 // file that passes the limits in Validate.
 func (f *File) encode() ([]byte, error) {
-	header := &encoded{record: &f.Header, kind: kindHeader, color: f.HasColor(), prefix: f.hasPrefix()}
+	header := &encoded{record: &f.Header, kind: kindHeader, color: f.HasColor(), prefix: f.HasPrefix()}
 	items := []*encoded{header}
 	index := map[record]*encoded{&f.Header: header}
 	for i := 0; i < len(items); i++ {

@@ -30,7 +30,9 @@ const (
 	pressNone pressKind = iota
 	pressControl
 	pressHandle
-	pressBand // The selection rectangle.
+	pressBand   // The selection rectangle.
+	pressButton // In the preview.
+	pressKey    // In the preview, a hard key.
 )
 
 // press is what the pointer does on the canvas while its button is down.
@@ -42,7 +44,7 @@ type press struct {
 	before uint64 // The state of the document before the press.
 	edits  uint64 // The last state that the press made. Any other edit ends the press.
 
-	index  int         // The control under the pointer.
+	index  int         // The control under the pointer, or the key for pressKey.
 	handle image.Point // As moves takes it.
 
 	// From the start of the drag.
@@ -60,6 +62,7 @@ func (v *screen) writeState(k *guigui.StateKeyWriter) {
 	k.WriteBool(v.marks.borders)
 	k.WriteBool(v.marks.grid)
 	k.WriteInt(v.marks.step)
+	v.held.writeState(k)
 	p := &v.press
 	k.WriteInt(int(p.kind))
 	k.WriteBool(p.moves)
@@ -85,6 +88,10 @@ func dragKeys(c *guigui.Context) (copies, free bool) {
 // begin takes a press of the left button.
 func (v *screen) begin(c *guigui.Context, b *guigui.WidgetBounds) {
 	c.SetFocused(v, true) // This commits an entry, so it comes before the selection.
+	if v.try != nil {
+		v.hold(c, b)
+		return
+	}
 	at := image.Pt(ebiten.CursorPosition())
 	from := at.Sub(b.Bounds().Min)
 	p := press{from: from, index: controlAt(v.doc.Controls, at, v.origin(b), v.pixel(c))}
@@ -137,6 +144,12 @@ func (v *screen) follow(c *guigui.Context, b *guigui.WidgetBounds) {
 		v.press = press{}
 		return
 	}
+	if p.kind == pressButton || p.kind == pressKey {
+		if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+			v.letGo(c, b)
+		}
+		return
+	}
 	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
 		if p.kind == pressControl && !p.moves && len(v.chosen()) > 1 {
 			v.pick(p.index)
@@ -163,7 +176,7 @@ func (v *screen) follow(c *guigui.Context, b *guigui.WidgetBounds) {
 // end ends a press and keeps what it did.
 func (v *screen) end() {
 	p := v.press
-	v.press = press{}
+	v.press, v.held = press{}, held{}
 	if p.kind == pressNone || p.file != v.doc.File() || p.edits != v.doc.Edits {
 		return
 	}
@@ -303,6 +316,7 @@ func (v *screen) stretch(c *guigui.Context, at image.Point) {
 func (v *screen) cancel() {
 	p := v.press
 	v.press = press{}
+	v.doc.Hold(-1)
 	switch {
 	case p.file != v.doc.File() || p.edits != v.doc.Edits:
 	case p.kind == pressBand:
@@ -391,7 +405,7 @@ func (v *screen) menuPoint(c *guigui.Context, b *guigui.WidgetBounds) image.Poin
 // from the corner of the canvas. The far corner comes first, so that a control
 // without a size can grow.
 func (v *screen) handles(c *guigui.Context, yield func(handle image.Point, r image.Rectangle)) {
-	if !v.doc.Resizable() || v.press.kind == pressControl && v.press.moves {
+	if v.try != nil || !v.doc.Resizable() || v.press.kind == pressControl && v.press.moves {
 		return
 	}
 	u, size := bw.UnitSize(c), bw.UnitSize(c)/3
@@ -427,22 +441,31 @@ func (v *screen) handleAt(c *guigui.Context, at image.Point) (handle image.Point
 // buildLabel sets the text that shows the position or the size during a drag.
 func (v *screen) buildLabel(c *guigui.Context, a *guigui.ChildAdder) {
 	p := &v.press
+	if v.held.drops {
+		v.addLabel(c, a, v.held.at)
+		return
+	}
 	if !p.moves || p.kind == pressBand || p.edits != v.doc.Edits {
 		return
 	}
 	at := image.Point{}
 	switch roots := v.doc.Roots(); {
 	case p.kind == pressHandle:
-		size := v.doc.Controls[v.doc.Control].Bounds.Size()
-		setText(&v.label, fmt.Sprintf("%d × %d", size.X, size.Y), theme.onTone, 0.875, true)
+		at = v.doc.Controls[v.doc.Control].Bounds.Size()
 	case len(roots) == 1: // As the form shows it.
 		at, _ = v.doc.Bounds(p.lead)
 	case len(roots) > 1:
 		at = v.around(roots).Min
 	}
-	if p.kind == pressControl {
-		setText(&v.label, fmt.Sprintf("%d, %d", at.X, at.Y), theme.onTone, 0.875, true)
+	v.addLabel(c, a, at)
+}
+
+func (v *screen) addLabel(c *guigui.Context, a *guigui.ChildAdder, at image.Point) {
+	format := "%d, %d"
+	if v.press.kind == pressHandle {
+		format = "%d × %d"
 	}
+	setText(&v.label, fmt.Sprintf(format, at.X, at.Y), theme.onTone, 0.875, true)
 	a.AddWidget(&v.label)
 	c.SetPassthrough(&v.label, true)
 	v.label.SetHorizontalAlign(bw.HorizontalAlignCenter)
@@ -452,12 +475,16 @@ func (v *screen) buildLabel(c *guigui.Context, a *guigui.ChildAdder) {
 // labelBounds puts the label above the selection, or under it when there is no
 // room.
 func (v *screen) labelBounds(c *guigui.Context, b *guigui.WidgetBounds) image.Rectangle {
-	roots := v.doc.Roots()
-	if p := &v.press; !p.moves || p.kind == pressBand || len(roots) == 0 {
+	var r image.Rectangle
+	if p := &v.press; v.held.drops {
+		r = v.held.bounds()
+	} else if roots := v.doc.Roots(); p.moves && p.kind != pressBand && len(roots) > 0 {
+		r = v.around(roots)
+	} else {
 		return image.Rectangle{}
 	}
 	u := bw.UnitSize(c)
-	r := scaled(v.around(roots), v.origin(b), v.pixel(c))
+	r = scaled(r, v.origin(b), v.pixel(c))
 	size := image.Pt(v.label.Measure(c, guigui.Constraints{}).X+8*u/27, 16*u/27)
 	at := image.Pt(r.Min.X, r.Min.Y-8*u/27-size.Y)
 	if at.Y < b.VisibleBounds().Min.Y {
@@ -545,7 +572,7 @@ func (v *screen) drawMarks(c *guigui.Context, b *guigui.WidgetBounds, dst *ebite
 			fill(scaled(v.doc.Controls[i].Visible, glass.Min, v.pixel(c)), through(theme.paper, 255*15/100))
 		}
 	}
-	if pattern := v.pattern(c); pattern != nil {
+	if pattern := v.pattern(c); pattern != nil && v.try == nil {
 		var op ebiten.DrawImageOptions
 		op.GeoM.Translate(float64(glass.Min.X), float64(glass.Min.Y))
 		dst.DrawImage(pattern, &op)
@@ -565,15 +592,21 @@ func (v *screen) drawMarks(c *guigui.Context, b *guigui.WidgetBounds, dst *ebite
 		}
 		fill(r, theme.guide.fill)
 	}
-	for _, i := range v.chosen() {
-		if i >= len(v.doc.Controls) {
-			break
-		}
+	around := func(i int, clr color.Color) {
 		// The outline is outside the control, so it hides none of its pixels. Two
 		// tones show on every colour.
 		r := scaled(v.doc.Controls[i].Bounds, glass.Min, v.pixel(c))
 		outline(dst, r.Inset(-line), theme.paper, line)
-		outline(dst, r.Inset(-3*line), theme.selection.fill, 2*line)
+		outline(dst, r.Inset(-3*line), clr, 2*line)
+	}
+	for _, i := range v.chosen() {
+		if i >= len(v.doc.Controls) {
+			break
+		}
+		around(i, theme.selection.fill)
+	}
+	if p.kind == pressButton {
+		around(p.index, theme.mode.fill)
 	}
 	v.handles(c, func(_ image.Point, r image.Rectangle) {
 		fill(r.Add(corner), theme.paper)

@@ -111,8 +111,9 @@ func Points(font uint8) int {
 	return 8 // As Tonto does for an unknown size.
 }
 
-// Draw returns the screen with the controls from Place.
-func Draw(controls []Control, pressed, inColor bool) *image.Paletted {
+// Draw returns the screen with the controls from Place. pressed takes an index in
+// controls.
+func Draw(controls []Control, pressed func(i int) bool, inColor bool) *image.Paletted {
 	d := drawer{
 		screen: image.NewPaletted(Bounds, Palette(inColor)), inColor: inColor,
 		pixels: map[*ccf.Icon][]uint8{}, labels: labels{faces: map[int]font.Face{}}, nearest: nearest{},
@@ -123,7 +124,7 @@ func Draw(controls []Control, pressed, inColor bool) *image.Paletted {
 	} else {
 		d.fill(Bounds, white)
 	}
-	for _, c := range controls {
+	for i, c := range controls {
 		if c.Visible.Empty() {
 			continue
 		}
@@ -131,7 +132,7 @@ func Draw(controls []Control, pressed, inColor bool) *image.Paletted {
 			d.control(c, f.Icon, f.Colors, f.Name, f.Font)
 		} else {
 			b := c.Child.Button
-			state := b.States[State(b, pressed)]
+			state := b.States[State(b, pressed(i))]
 			d.control(c, state.Icon, state.Colors, b.Name, b.Font)
 		}
 	}

@@ -47,9 +47,9 @@ func (f *File) IsEarly() bool { return f.Header.Capability == earlyCapability &&
 // HasTimers reports whether the header has a place for timers.
 func (f *File) HasTimers() bool { return f.Header.attrPos == timerHeaderAttrPos }
 
-// hasPrefix reports whether each infrared code has a prefix, as in a TSU2000
+// HasPrefix reports whether each infrared code has a prefix, as in a TSU2000
 // file and in a colour file.
-func (f *File) hasPrefix() bool { return f.Header.Capability&udbCapability != 0 }
+func (f *File) HasPrefix() bool { return f.Header.Capability&udbCapability != 0 }
 
 // KeyNames returns the names of the hard keys of the remote.
 func (f *File) KeyNames() []string {

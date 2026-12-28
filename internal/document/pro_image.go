@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 
+	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
@@ -88,4 +89,11 @@ func (f *professional) setImage(control ID, pressed bool, img ID) (changes, erro
 		return nil, errNoNormal
 	}
 	return f.checked(f.file.SetImage(lookIn(control), pressed, i))
+}
+
+// screen names one that no gallery item has.
+func (f *professional) screen() gallery.Screen { return gallery.Screen(f.screenText()) }
+
+func (f *professional) dress(ID, image.Image, image.Image) (changes, error) {
+	return nil, errNoGallery
 }

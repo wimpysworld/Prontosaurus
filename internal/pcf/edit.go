@@ -228,6 +228,53 @@ func (f *File) SetAction(r *Ref[ActionList], index int, a Action) {
 	f.SetActions(r, actions)
 }
 
+// SetCode changes the code and the name of an IR code of one control. When
+// anything else uses the list or the action, this control gets a copy that starts
+// from the old text. It returns the functions of an operation.
+func (f *File) SetCode(r *Ref[ActionList], index int, code string, name []byte) []func() {
+	old := r.Target.Actions[index].Target
+	if old.Code.Value == code && bytes.Equal(old.NameBytes(), name) {
+		return nil
+	}
+	var undo []func()
+	c := &copier{made: map[any]any{}}
+	if !owned(f, f.listRefs(), r.Target) {
+		change(&undo, r)
+		dup(c, r, nil)
+	}
+	if !owned(f, f.actionRefs(), old) { // The old list of a copy is a user too.
+		change(&undo, &r.Target.Actions)
+		r.Target.Actions = slices.Clone(r.Target.Actions)
+		dup(c, &r.Target.Actions[index], nil)
+	}
+	a := r.Target.Actions[index].Target
+	change(&undo, &a.Code)
+	a.Code.Value = code
+	if !bytes.Equal(a.NameBytes(), name) {
+		change(&undo, &a.Name)
+		if a.Name.Target != nil {
+			change(&undo, a.Name.Target)
+		}
+		f.SetText(&a.Name, name)
+	}
+	return undo
+}
+
+// CopyAction returns a new action with the text and the settings of a, for
+// SetActions. It takes a value, because an edit can change the record of an
+// action in its place.
+func (f *File) CopyAction(a Action, name []byte) (*Action, []func()) {
+	c := &copier{made: map[any]any{}}
+	r := Ref[Action]{Target: &a}
+	dup(c, &r, c.action)
+	if !bytes.Equal(r.Target.NameBytes(), name) {
+		f.SetText(&r.Target.Name, name)
+	}
+	var undo []func()
+	f.include(&undo, &c.added)
+	return r.Target, undo
+}
+
 // canRewrite reports whether the text of the action holds only what
 // actionContent writes.
 func (f *File) canRewrite(a *Action) bool {

@@ -172,7 +172,7 @@ func (f *professional) place(p ID) []panel.Control {
 	return panel.PlaceProfessional(a, p.record.(*xcf.Page), f.area(a))
 }
 
-func (f *professional) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
+func (f *professional) draw(p ID, controls []panel.Control, pressed func(i int) bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Pictures{}
 	}
@@ -318,7 +318,7 @@ func (f *professional) hardKeys(device ID) []HardKey {
 		number := k.KeyID.Value
 		key := HardKey{
 			ID: number, List: i + 1, Actions: len(k.Actions),
-			Name: cmp.Or(professionalKeys[number], fmt.Sprintf("Hard key %d", number)),
+			Name: professionalKeyName(k),
 		}
 		if firm := firmKey(device.record.(*xcf.Activity), number); firm != nil {
 			key.Label, key.Nameable = firm.Label.Text.Value, true
@@ -533,3 +533,7 @@ func (f *professional) addTimer(time.Time, Part) (ID, changes, error) {
 }
 
 var errProfessionalCode = errors.New("Prontosaurus cannot read or write the codes of a Professional file yet") //nolint:staticcheck // It starts with a name.
+
+func (f *professional) addCodes(ID, []namedCode) (Part, changes, error) {
+	return Part{}, nil, errProfessionalCode
+}

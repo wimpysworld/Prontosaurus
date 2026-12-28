@@ -16,6 +16,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
+	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/settings"
 )
 
@@ -28,6 +29,8 @@ func Run(version, path string) error {
 	w.question.version = version
 	w.canvas.screen.marks = marks{step: 8, snapsGrid: true, snapsGuides: true}
 	w.settings, w.noSettings = settings.Path()
+	w.gallery.list.set = gallery.Set()
+	_ = w.readGallery() // The gallery shows the error.
 	kept := settings.Load(w.settings)
 	w.showRecent(kept.Recent)
 	if mode := colorModes[kept.Theme]; mode != ebiten.ColorModeUnknown {
@@ -71,21 +74,30 @@ type window struct {
 	actions    actions
 	bar        menubar
 	tools      toolbar
+	leftTabs   paneTabs
 	structure  structure
+	gallery    galleryPane // In place of structure when inGallery is set.
+	inGallery  bool
 	canvas     canvas
+	codes      codesView // In place of canvas when inCodes is set.
+	inCodes    bool
 	script     scriptView // In place of canvas when inScript is set.
 	inScript   bool
+	copiedStep bool // The last copy was an action, not a control.
 	properties properties
 	status     statusbar
 	banner     banner // Shows notice.
 	readOnly   banner // Stays while a read-only file is open.
 	start      start  // In place of the panes while no file is open.
 	problems   problems
+	trial      trial         // The state of the preview.
+	trail      trail         // In place of properties during the preview.
 	listOpen   bool          // The person wants to see problems.
 	listed     problemSource // What problems shows.
 	menu       menu          // The models, the parts to add, or the commands for a line of the tree.
 	question   question
-	modal      modal // Shows question.
+	merge      merge
+	modal      modal // Shows question or merge.
 	quit       bool
 
 	left, right           int // The widths that the person wants, in the pixels of the design.
@@ -108,7 +120,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteString(w.notice.title)
 	k.WriteString(w.notice.text)
 	k.WriteBool(w.listOpen)
-	k.WriteBool(w.question.waits())
+	k.WriteBool(w.waits())
 	for _, f := range w.recent {
 		k.WriteString(f.Path)
 		k.WriteBool(f.missing)
@@ -117,8 +129,11 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.away)
 	k.WriteBool(w.unfinished()) // The Save tool comes before the entries.
 	k.WriteBool(w.leftOff)
+	k.WriteBool(w.inGallery)
+	k.WriteBool(w.inCodes)
 	k.WriteBool(w.inScript)
 	k.WriteBool(w.rightOff)
+	k.WriteBool(w.previews())
 	k.WriteInt(w.left)
 	k.WriteInt(w.right)
 }
@@ -132,18 +147,21 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&w.tools)
 	left, right := w.sides()
 	if left {
-		a.AddWidget(&w.structure)
+		a.AddWidget(&w.leftTabs)
+		a.AddWidget(w.leftPane())
 	}
 	switch {
 	case w.doc.File().IsZero():
 		a.AddWidget(&w.start)
+	case w.inCodes:
+		a.AddWidget(&w.codes)
 	case w.inScript:
 		a.AddWidget(&w.script)
 	default:
 		a.AddWidget(&w.canvas)
 	}
 	if right {
-		a.AddWidget(&w.properties)
+		a.AddWidget(w.rightPane())
 	}
 	w.buildMessages(a) // Over the canvas.
 	a.AddWidget(&w.status)
@@ -163,6 +181,9 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.buildSplitters(c)
 	w.structure.tree.ring, w.structure.tree.idle = w.ring, w.away
 	w.structure.tree.menu = func(at image.Point) {
+		if w.previews() {
+			return
+		}
 		w.back = &w.structure.tree // The commands are for the tree from now on.
 		w.menu.show(w.actions.items(c, treeMenu), image.Rectangle{Min: at, Max: at})
 	}
@@ -170,6 +191,9 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	name := &w.structure.tree.name
 	name.turn, name.input.command = w.turn, w.command
 	w.buildCanvas(c)
+	w.buildGallery(c)
+	w.buildCodes(c)
+	w.buildPreview()
 	w.buildStart(c)
 	form := &w.properties.form
 	form.importImage, form.exportImage = w.importImage, w.exportImage
@@ -187,7 +211,12 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.canvas.strip.actions, w.canvas.strip.ring = &w.actions, w.ring
 	w.menu.back = w.back
 	w.buildQuestion()
-	w.modal.set(&w.question, w.question.waits())
+	w.buildMerge()
+	var dialog guigui.Widget = &w.question
+	if w.merge.waits() {
+		dialog = &w.merge
+	}
+	w.modal.set(dialog, w.waits())
 	a.AddWidget(&w.modal) // Above all else.
 	return nil
 }
@@ -197,6 +226,22 @@ func (w *window) buildStart(c *guigui.Context) {
 	v.create, v.example = w.askModel, w.openExample
 	v.open = func() { w.run(c, cmdOpen) }
 	v.recent, v.pick, v.forget, v.ring = w.recent, w.openPath, w.forget, w.ring
+}
+
+// leftPane returns what the left pane shows under its tabs.
+func (w *window) leftPane() guigui.Widget {
+	if w.inGallery {
+		return &w.gallery
+	}
+	return &w.structure
+}
+
+// rightPane returns what the right pane shows.
+func (w *window) rightPane() guigui.Widget {
+	if w.previews() {
+		return &w.trail
+	}
+	return &w.properties
 }
 
 // sides reports which side panes are in view. The start screen has none.
@@ -220,11 +265,18 @@ func (w *window) buildBars(c *guigui.Context) {
 	}
 
 	w.tools.actions, w.tools.ring = &w.actions, w.ring
+	w.leftTabs.actions, w.leftTabs.ring, w.leftTabs.chosen = &w.actions, w.ring, cmdStructurePane
+	if w.inGallery {
+		w.leftTabs.chosen = cmdGallery
+	}
 	w.tools.create = w.askModel
 	w.tools.add = func(anchor image.Rectangle) { w.menu.show(w.actions.items(c, addMenu), anchor) }
 
 	s := &w.status
 	s.open, s.message = open, w.message
+	if w.previews() && w.message == "" {
+		s.message = "Preview: the file does not change"
+	}
 	if w.inScript && w.message == "" {
 		s.message = "Prontosaurus does not run scripts"
 	}
@@ -332,9 +384,14 @@ func (w *window) panes() [4][]guigui.Widget {
 		return panes
 	}
 	if !w.leftOff {
-		panes[0] = w.structure.stops()
+		panes[0] = append(w.leftTabs.stops(), w.structure.stops()...)
+		if w.inGallery {
+			panes[0] = append(w.leftTabs.stops(), w.gallery.stops()...)
+		}
 	}
 	switch {
+	case w.inCodes:
+		panes[1] = w.codes.stops()
 	case w.inScript:
 		panes[1] = w.script.stops()
 	case w.showsCanvas():
@@ -342,6 +399,9 @@ func (w *window) panes() [4][]guigui.Widget {
 	}
 	if !w.rightOff {
 		panes[2] = w.properties.form.stops
+		if w.previews() {
+			panes[2] = w.trail.stops()
+		}
 	}
 	if w.showsProblems() {
 		panes[3] = w.problems.stops()
@@ -361,13 +421,13 @@ func (w *window) stops() []guigui.Widget {
 // fields returns the entries in view for what is in the document.
 func (w *window) fields() []*field {
 	var fields []*field
-	if !w.rightOff {
+	if !w.rightOff && !w.previews() {
 		fields = append(fields, w.properties.form.fields...)
 	}
 	if w.inScript {
 		fields = append(fields, &w.script.text)
 	}
-	if !w.leftOff && w.structure.tree.renames {
+	if !w.leftOff && !w.inGallery && w.structure.tree.renames {
 		fields = append(fields, &w.structure.tree.name)
 	}
 	return fields
@@ -390,7 +450,7 @@ func (w *window) commitEntries() (guigui.Widget, string) {
 // unfinishedStep returns the widget where an action waits for a target, or nil.
 func (w *window) unfinishedStep() (guigui.Widget, string) {
 	steps := &w.properties.form.steps
-	if w.rightOff || steps.doc == nil { // Nil before the first build.
+	if w.rightOff || w.previews() || steps.doc == nil { // Nil before the first build.
 		return nil, ""
 	}
 	at, missing := steps.unfinished()
@@ -522,7 +582,10 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 	case pressed(ebiten.KeyF6):
 		panes := w.panes()
 		if !w.doc.File().IsZero() {
-			slices.Reverse(panes[1]) // Go to the remote or the script, not to the tools above them.
+			slices.Reverse(panes[1]) // Go to the remote, the script or the codes, not to the tools above them.
+		}
+		if n := len(w.leftTabs.stops()); len(panes[0]) > 0 { // The same for the tabs of the left pane.
+			panes[0] = slices.Concat(panes[0][n:], panes[0][:n])
 		}
 		w.step(c, panes[:], shift)
 	case pressed(ebiten.KeyF10) && shift:
@@ -551,6 +614,9 @@ func (w *window) command(c *guigui.Context) bool {
 	if !ok {
 		return false
 	}
+	if id == cmdDeselect && w.previews() {
+		id = cmdPreview // Esc stops it.
+	}
 	if w.typing(c) {
 		if !commands[id].chords(c)[0].primary || isTextKey(id) {
 			return false // These keys are for the text.
@@ -566,7 +632,7 @@ func (w *window) command(c *guigui.Context) bool {
 
 // typing reports whether an entry has the focus.
 func (w *window) typing(c *guigui.Context) bool {
-	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input, &w.script.text.input, &w.script.reader), func(v *entry) bool {
+	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input, &w.gallery.search, &w.codes.search, &w.script.text.input, &w.script.reader), func(v *entry) bool {
 		return c.IsFocusedOrHasFocusedDescendant(v)
 	})
 }
@@ -609,6 +675,10 @@ func focusOn(c *guigui.Context, v guigui.Widget) {
 		if len(v.nodes) > 0 {
 			v.bringIntoView(v.at()) // The ring is there.
 		}
+	case *tiles:
+		if len(v.shown) > 0 {
+			v.choose(max(v.at(), 0))
+		}
 	}
 }
 
@@ -616,7 +686,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		w.ring = false
 	}
-	if w.question.waits() {
+	if w.waits() {
 		w.menu.hide()
 		w.bar.menu.hide()
 	} else if stops := w.stops(); slices.ContainsFunc(stops, c.IsFocusedOrHasFocusedDescendant) {
@@ -669,6 +739,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		w.openFile(func() (string, error) { return dropped(files) })
 	}
 	w.hear()
+	w.showCode(c)
 	if ebiten.IsWindowBeingClosed() && !w.busy() {
 		w.close()
 	}
@@ -676,6 +747,9 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		return ebiten.Termination
 	}
 	if w.focus != nil {
+		if w.inGallery && w.focus == guigui.Widget(&w.structure.tree) {
+			w.focus = &w.gallery.list
+		}
 		if stops := w.stops(); !slices.Contains(stops, w.focus) {
 			w.focus = stops[0] // Its pane or its item went away.
 		}
@@ -689,16 +763,25 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 // focus. A menu that is open does not change this, but the list can be gone.
 func (w *window) inActions() bool {
 	steps := &w.properties.form.steps
-	in := w.back == &steps.list || w.back == &steps.add || steps.edits(w.back)
+	in := w.back == &w.codes.rows || w.back == &steps.list || w.back == &steps.add || steps.edits(w.back)
 	for i := range steps.tools {
 		in = in || w.back == &steps.tools[i]
 	}
 	return in && slices.Contains(w.stops(), w.back)
 }
 
+// forStep reports whether a command acts on an action. With the codes in view,
+// Paste puts a copied action in the button that the person chose in the tree.
+func (w *window) forStep(id commandID) bool {
+	return isStepCommand(id) && w.inActions() || id == cmdPaste && w.inCodes && w.copiedStep
+}
+
 // state returns what a command is now.
 func (w *window) state(c *guigui.Context, id commandID) commandState {
-	if isStepCommand(id) && w.inActions() {
+	if w.previews() && !staysOn(id) {
+		return commandState{off: true, why: "Stop the preview first."}
+	}
+	if w.forStep(id) {
 		return w.stepState(c, id)
 	}
 	d := &w.doc
@@ -729,6 +812,16 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !file}
 	case cmdRemote:
 		return commandState{off: len(d.Remotes()) == 0}
+	case cmdImportCodes, cmdExportCodes:
+		return w.codeListState(id == cmdImportCodes)
+	case cmdMerge:
+		return commandState{off: !file || d.ReadOnly() != "", why: w.whyNot("")}
+	case cmdImportGallery:
+		return commandState{off: !file, why: w.whyNot("")}
+	case cmdExportGallery:
+		return commandState{off: len(w.gallery.list.own) == 0, why: "You have no items of your own."}
+	case cmdAddToGallery:
+		return w.addToGalleryState()
 
 	case cmdUndo:
 		return commandState{off: !d.CanUndo(), why: "Nothing to undo."}
@@ -752,11 +845,19 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return move(true)
 
 	case cmdLayout:
-		return commandState{off: !file, checked: file && !w.inScript}
+		return commandState{off: !file, checked: file && !w.inScript && !w.inCodes}
 	case cmdScript:
 		return commandState{off: !d.Traits().Scripts, checked: w.inScript, why: "This kind of file has no scripts."}
+	case cmdCodes:
+		return commandState{off: !file, checked: w.inCodes}
+	case cmdPreview:
+		return commandState{off: !file, checked: w.previews(), why: w.whyNot("")}
+	case cmdPreviewAgain:
+		return commandState{off: !w.previews()}
 	case cmdStructurePane:
-		return commandState{off: !file, checked: !w.leftOff}
+		return commandState{off: !file, checked: !w.leftOff && !w.inGallery}
+	case cmdGallery:
+		return commandState{off: !file, checked: !w.leftOff && w.inGallery}
 	case cmdPropertiesPane:
 		return commandState{off: !file, checked: !w.rightOff}
 	case cmdProblems:
@@ -818,7 +919,7 @@ func (w *window) whyNot(reason string) string {
 
 // run runs a command that is not off.
 func (w *window) run(c *guigui.Context, id commandID) {
-	if isStepCommand(id) && w.inActions() {
+	if w.forStep(id) {
 		w.runStep(c, id)
 		return
 	}
@@ -841,6 +942,18 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.saveFile(true, func() {})
 	case cmdRemote:
 		w.askRemote(w.status.remote)
+	case cmdMerge:
+		w.mergeFile()
+	case cmdImportCodes:
+		w.importCodes()
+	case cmdExportCodes:
+		w.exportCodes()
+	case cmdImportGallery:
+		w.importGallery()
+	case cmdExportGallery:
+		w.exportGallery()
+	case cmdAddToGallery:
+		w.addToGallery()
 	case cmdConfig:
 		if w.doc.SelectFile() {
 			w.rightOff = false
@@ -879,16 +992,25 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdMoveDown:
 		move(true)
 	case cmdFind:
-		w.leftOff, w.focus = false, &w.structure.filter
+		w.leftOff, w.inGallery, w.focus = false, false, &w.structure.filter
 
-	case cmdLayout, cmdScript:
+	case cmdLayout, cmdScript, cmdCodes:
 		w.turnView(id)
-	case cmdStructurePane:
-		if !w.settle() { // As for the other pane, because of a rename.
-			return
+	case cmdPreview:
+		if w.previews() {
+			w.stopPreview()
+		} else {
+			w.startPreview()
 		}
-		w.leftOff = !w.leftOff
-		w.focus = w.back // It can be in the pane.
+	case cmdPreviewAgain:
+		w.previewAgain()
+	case cmdStructurePane, cmdGallery:
+		if on := w.state(c, id).checked; !on {
+			w.showLeft(id == cmdGallery)
+		} else if w.settle() { // As for the other pane, because of a rename.
+			w.leftOff = true
+			w.focus = w.back // It can be in the pane.
+		}
 	case cmdPropertiesPane:
 		// A pane that is not in view must not hold a wrong entry.
 		if !w.settle() {
@@ -956,7 +1078,7 @@ func (w *window) rename() {
 	}
 	left := &w.structure
 	left.tree.reveal()
-	if w.leftOff = false; !left.tree.startRename() {
+	if w.leftOff, w.inGallery = false, false; !left.tree.startRename() {
 		left.tree.clear()             // The filter hides the line.
 		if !left.tree.startRename() { // The list is too long for the line.
 			form := &w.properties.form
@@ -1022,10 +1144,10 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	tools := a.tools
 	tools.Max.Y -= line
 	l.LayoutWidget(&w.tools, tools)
-	w.start.top, w.canvas.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, image.Rectangle{}
+	w.start.top, w.canvas.top, w.codes.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, 0, image.Rectangle{}
 	for _, v := range w.banners() {
 		bar := a.middle
-		if w.inScript {
+		if w.inCodes || w.inScript {
 			bar.Min.Y += 11 * bw.UnitSize(c) / 9
 		} else if !w.doc.File().IsZero() {
 			bar.Min.Y += w.canvas.head(c)
@@ -1035,11 +1157,13 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		if v == &w.readOnly { // It never goes away, so it must not hide the remote.
 			w.canvas.top = closed
 		}
-		w.start.top, w.script.top, w.canvas.screen.cover = height, max(w.script.top, height), w.canvas.screen.cover.Union(bar)
+		w.start.top, w.codes.top, w.canvas.screen.cover = height, max(w.codes.top, height), w.canvas.screen.cover.Union(bar)
+		w.script.top = w.codes.top
 		l.LayoutWidget(v, bar)
 	}
 	l.LayoutWidget(&w.start, a.body)
 	l.LayoutWidget(&w.canvas, a.middle)
+	l.LayoutWidget(&w.codes, a.middle)
 	l.LayoutWidget(&w.script, a.middle)
 	l.LayoutWidget(&w.problems, a.problems)
 	l.LayoutWidget(&w.status, a.status)
@@ -1053,13 +1177,17 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	if showLeft {
 		left := a.left
 		left.Max.X -= line
-		l.LayoutWidget(&w.structure, left)
+		tabs := left
+		tabs.Max.Y = tabs.Min.Y + 11*bw.UnitSize(c)/9
+		l.LayoutWidget(&w.leftTabs, tabs)
+		left.Min.Y = tabs.Max.Y
+		l.LayoutWidget(w.leftPane(), left)
 		split(&w.leftSplit, left.Max.X)
 	}
 	if showRight {
 		right := a.right
 		right.Min.X += line
-		l.LayoutWidget(&w.properties, right)
+		l.LayoutWidget(w.rightPane(), right)
 		split(&w.rightSplit, a.right.Min.X)
 	}
 	l.LayoutWidget(&w.modal, image.Rectangle{Min: a.bar.Min, Max: a.bar.Min})
