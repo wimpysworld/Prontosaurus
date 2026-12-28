@@ -81,8 +81,12 @@ func (d *Document) ShowFault(err error) Message {
 func (d *Document) reveal(p ccf.Diagnostic) {
 	if at, ok := d.locate(p); ok {
 		d.Show(at.Device, at.Panel)
-		d.selectControl(at.Control)
-		d.List, d.Step = at.List, at.Step
+		if at.Panel.IsZero() { // The canvas still shows a panel, which is not the selection.
+			d.selectList(at.List)
+		} else {
+			d.selectControl(at.Control)
+		}
+		d.Step = at.Step
 	}
 }
 
