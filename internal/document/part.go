@@ -1,6 +1,7 @@
 package document
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -87,6 +88,42 @@ func (d *Document) Adds() (kinds []PartKind, names []string) {
 		part = Part{}
 	}
 	return d.format.adds(part)
+}
+
+// CannotAdd says why AddPart cannot put a kind of part in the selection.
+func (d *Document) CannotAdd(kind PartKind) string {
+	t, part := d.Traits(), d.Part()
+	word := map[PartKind]string{PartPanel: t.PanelWord, PartFrame: cmp.Or(t.FrameWord, "frame"), PartButton: "button"}[kind]
+	switch f := d.format.(type) {
+	case *professional:
+		a, ok := part.Device.record.(*xcf.Activity)
+		if !ok || kind == PartMacroGroup {
+			break
+		}
+		why := f.file.CannotArrange(a)
+		if kind == PartPanel {
+			why = f.file.CannotAddPage(a)
+		}
+		if why != "" {
+			return "You cannot add a " + word + " here, because " + why + "."
+		}
+	case *ng:
+		if kind == PartFrame && t.FrameWord == "" {
+			return "This kind of file has no frames."
+		}
+	}
+	_, ofClassic := d.format.(*classic)
+	switch {
+	case kind == PartMacroGroup && !ofClassic:
+		return "This kind of file has no macro groups."
+	case kind == PartPanel && t.OwnerWord != "":
+		return "Select an " + t.OwnerWord + " first."
+	case kind == PartPanel:
+		return "Select a device first."
+	case (kind == PartFrame || kind == PartButton) && part.Panel.IsZero():
+		return "Select a " + t.PanelWord + " first."
+	}
+	return "Nothing can go in the selected item."
 }
 
 // Slots returns where the selection can move, with a name for each place.

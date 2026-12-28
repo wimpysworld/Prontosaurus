@@ -65,7 +65,7 @@ func Explain(err error, saving bool) Message {
 	case errors.Is(err, fs.ErrPermission):
 		m.Text = "You do not have permission to read this file. Change its permissions, or ask its owner for a copy."
 	case errors.Is(err, errNotImage): // Its cause can be a folder.
-		m.Text = "It is not a PNG or BMP image that Prontosaurus can read."
+		m.Text = "It is not a PNG or BMP image that Prontosaurus can read. Choose another image."
 	case errors.Is(err, syscall.EISDIR):
 		m.Text = "This is a folder. Open a .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."
 	case errors.Is(err, ccf.ErrNotRegular):
@@ -110,5 +110,5 @@ func saveText(err error) string {
 	case errors.Is(err, fs.ErrNotExist):
 		text = "The folder is no longer there. Save a copy in another folder."
 	}
-	return text + " Your changes are still open here."
+	return text
 }

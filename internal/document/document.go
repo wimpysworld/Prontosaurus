@@ -231,11 +231,11 @@ type Document struct {
 	held    int        // The index of the control that Hold draws as pressed, plus 1.
 	moving  drag       // What the last step moves, while the gesture lasts.
 	chosen  ID         // The part of the last choice in the tree, until another choice.
-	waits   bool       // The last step added an action that still waits for its target.
 	clip    *clipboard // Nil before the first copy.
 	step    *Step      // The copied action, or nil.
 
 	shownScript    kept[Script]
+	noCodes        kept[string]
 	shownLibraries kept[[]Library]
 }
 
@@ -608,18 +608,21 @@ func (d *Document) InsertStep(list ID, i int, s Step) {
 	d.stepped(at, undo, "Added an action")
 }
 
-// AwaitTarget joins the next change of an action with the InsertStep before it,
-// as one step of the history. Another edit, Undo or StopWaiting ends this.
-func (d *Document) AwaitTarget() { d.waits = true }
-
-// StopWaiting takes the new action away, and reports whether there was one.
-func (d *Document) StopWaiting() bool {
-	if !d.waits {
-		return false
+// InsertCommand is InsertStep for an IR code with a command in Pronto Hex. A
+// command that is wrong changes nothing.
+func (d *Document) InsertCommand(list ID, i int, s Step, hex string) error {
+	at, undo := d.format.insertStep(list, i, NewStep(KindWait))
+	if len(undo) == 0 {
+		return nil
 	}
-	d.Undo()
-	d.history, d.Message = d.history[:d.done], ""
-	return true
+	command, err := d.format.setCommand(list, at, s, hex)
+	undo = append(undo, command...)
+	if err != nil {
+		undo.back()
+		return err
+	}
+	d.stepped(at, undo, "Added an action")
+	return nil
 }
 
 // stepped selects the action that an edit changed, and says what it did.
@@ -627,18 +630,9 @@ func (d *Document) stepped(at int, undo changes, message string) {
 	if len(undo) > 0 {
 		from := d.Selection
 		d.Step = at
-		d.editedStep(from, undo)
+		d.edited(from, d.Selection, undo)
 		d.Message = message
 	}
-}
-
-func (d *Document) editedStep(from Selection, undo changes) {
-	if d.waits {
-		d.done--
-		added := d.history[d.done]
-		from, undo = added.from, slices.Concat(added.undo, undo)
-	}
-	d.edited(from, d.Selection, undo)
 }
 
 // RemoveStep removes an action, and selects the one that takes its place.
@@ -666,7 +660,6 @@ func (d *Document) SetStep(list ID, i int, s Step) {
 		at, undo := d.format.setStep(list, i, s)
 		d.stepped(at, undo, "Changed an action")
 	}
-	d.waits = false // It is complete, also when nothing changed.
 }
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
@@ -674,7 +667,7 @@ func (d *Document) SetStep(list ID, i int, s Step) {
 func (d *Document) SetCommand(list ID, i int, s Step, hex string) error {
 	undo, err := d.format.setCommand(list, i, s, hex)
 	if len(undo) > 0 {
-		d.editedStep(d.Selection, undo)
+		d.edited(d.Selection, d.Selection, undo)
 		d.Message = "Changed an action"
 	}
 	return err

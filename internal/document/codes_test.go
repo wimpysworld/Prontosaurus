@@ -24,7 +24,7 @@ func TestRefuseDamagedCodeList(t *testing.T) {
 	devices, _ := d.Devices()
 	use, err := d.ImportCodes(devices[1])(path)
 	if err == nil {
-		err = use()
+		_, err = use()
 	}
 	if err == nil || !strings.HasPrefix(err.Error(), "line 3: ") {
 		t.Errorf("the error is %v, and it must name line 3", err)

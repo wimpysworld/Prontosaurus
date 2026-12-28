@@ -574,6 +574,9 @@ func (f *classic) setHidden(p Part, hidden bool) changes {
 	return undo
 }
 
+// TimerGoes ends the line of a timer that goes because of a deletion.
+const TimerGoes = ", because nothing else uses it"
+
 // settle makes each action agree with a change of the structure. It compares the
 // file with f.uses, which has the state before the change. It adds what undoes
 // its own work, and returns a line for each action and timer that it removed.
@@ -586,7 +589,7 @@ func (f *classic) settle(undo changes) (changes, []string, error) {
 	unused := f.unusedTimers(now)
 	for _, t := range unused {
 		undo = append(undo, f.takeTimer(t)...)
-		lines = append(lines, "Timer "+hours(t)+", because nothing else uses it")
+		lines = append(lines, "Timer "+hours(t)+TimerGoes)
 	}
 	for _, o := range now.lists {
 		if slices.Contains(unused, o.timer) {

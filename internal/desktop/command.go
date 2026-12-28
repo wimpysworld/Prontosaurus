@@ -1,11 +1,14 @@
 package desktop
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/guigui-gui/guigui"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
 // commandID names a command. The order is the order of the menus.
@@ -107,6 +110,29 @@ type command struct {
 	text    string  // As a menu shows it.
 	keys    []chord // For Linux. A menu shows the first one.
 	macKeys []chord // For macOS. Nil means the same as keys.
+}
+
+// textFor returns the text of a command with the words of the open file, for
+// example "Page" in place of "Panel".
+func (id commandID) textFor(t document.Traits) string {
+	text, word := commands[id].text, ""
+	switch id {
+	case cmdAddDevice:
+		word = t.OwnerWord
+	case cmdAddPanel:
+		word = t.PanelWord
+	case cmdAddFrame:
+		word = t.FrameWord
+	case cmdMerge:
+		if t.OwnerWord != "" {
+			return strings.Replace(text, "Devices", "Activities", 1)
+		}
+	case cmdCentreAcross, cmdCentreDown:
+		if t.PanelWord != "" {
+			return strings.Replace(text, "Panel", document.Capital(t.PanelWord), 1)
+		}
+	}
+	return cmp.Or(document.Capital(word), text)
 }
 
 var commands = [commandCount]command{
@@ -327,7 +353,7 @@ var (
 // commandState is what a command is now.
 type commandState struct {
 	off, checked bool
-	text         string // In place of the text of the command, or empty.
+	text         string // As textFor returns it.
 	why          string // Why the command is off, for its tooltip, or empty.
 }
 
@@ -336,7 +362,7 @@ func (s commandState) hint(c *guigui.Context, id commandID) (text, keys string) 
 	if s.off && s.why != "" {
 		return s.why, ""
 	}
-	return strings.TrimSuffix(commands[id].text, "…"), keyText(c, id)
+	return strings.TrimSuffix(cmp.Or(s.text, commands[id].text), "…"), keyText(c, id)
 }
 
 // actions connects the commands to the window.

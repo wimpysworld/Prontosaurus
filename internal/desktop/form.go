@@ -9,12 +9,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
 	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
@@ -466,6 +469,18 @@ func (v *form) buildName(part document.Part) {
 	if control && !d.Traits().OneLine {
 		v.note("Press "+keySigns(v.c, "Shift+Enter")+" for a second line.", theme.subtle)
 	}
+	if !hasGlyphs(name) {
+		v.note("The tree and the preview cannot show some of these letters. The file keeps them.", theme.subtle)
+	}
+}
+
+// hasGlyphs reports whether the font of the window has each letter of a text.
+func hasGlyphs(s string) bool {
+	face := &text.GoTextFace{Source: bw.DefaultFaceSourceEntry().FaceSource, Size: 16}
+	return !slices.ContainsFunc(text.AppendLazyGlyphs(nil, s, face, nil), func(g text.LazyGlyph) bool {
+		r, _ := utf8.DecodeRuneInString(s[g.StartIndexInBytes:])
+		return g.GID == 0 && unicode.IsGraphic(r)
+	})
 }
 
 func (v *form) buildMove(part document.Part) {

@@ -454,8 +454,10 @@ func (w *window) codeListState(imports bool) commandState {
 		return commandState{off: true, why: w.whyNot("")}
 	case imports && d.ReadOnly() != "":
 		return commandState{off: true, why: w.whyNot("")}
-	case d.CannotListCodes(imports) != "":
-		return commandState{off: true, why: d.CannotListCodes(imports)}
+	case !imports:
+		return commandState{off: d.CannotExportCodes() != "", why: d.CannotExportCodes()}
+	case d.CannotListCodes(true) != "":
+		return commandState{off: true, why: d.CannotListCodes(true)}
 	case d.Device.IsZero() || d.IsTimer():
 		return commandState{off: true, why: "Select a device first."}
 	}
@@ -475,11 +477,15 @@ func (w *window) importCodes() {
 	w.load("import", choose(codeLists("Import a code list").Load), func(path string) (func(), error) {
 		put, err := read(path)
 		return func() {
-			if err := put(); err != nil {
+			note, err := put()
+			if err != nil {
 				w.notice = failure("import", filepath.Base(path), document.Explain(err, false))
 				return
 			}
 			w.edit(func() { w.notice = notice{} })
+			if note != "" {
+				w.notice = notice{level: 1, title: w.doc.Message + ".", text: note}
+			}
 		}, err
 	})
 }

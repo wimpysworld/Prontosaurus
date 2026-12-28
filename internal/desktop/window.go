@@ -623,9 +623,13 @@ func (w *window) command(c *guigui.Context) bool {
 		}
 		w.commitEntries() // As when a menu takes the focus.
 	}
-	if !w.state(c, id).off {
+	typing := w.typing(c)
+	switch s := w.state(c, id); {
+	case !s.off:
 		w.run(c, id)
 		w.ring = w.ring || w.focus != nil
+	case s.why != "" && !typing && !w.doc.File().IsZero(): // Without a file, the status line already says so.
+		w.message = s.why
 	}
 	return true
 }
@@ -776,8 +780,25 @@ func (w *window) forStep(id commandID) bool {
 	return isStepCommand(id) && w.inActions() || id == cmdPaste && w.inCodes && w.copiedStep
 }
 
-// state returns what a command is now.
+// state returns what a command is now, with its words for the open file.
 func (w *window) state(c *guigui.Context, id commandID) commandState {
+	s := w.stateOf(c, id)
+	switch {
+	case !s.off || w.previews(): // The preview has its own reason.
+	case w.doc.File().IsZero() && id != cmdExportGallery:
+		s.why = w.whyNot("")
+	case id >= cmdZoomIn && id <= cmdGridSize && (w.inCodes || w.inScript):
+		s.why = "Show the Layout view first."
+	case id >= cmdZoomIn && id <= cmdGridSize && !w.showsCanvas():
+		s.why = "Show a " + w.doc.Traits().PanelWord + " first."
+	}
+	if id.textFor(w.doc.Traits()) != commands[id].text {
+		s.text = id.textFor(w.doc.Traits())
+	}
+	return s
+}
+
+func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 	if w.previews() && !staysOn(id) {
 		return commandState{off: true, why: "Stop the preview first."}
 	}
@@ -792,16 +813,23 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	file, shown := !d.File().IsZero(), w.showsCanvas()
 	add := func(kind document.PartKind) commandState {
 		kinds, _ := d.Adds()
-		traits := d.Traits()
-		words := map[document.PartKind]string{document.PartDevice: traits.OwnerWord, document.PartPanel: traits.PanelWord, document.PartFrame: traits.FrameWord}
-		return commandState{off: !slices.Contains(kinds, kind), text: document.Capital(words[kind]), why: w.whyNot("Nothing can go in the selected item.")}
+		return commandState{off: !slices.Contains(kinds, kind), why: w.whyNot(d.CannotAdd(kind))}
 	}
 	theme := func(t settings.Theme) commandState {
 		return commandState{checked: c.PreferredColorMode() == colorModes[t]}
 	}
-	move := func(down bool) commandState {
+	move := func(down bool, why string) commandState {
 		_, ok := d.Neighbour(down)
-		return commandState{off: !ok}
+		return commandState{off: !ok, why: w.whyNot(why)}
+	}
+	forPart := func(may bool) commandState {
+		why := "The selected item does not allow this."
+		if !w.forPart() {
+			why = "Select an item first."
+		} else if len(d.Others) > 0 {
+			why = "A selected control does not allow this."
+		}
+		return commandState{off: !may || !w.forPart(), why: w.whyNot(why)}
 	}
 	switch id {
 	case cmdNew, cmdOpen, cmdQuit, cmdShortcuts, cmdOpenExample, cmdAbout:
@@ -811,7 +839,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdSaveAs, cmdFind, cmdConfig:
 		return commandState{off: !file}
 	case cmdRemote:
-		return commandState{off: len(d.Remotes()) == 0}
+		return commandState{off: len(d.Remotes()) == 0, why: "Prontosaurus cannot change the model of this file."}
 	case cmdImportCodes, cmdExportCodes:
 		return w.codeListState(id == cmdImportCodes)
 	case cmdMerge:
@@ -828,21 +856,21 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdRedo:
 		return commandState{off: !d.CanRedo(), why: "Nothing to redo."}
 	case cmdDuplicate:
-		return commandState{off: !d.Rights().Copy || !w.forPart()}
+		return forPart(d.Rights().Copy)
 	case cmdDelete:
-		return commandState{off: !d.Rights().Delete || !w.forPart()}
+		return forPart(d.Rights().Delete)
 	case cmdDeselect:
 		step, _ := w.unfinishedStep()
 		_, key := d.Key()
-		return commandState{off: len(d.Roots()) == 0 && !key && step == nil}
+		return commandState{off: len(d.Roots()) == 0 && !key && step == nil, why: "Nothing is selected."}
 	case cmdRename:
-		return commandState{off: !d.CanRename()}
+		return commandState{off: !d.CanRename(), why: w.whyNot("The selected item has no name that can change.")}
 	case cmdHide:
-		return commandState{off: !d.Rights().Hide, checked: d.Hidden()}
+		return commandState{off: !d.Rights().Hide, checked: d.Hidden(), why: w.whyNot("You cannot hide the selected item.")}
 	case cmdMoveUp:
-		return move(false)
+		return move(false, "The selected item cannot move up from here.")
 	case cmdMoveDown:
-		return move(true)
+		return move(true, "The selected item cannot move down from here.")
 
 	case cmdLayout:
 		return commandState{off: !file, checked: file && !w.inScript && !w.inCodes}
@@ -853,7 +881,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdPreview:
 		return commandState{off: !file, checked: w.previews(), why: w.whyNot("")}
 	case cmdPreviewAgain:
-		return commandState{off: !w.previews()}
+		return commandState{off: !w.previews(), why: "Start the preview first."}
 	case cmdStructurePane:
 		return commandState{off: !file, checked: !w.leftOff && !w.inGallery}
 	case cmdGallery:
@@ -897,9 +925,9 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		why := d.CannotAddTimer()
 		return commandState{off: why != "", why: why}
 	case cmdAddAction:
-		s := commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
-		if list := d.Actions(); s.off && !list.IsZero() {
-			s.why = d.StepNote(list)
+		s := commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert(), why: w.whyNot("The selected item cannot have actions.")}
+		if list := d.Actions(); s.off && !list.IsZero() && d.StepNote(list) != "" {
+			s.why = w.whyNot(d.StepNote(list))
 		}
 		return s
 	}

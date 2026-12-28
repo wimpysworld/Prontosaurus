@@ -184,7 +184,7 @@ func (d *Document) rootsFor(least int, may func(Rights) bool) ([]int, error) {
 	case len(roots) == 0:
 		return nil, errors.New("select a control first")
 	case len(roots) < least:
-		return nil, fmt.Errorf("select at least %d controls. A control in a selected frame does not count", least)
+		return nil, fmt.Errorf("select at least %d controls. A control inside a selected one does not count", least)
 	case !may(d.Rights()):
 		return nil, errors.New("a selected control does not allow this")
 	}

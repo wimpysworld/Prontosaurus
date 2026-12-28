@@ -25,6 +25,9 @@ type menuItem struct {
 
 func (v *menuItem) usable() bool { return !v.heading && !v.off }
 
+// explains reports whether the line is off and says why.
+func (v *menuItem) explains() bool { return !v.heading && v.off && v.why != "" }
+
 // items makes the lines of a menu from the command table.
 func (a *actions) items(c *guigui.Context, entries []menuEntry) []menuItem {
 	items := make([]menuItem, len(entries))
@@ -117,14 +120,15 @@ func (v *menu) choose(c *guigui.Context, i int) {
 	act()
 }
 
-// move puts the highlight a number of usable lines on, in the direction of step.
+// move puts the highlight a number of lines on, in the direction of step. It also
+// stops at a line that is off when that line says why.
 func (v *menu) move(step, count int) {
 	from := v.at
 	if from < 0 && step < 0 {
 		from = len(v.items)
 	}
 	for i := from + step; i >= 0 && i < len(v.items) && count > 0; i += step {
-		if v.items[i].usable() {
+		if v.items[i].usable() || v.items[i].explains() {
 			v.at = i
 			count--
 		}
@@ -299,6 +303,9 @@ func (v *menuList) explain(i int, place image.Rectangle) {
 
 func (v *menuList) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
 	i, place := v.lineAt(c, b), b.Bounds()
+	if v.of.at >= 0 { // The keys can put the highlight on another line than the pointer.
+		i = v.of.at
+	}
 	if i >= 0 {
 		line, top := v.of.lines[i], place.Min.Y+menuPad(c)-v.of.scroll
 		place.Min.Y, place.Max.Y = top+line.start, top+line.end
@@ -408,7 +415,7 @@ func (v *menuView) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	v.rows.SetLen(end - first)
 	for i, row := range v.rows.All() {
 		row.item = m.items[first+i]
-		row.lit = first+i == m.at && row.item.usable()
+		row.lit = first+i == m.at
 		a.AddWidget(row)
 	}
 	return nil

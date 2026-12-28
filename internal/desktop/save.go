@@ -174,7 +174,7 @@ func (q *question) tell(mode questionMode) {
 }
 
 // askRemove asks whether to delete a part, or a number of controls when that is
-// more than 1. The uses name the actions and timers that go with it.
+// more than 1. The uses name the actions and the timers that go with it.
 func (q *question) askRemove(number int, kind, name string, uses []string, remove func()) {
 	q.mode, q.remove = asksDelete, remove
 	q.name = "this " + kind
@@ -185,10 +185,26 @@ func (q *question) askRemove(number int, kind, name string, uses []string, remov
 	if number > 1 {
 		q.name, them = fmt.Sprintf("these %d controls", number), "them"
 	}
-	q.effect = "1 item needs " + them + ", so that item is removed too. Undo brings everything back."
-	if len(uses) > 1 {
-		q.effect = fmt.Sprintf("%d items need %s, so those items are removed too. Undo brings everything back.", len(uses), them)
+	timers := 0
+	for _, use := range uses {
+		if strings.HasSuffix(use, document.TimerGoes) {
+			timers++
+		}
 	}
+	q.effect = ""
+	switch actions := len(uses) - timers; {
+	case actions == 1:
+		q.effect = "1 action needs " + them + ", so that action is removed too. "
+	case actions > 1:
+		q.effect = fmt.Sprintf("%d actions need %s, so those actions are removed too. ", actions, them)
+	}
+	switch {
+	case timers == 1:
+		q.effect += "1 timer is removed too, because nothing else uses it. "
+	case timers > 1:
+		q.effect += fmt.Sprintf("%d timers are removed too, because nothing else uses them. ", timers)
+	}
+	q.effect += "Undo brings everything back."
 	const shown = 100
 	if more := len(uses) - shown; more > 0 {
 		uses = append(uses[:shown:shown], fmt.Sprintf("And %d more.", more))
@@ -199,6 +215,7 @@ func (q *question) askRemove(number int, kind, name string, uses []string, remov
 
 func (w *window) buildQuestion() {
 	q := &w.question
+	q.body.table.traits = w.doc.Traits()
 	// A press and a key can come in the same tick, so an answer can come twice.
 	once := func(act func()) func() {
 		return func() {
@@ -453,6 +470,7 @@ func shortcutHistory(c *guigui.Context) (undo, redo bool) {
 type keyTable struct {
 	guigui.DefaultWidget
 	names, keys guigui.WidgetSlice[*bw.Text] // One of each for a row.
+	traits      document.Traits              // They hold the words of the open file.
 }
 
 func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
@@ -467,7 +485,7 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 				texts = append(texts, k.text(c))
 			}
 			if e.heading == "" && len(texts) > 0 {
-				add(menuTitles[i]+" › "+strings.TrimSuffix(commands[e.id].text, "…"), texts...)
+				add(menuTitles[i]+" › "+strings.TrimSuffix(e.id.textFor(v.traits), "…"), texts...)
 			}
 		}
 	}
