@@ -73,8 +73,11 @@ type window struct {
 	tools      toolbar
 	structure  structure
 	canvas     canvas
+	codes      codesView // In place of canvas when inCodes is set.
+	inCodes    bool
 	script     scriptView // In place of canvas when inScript is set.
 	inScript   bool
+	copiedStep bool // The last copy was an action, not a control.
 	properties properties
 	status     statusbar
 	banner     banner // Shows notice.
@@ -117,6 +120,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.away)
 	k.WriteBool(w.unfinished()) // The Save tool comes before the entries.
 	k.WriteBool(w.leftOff)
+	k.WriteBool(w.inCodes)
 	k.WriteBool(w.inScript)
 	k.WriteBool(w.rightOff)
 	k.WriteInt(w.left)
@@ -137,6 +141,8 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	switch {
 	case w.doc.File().IsZero():
 		a.AddWidget(&w.start)
+	case w.inCodes:
+		a.AddWidget(&w.codes)
 	case w.inScript:
 		a.AddWidget(&w.script)
 	default:
@@ -170,6 +176,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	name := &w.structure.tree.name
 	name.turn, name.input.command = w.turn, w.command
 	w.buildCanvas(c)
+	w.buildCodes(c)
 	w.buildStart(c)
 	form := &w.properties.form
 	form.importImage, form.exportImage = w.importImage, w.exportImage
@@ -335,6 +342,8 @@ func (w *window) panes() [4][]guigui.Widget {
 		panes[0] = w.structure.stops()
 	}
 	switch {
+	case w.inCodes:
+		panes[1] = w.codes.stops()
 	case w.inScript:
 		panes[1] = w.script.stops()
 	case w.showsCanvas():
@@ -522,7 +531,7 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 	case pressed(ebiten.KeyF6):
 		panes := w.panes()
 		if !w.doc.File().IsZero() {
-			slices.Reverse(panes[1]) // Go to the remote or the script, not to the tools above them.
+			slices.Reverse(panes[1]) // Go to the remote, the script or the codes, not to the tools above them.
 		}
 		w.step(c, panes[:], shift)
 	case pressed(ebiten.KeyF10) && shift:
@@ -566,7 +575,7 @@ func (w *window) command(c *guigui.Context) bool {
 
 // typing reports whether an entry has the focus.
 func (w *window) typing(c *guigui.Context) bool {
-	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input, &w.script.text.input, &w.script.reader), func(v *entry) bool {
+	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input, &w.codes.search, &w.script.text.input, &w.script.reader), func(v *entry) bool {
 		return c.IsFocusedOrHasFocusedDescendant(v)
 	})
 }
@@ -669,6 +678,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		w.openFile(func() (string, error) { return dropped(files) })
 	}
 	w.hear()
+	w.showCode(c)
 	if ebiten.IsWindowBeingClosed() && !w.busy() {
 		w.close()
 	}
@@ -689,16 +699,22 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 // focus. A menu that is open does not change this, but the list can be gone.
 func (w *window) inActions() bool {
 	steps := &w.properties.form.steps
-	in := w.back == &steps.list || w.back == &steps.add || steps.edits(w.back)
+	in := w.back == &w.codes.rows || w.back == &steps.list || w.back == &steps.add || steps.edits(w.back)
 	for i := range steps.tools {
 		in = in || w.back == &steps.tools[i]
 	}
 	return in && slices.Contains(w.stops(), w.back)
 }
 
+// forStep reports whether a command acts on an action. With the codes in view,
+// Paste puts a copied action in the button that the person chose in the tree.
+func (w *window) forStep(id commandID) bool {
+	return isStepCommand(id) && w.inActions() || id == cmdPaste && w.inCodes && w.copiedStep
+}
+
 // state returns what a command is now.
 func (w *window) state(c *guigui.Context, id commandID) commandState {
-	if isStepCommand(id) && w.inActions() {
+	if w.forStep(id) {
 		return w.stepState(c, id)
 	}
 	d := &w.doc
@@ -729,6 +745,8 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !file}
 	case cmdRemote:
 		return commandState{off: len(d.Remotes()) == 0}
+	case cmdImportCodes, cmdExportCodes:
+		return w.codeListState(id == cmdImportCodes)
 
 	case cmdUndo:
 		return commandState{off: !d.CanUndo(), why: "Nothing to undo."}
@@ -752,9 +770,11 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return move(true)
 
 	case cmdLayout:
-		return commandState{off: !file, checked: file && !w.inScript}
+		return commandState{off: !file, checked: file && !w.inScript && !w.inCodes}
 	case cmdScript:
 		return commandState{off: !d.Traits().Scripts, checked: w.inScript, why: "This kind of file has no scripts."}
+	case cmdCodes:
+		return commandState{off: !file, checked: w.inCodes}
 	case cmdStructurePane:
 		return commandState{off: !file, checked: !w.leftOff}
 	case cmdPropertiesPane:
@@ -818,7 +838,7 @@ func (w *window) whyNot(reason string) string {
 
 // run runs a command that is not off.
 func (w *window) run(c *guigui.Context, id commandID) {
-	if isStepCommand(id) && w.inActions() {
+	if w.forStep(id) {
 		w.runStep(c, id)
 		return
 	}
@@ -841,6 +861,10 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.saveFile(true, func() {})
 	case cmdRemote:
 		w.askRemote(w.status.remote)
+	case cmdImportCodes:
+		w.importCodes()
+	case cmdExportCodes:
+		w.exportCodes()
 	case cmdConfig:
 		if w.doc.SelectFile() {
 			w.rightOff = false
@@ -881,7 +905,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdFind:
 		w.leftOff, w.focus = false, &w.structure.filter
 
-	case cmdLayout, cmdScript:
+	case cmdLayout, cmdScript, cmdCodes:
 		w.turnView(id)
 	case cmdStructurePane:
 		if !w.settle() { // As for the other pane, because of a rename.
@@ -1022,10 +1046,10 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	tools := a.tools
 	tools.Max.Y -= line
 	l.LayoutWidget(&w.tools, tools)
-	w.start.top, w.canvas.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, image.Rectangle{}
+	w.start.top, w.canvas.top, w.codes.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, 0, image.Rectangle{}
 	for _, v := range w.banners() {
 		bar := a.middle
-		if w.inScript {
+		if w.inCodes || w.inScript {
 			bar.Min.Y += 11 * bw.UnitSize(c) / 9
 		} else if !w.doc.File().IsZero() {
 			bar.Min.Y += w.canvas.head(c)
@@ -1035,11 +1059,13 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		if v == &w.readOnly { // It never goes away, so it must not hide the remote.
 			w.canvas.top = closed
 		}
-		w.start.top, w.script.top, w.canvas.screen.cover = height, max(w.script.top, height), w.canvas.screen.cover.Union(bar)
+		w.start.top, w.codes.top, w.canvas.screen.cover = height, max(w.codes.top, height), w.canvas.screen.cover.Union(bar)
+		w.script.top = w.codes.top
 		l.LayoutWidget(v, bar)
 	}
 	l.LayoutWidget(&w.start, a.body)
 	l.LayoutWidget(&w.canvas, a.middle)
+	l.LayoutWidget(&w.codes, a.middle)
 	l.LayoutWidget(&w.script, a.middle)
 	l.LayoutWidget(&w.problems, a.problems)
 	l.LayoutWidget(&w.status, a.status)

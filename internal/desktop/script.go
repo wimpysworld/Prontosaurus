@@ -224,8 +224,6 @@ func (v *scriptView) path() string {
 	return path
 }
 
-func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
-
 // caretOf returns the line and the column of the caret, from 0.
 func caretOf(v *entry) (line, column int) {
 	t := &v.view.text
@@ -365,29 +363,4 @@ func (w *window) buildScript() {
 		form.script = v
 	}
 	form.importLibrary, form.exportLibrary = w.importLibrary, w.exportLibrary
-}
-
-// showsCanvas reports whether the canvas is in view and has something to draw.
-func (w *window) showsCanvas() bool { return !w.inScript && showsRemote(&w.doc) }
-
-// turnView shows the canvas, or the script in its place. The command for the
-// script also goes back to the canvas.
-func (w *window) turnView(id commandID) {
-	if !w.settle() {
-		return
-	}
-	w.canvas.screen.end()
-	w.inScript = id == cmdScript && !w.inScript
-	switch {
-	case w.inScript:
-		w.script.library = document.ID{}
-		w.focus = &w.structure.tree
-		if text := w.script.shown(); text != nil {
-			w.focus = text
-		}
-	case w.showsCanvas():
-		w.focus = &w.canvas.screen
-	default:
-		w.focus = &w.structure.tree
-	}
 }

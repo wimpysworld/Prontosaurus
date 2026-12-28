@@ -258,7 +258,7 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 // pickers returns every picker, also those that the selection does not show.
 func (v *form) pickers() []*picker {
 	s := &v.steps
-	all := []*picker{&v.move, &v.extender, &v.channel, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target}
+	all := []*picker{&v.move, &v.extender, &v.channel, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target, &s.codeKind}
 	for _, w := range v.settings {
 		all = append(all, &w.choice)
 	}

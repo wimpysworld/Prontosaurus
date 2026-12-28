@@ -17,6 +17,8 @@ const (
 	cmdSave
 	cmdSaveAs
 	cmdRemote
+	cmdImportCodes
+	cmdExportCodes
 	cmdConfig
 	cmdQuit
 
@@ -37,6 +39,7 @@ const (
 
 	cmdLayout
 	cmdScript
+	cmdCodes
 	cmdStructurePane
 	cmdPropertiesPane
 	cmdProblems
@@ -100,13 +103,8 @@ type command struct {
 }
 
 var commands = [commandCount]command{
-	cmdNew:    {text: "New…", keys: []chord{{primary: true, key: ebiten.KeyN}}},
-	cmdOpen:   {text: "Open…", keys: []chord{{primary: true, key: ebiten.KeyO}}},
-	cmdSave:   {text: "Save", keys: []chord{{primary: true, key: ebiten.KeyS}}},
-	cmdSaveAs: {text: "Save As…", keys: []chord{{primary: true, shift: true, key: ebiten.KeyS}}},
-	cmdRemote: {text: "Remote Model…"},
-	cmdConfig: {text: "Configuration Properties"},
-	cmdQuit:   {text: "Quit", keys: []chord{{primary: true, key: ebiten.KeyQ}}},
+	cmdImportCodes: {text: "Import Code List…"},
+	cmdExportCodes: {text: "Export Code List…"},
 
 	cmdUndo: {text: "Undo", keys: []chord{{primary: true, key: ebiten.KeyZ}}},
 	cmdRedo: {
@@ -129,6 +127,7 @@ var commands = [commandCount]command{
 
 	cmdLayout:         {text: "Layout", keys: []chord{{primary: true, key: ebiten.KeyDigit1}}},
 	cmdScript:         {text: "Script", keys: []chord{{primary: true, key: ebiten.KeyDigit2}}},
+	cmdCodes:          {text: "Codes", keys: []chord{{primary: true, key: ebiten.KeyDigit3}}},
 	cmdStructurePane:  {text: "Structure Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit1}}},
 	cmdPropertiesPane: {text: "Properties Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit3}}},
 	cmdProblems:       {text: "Problems", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit4}}},
@@ -193,6 +192,8 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdSave, rule: true},
 		{id: cmdSaveAs},
 		{id: cmdRemote},
+		{id: cmdImportCodes, rule: true},
+		{id: cmdExportCodes},
 		{id: cmdConfig, rule: true},
 		{id: cmdQuit, rule: true},
 	},
@@ -215,6 +216,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 	{
 		{id: cmdLayout},
 		{id: cmdScript},
+		{id: cmdCodes},
 		{id: cmdStructurePane, rule: true},
 		{id: cmdPropertiesPane},
 		{id: cmdProblems},
