@@ -35,7 +35,7 @@ type field struct {
 	leave   func()                    // Runs when Esc has nothing to restore.
 	nudge   func(text string, by int) // Counts a number up or down, or nil.
 	end     func(keep bool)           // Enter or Esc ends the entry, or nil when it stays.
-	code    bool                      // A script: Enter and Tab are for the text, and Esc does not drop the work.
+	code    bool                      // A script: Enter and Tab are for the text, and Esc drops only a refused text.
 }
 
 // build shows value. It keeps an unfinished or a wrong entry until it gets
@@ -92,7 +92,7 @@ func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string
 			}
 			return guigui.HandleInputByWidget(&f.input)
 		}
-		if f.code {
+		if f.code && (f.failure == "" || !inpututil.IsKeyJustPressed(ebiten.KeyEscape)) {
 			if f.input.locked || !repeats(ebiten.KeyTab) || slices.ContainsFunc([]ebiten.Key{ebiten.KeyShift, ebiten.KeyAlt, ebiten.KeyControl, ebiten.KeyMeta}, ebiten.IsKeyPressed) {
 				return guigui.HandleInputResult{}
 			}
@@ -464,7 +464,7 @@ func (v *form) buildName(part document.Part) {
 	v.name.build(v.a, label, owner{part, d.List}, name, d.RenameSelection)
 	v.field(label, &v.name, 1, 4)
 	if control && !d.Traits().OneLine {
-		v.note("Press Shift+Enter for a second line.", theme.subtle)
+		v.note("Press "+keySigns(v.c, "Shift+Enter")+" for a second line.", theme.subtle)
 	}
 }
 

@@ -81,6 +81,8 @@ func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	}
 	l.LayoutWidget(&v.strip, tools)
 	v.screen.arrange(c, area.Size())
+	v.screen.hidden = max(0, v.screen.cover.Max.Y-area.Min.Y)
+	v.screen.follows(c)
 	l.LayoutWidget(&v.scroll, area)
 }
 
@@ -110,7 +112,9 @@ type screen struct {
 	remote image.Rectangle // The outline, or the screen alone.
 	corner image.Point     // The corner of the panel.
 
-	cover image.Rectangle // Where a message bar lies over the canvas.
+	cover  image.Rectangle // Where a message bar lies over the canvas.
+	hidden int             // The height of the part of the view under cover.
+	seen   seen            // What follows brought into view last.
 
 	marks     marks
 	press     press
@@ -278,6 +282,32 @@ func (v *screen) visit(c *guigui.Context, i int) {
 		r = v.keys[i-n].bounds
 	}
 	v.bringIntoView(c, r)
+}
+
+// seen is the panel and the control or the hard key of a selection.
+type seen struct {
+	panel, control document.ID
+	list           int
+}
+
+// follows brings a new selection into view, such as one from the tree. What the
+// pointer holds must not move.
+func (v *screen) follows(c *guigui.Context) {
+	now := seen{v.doc.Shown, v.doc.Selected(), v.doc.List}
+	if now == v.seen {
+		return
+	}
+	v.seen = now
+	if v.press.kind != pressNone {
+		return
+	}
+	if !now.control.IsZero() {
+		if r := v.doc.Controls[v.doc.Control].Visible; !r.Empty() {
+			v.bringIntoView(c, scaled(r, v.corner, v.pixel(c)))
+		}
+	} else if i := slices.IndexFunc(v.keys, func(k remoteKey) bool { return k.List == now.list }); i >= 0 {
+		v.bringIntoView(c, v.keys[i].bounds)
+	}
 }
 
 // HandleButtonInput moves the selection with the arrow keys. With Shift, it

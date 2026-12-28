@@ -313,8 +313,11 @@ func (s *steps) build(r *rows) {
 
 	s.list.rows = nil
 	for _, t := range texts {
-		text := t.String()
-		s.list.rows = append(s.list.rows, line{icon: t.Icon, text: text, bold: [2]int{len(text) - len(t.Name), len(text)}})
+		row := line{icon: t.Icon, text: t.Verb, target: t.Name}
+		if i := strings.LastIndex(t.Name, " › "); i >= 0 {
+			row.name, row.target = t.Name[:i], strings.TrimSpace(t.Name[i:])
+		}
+		s.list.rows = append(s.list.rows, row)
 	}
 	if starts {
 		s.list.rows = []line{{icon: "more", text: "New action"}}

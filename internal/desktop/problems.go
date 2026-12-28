@@ -223,7 +223,7 @@ func (v *problemRows) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		c.SetPassthrough(t, true)
 		p := v.of.list[i/3]
 		setNote(t, "")
-		setText(t, [3]string{p.Text, p.Place, p.Fix}[i%3], theme.ink, 1, false)
+		setText(t, breakable([3]string{p.Text, p.Place, p.Fix}[i%3]), theme.ink, 1, false)
 	}
 	if v.opened() {
 		a.AddWidget(&v.detail)

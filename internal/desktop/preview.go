@@ -297,10 +297,12 @@ func (v *trailRows) clear() {
 }
 
 func (v *trailRows) add(p document.Press) {
+	p.Name, p.Place = breakable(p.Name), breakable(p.Place)
 	v.rows = append(v.rows, trailRow{
 		heading: true, icon: p.Icon, text: strings.TrimSpace(p.Name + " " + p.Place), bold: [2]int{0, len(p.Name)},
 	})
 	for _, s := range p.Steps {
+		s.Text.Name = breakable(s.Text.Name)
 		value := s.Text.String()
 		v.rows = append(v.rows, trailRow{
 			icon: s.Text.Icon, text: value, bold: [2]int{len(value) - len(s.Text.Name), len(value)},

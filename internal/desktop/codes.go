@@ -69,6 +69,8 @@ func (v *codesView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	}
 	if len(v.rows.shown) == 0 {
 		a.AddWidget(&v.note)
+		v.note.SetMultiline(true)
+		v.note.SetWrapMode(bw.WrapModeNormal)
 		if len(v.rows.all) == 0 {
 			setText(&v.note, cmp.Or(v.locks, "This configuration has no infrared codes."), theme.ink, 1, true)
 		} else {
@@ -112,17 +114,24 @@ func (v *codesView) split(c *guigui.Context, r image.Rectangle) (tools, heads, r
 	return tools, heads, rows
 }
 
-// columnsOf returns the places of the texts of a row.
+// columnsOf returns the places of the texts of a row. A narrow view has no room for
+// the carrier and the length. The inspector shows them for the selected row.
 func columnsOf(c *guigui.Context, r image.Rectangle) [len(codeHeads)]image.Rectangle {
 	u := bw.UnitSize(c)
 	px := func(n int) int { return n * u / 27 }
 	var columns [len(codeHeads)]image.Rectangle
 	widths := [...]int{0, 0, 0, px(88), px(68), px(58)}
 	left := r.Min.X + u/3
+	if r.Dx() < px(520) {
+		widths[4], widths[5] = 0, 0
+	}
 	rest := r.Max.X - left - widths[3] - widths[4] - widths[5]
 	widths[0], widths[1] = rest*14/42, rest*11/42
 	widths[2] = rest - widths[0] - widths[1]
 	for i, width := range widths {
+		if width == 0 {
+			continue
+		}
 		columns[i] = image.Rect(left, r.Min.Y, left+width-2*u/9, r.Max.Y)
 		left += width
 	}

@@ -160,8 +160,10 @@ func (v *screen) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	l.LayoutWidget(&v.label, v.labelBounds(c, b))
 	at := b.Bounds().Min
 	if v.doc.Shown.IsZero() {
-		glass := v.glass(c, b)
-		l.LayoutWidget(&v.note, glass.Inset(bw.UnitSize(c)/2))
+		// The panel can be larger than the view.
+		view := b.VisibleBounds()
+		view.Min.Y += v.hidden
+		l.LayoutWidget(&v.note, v.glass(c, b).Intersect(view).Inset(bw.UnitSize(c)/2))
 	}
 	if v.placed == len(v.keys) {
 		return

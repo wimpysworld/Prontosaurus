@@ -396,6 +396,17 @@ var macKeyNames = map[ebiten.Key]string{
 	ebiten.KeyBackspace: "⌫", ebiten.KeyEnter: "Return",
 }
 
+// macSigns are for the names of keys in a sentence or in the list of shortcuts.
+var macSigns = strings.NewReplacer("Shift+", "⇧", "Enter", "Return", "Right, Left", "→, ←", "Up, Down", "↑, ↓")
+
+// keySigns returns the names of keys as this platform shows them.
+func keySigns(c *guigui.Context, keys string) string {
+	if c.KeyBindingMode() == guigui.KeyBindingModeCommand {
+		return macSigns.Replace(keys)
+	}
+	return keys
+}
+
 // keyName returns the name of a key on a United States keyboard.
 func keyName(key ebiten.Key) string {
 	switch key {

@@ -286,7 +286,7 @@ func (w *window) buildBars(c *guigui.Context) {
 		s.choose = func() { w.run(c, cmdRemote) }
 	}
 	s.problems, s.level = "No problems", 0
-	s.selection, s.zoom, s.model = "", "", ""
+	s.name, s.selection, s.zoom, s.model = "", "", "", ""
 	if !open {
 		return
 	}
@@ -309,7 +309,7 @@ func (w *window) buildBars(c *guigui.Context) {
 		at, size := w.doc.Bounds(control)
 		s.selection = fmt.Sprintf("%d, %d · %d × %d", at.X, at.Y, size.X, size.Y)
 		if name := strings.Join(strings.Fields(w.doc.Name(control)), " "); name != "" {
-			s.selection = name + " · " + s.selection
+			s.name, s.selection = name, name+" · "+s.selection
 		}
 	} else if key, ok := w.doc.Key(); ok {
 		s.selection = strings.Join(strings.Fields(key.Text()+" of "+w.doc.Name(w.doc.Device)), " ")
@@ -412,7 +412,7 @@ func (w *window) panes() [4][]guigui.Widget {
 // stops returns the widgets in the order that Tab visits them.
 func (w *window) stops() []guigui.Widget {
 	panes, stops := w.panes(), w.tools.stops()
-	for _, v := range slices.Backward(w.banners()) {
+	for _, v := range w.banners() {
 		stops = append(stops, v.stops()...)
 	}
 	return slices.Concat(stops, panes[0], panes[1], panes[2], panes[3])
@@ -1145,8 +1145,10 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	tools.Max.Y -= line
 	l.LayoutWidget(&w.tools, tools)
 	w.start.top, w.canvas.top, w.codes.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, 0, image.Rectangle{}
+	bars := 0 // The height of the message bars.
 	for _, v := range w.banners() {
 		bar := a.middle
+		bar.Min.Y += bars
 		if w.inCodes || w.inScript {
 			bar.Min.Y += 11 * bw.UnitSize(c) / 9
 		} else if !w.doc.File().IsZero() {
@@ -1157,8 +1159,9 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		if v == &w.readOnly { // It never goes away, so it must not hide the remote.
 			w.canvas.top = closed
 		}
-		w.start.top, w.codes.top, w.canvas.screen.cover = height, max(w.codes.top, height), w.canvas.screen.cover.Union(bar)
-		w.script.top = w.codes.top
+		bars += height
+		w.start.top, w.codes.top, w.script.top = bars, bars, bars
+		w.canvas.screen.cover = w.canvas.screen.cover.Union(bar)
 		l.LayoutWidget(v, bar)
 	}
 	l.LayoutWidget(&w.start, a.body)

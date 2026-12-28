@@ -375,7 +375,9 @@ func (v *screen) extend(c *guigui.Context, step int) {
 
 func (v *screen) bringIntoView(c *guigui.Context, r image.Rectangle) {
 	if !r.Empty() {
-		v.scroll.EnsureRectangleVisible(r.Inset(-margin(c)))
+		r = r.Inset(-margin(c))
+		r.Min.Y -= v.hidden
+		v.scroll.EnsureRectangleVisible(r)
 	}
 }
 
