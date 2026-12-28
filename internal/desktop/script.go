@@ -33,7 +33,7 @@ type scriptView struct {
 	reader              entry // Shows the library.
 	read                readLibrary
 	gutter              gutter
-	thumb               thumb
+	thumb, side         thumb   // Of the lines, and of the width of the longest one.
 	note                bw.Text // In place of the text.
 	reason              bw.Text // Why the file refused the text, above it.
 }
@@ -183,8 +183,10 @@ func (v *scriptView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.gutter.at, _ = caretOf(text)
 		a.AddWidget(&v.gutter)
 		c.SetClipChildren(&v.gutter, true)
-		a.AddWidget(&v.thumb)
-		c.SetPassthrough(&v.thumb, true)
+		for _, t := range []*thumb{&v.thumb, &v.side} {
+			a.AddWidget(t)
+			c.SetPassthrough(t, true)
+		}
 	} else {
 		facts = nil
 		a.AddWidget(&v.note)
@@ -301,18 +303,37 @@ func (v *scriptView) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui
 		return
 	}
 	body = body.Inset(v.edge(c))
+	wide := 5 * u / 27
+	track := body
+	if text.view.size.X > text.view.room.Dx() {
+		body.Max.Y -= wide // The last line stays above the bar.
+	}
 	numbers, words := body, body
 	numbers.Max.X = numbers.Min.X + v.gutter.Measure(c, guigui.Constraints{}).X
 	words.Min.X = numbers.Max.X + lineWidth(c)
 	l.LayoutWidget(text, words)
 	l.LayoutWidget(&v.gutter, numbers)
 	var bar image.Rectangle
-	if room, height := words.Dy(), text.view.text.LineCount()*bw.LineHeight(c); height > room && room > 0 {
-		size := max(room*room/height, u)
-		y := words.Min.Y + (room-size)*min(int(text.view.y), height-room)/(height-room)
-		bar = image.Rect(words.Max.X-5*u/27, y, words.Max.X, y+size)
+	if at, size := thumbSpan(words.Dy(), text.view.text.LineCount()*bw.LineHeight(c), int(text.view.y), u); size > 0 {
+		bar = image.Rect(words.Max.X-wide, words.Min.Y+at, words.Max.X, words.Min.Y+at+size)
 	}
 	l.LayoutWidget(&v.thumb, bar)
+	bar = image.Rectangle{}
+	room := entryText(c, words)
+	if at, size := thumbSpan(room.Dx(), text.view.size.X, int(text.view.x), u); size > 0 {
+		bar = image.Rect(room.Min.X+at, track.Max.Y-wide, room.Min.X+at+size, track.Max.Y)
+	}
+	l.LayoutWidget(&v.side, bar)
+}
+
+// thumbSpan returns the place and the length of the thumb in a room for a whole
+// that can be longer, or 0 for the length when the whole is in view.
+func thumbSpan(room, whole, at, least int) (start, size int) {
+	if room <= 0 || whole <= room {
+		return 0, 0
+	}
+	size = max(room*room/whole, least)
+	return (room - size) * min(at, whole-room) / (whole - room), size
 }
 
 // HandlePointingInput scrolls the text when the pointer is over the numbers.
@@ -327,7 +348,9 @@ func (v *scriptView) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBoun
 func (v *scriptView) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteString(v.failure())
 	if text := v.shown(); text != nil {
+		k.WriteInt(int(text.view.x))
 		k.WriteInt(int(text.view.y))
+		k.WriteInt(text.view.size.X - text.view.room.Dx())
 		line, column := caretOf(text)
 		k.WriteInt(line)
 		k.WriteInt(column)

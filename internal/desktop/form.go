@@ -96,7 +96,7 @@ func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string
 			return guigui.HandleInputByWidget(&f.input)
 		}
 		if f.code && (f.failure == "" || !inpututil.IsKeyJustPressed(ebiten.KeyEscape)) {
-			if f.input.locked || !repeats(ebiten.KeyTab) || slices.ContainsFunc([]ebiten.Key{ebiten.KeyShift, ebiten.KeyAlt, ebiten.KeyControl, ebiten.KeyMeta}, ebiten.IsKeyPressed) {
+			if f.input.locked || !repeats(ebiten.KeyTab) || modified() {
 				return guigui.HandleInputResult{}
 			}
 			f.input.view.text.ReplaceValueAtSelection("\t")
@@ -139,10 +139,8 @@ func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string
 
 // numberStep returns 1 for the Up key, -1 for Down, and 0 for all others.
 func numberStep() int {
-	for _, key := range []ebiten.Key{ebiten.KeyShift, ebiten.KeyAlt, ebiten.KeyControl, ebiten.KeyMeta} {
-		if ebiten.IsKeyPressed(key) {
-			return 0
-		}
+	if modified() {
+		return 0
 	}
 	switch {
 	case repeats(ebiten.KeyUp):
