@@ -37,7 +37,7 @@ func (o owner) child(object any, kind, id, name string) owner {
 		label = o.path + " > " + label
 	}
 	number, _ := strconv.Atoi(id) // Only a damaged file has another id.
-	return owner{object: object, path: label, place: ccf.PlaceIn(o.place, kind, number, name), page: o.page}
+	return owner{object: object, path: label, place: ccf.PlaceIn(o.place, kind, int64(number), name), page: o.page}
 }
 
 // maxDiagnostics limits the memory for a hostile file.

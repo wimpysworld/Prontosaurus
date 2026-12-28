@@ -105,7 +105,7 @@ const NoFix = "No correction is needed."
 
 // PlaceIn adds an item to the place that contains it. An item without a name
 // has its kind and its number.
-func PlaceIn(parent, kind string, number int, name string) string {
+func PlaceIn(parent, kind string, number int64, name string) string {
 	const longest = 64 // A damaged file can have a very long name.
 	text := []rune(strings.TrimSpace(strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(name)))
 	label := string(text[:min(len(text), longest)])
@@ -146,7 +146,7 @@ func (o owner) child(object any, kind string, number int, name *String) owner {
 	if o.path != "" {
 		label = o.path + " > " + label
 	}
-	return owner{object: object, path: label, place: PlaceIn(o.place, kind, number, text), device: o.device}
+	return owner{object: object, path: label, place: PlaceIn(o.place, kind, int64(number), text), device: o.device}
 }
 
 type ownedActions struct {

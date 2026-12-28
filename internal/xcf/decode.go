@@ -271,8 +271,19 @@ func parseSize(s string) (Size, error) {
 }
 
 func parseColor(s string) (Color, error) {
-	n, err := parseNumbers(s, 3, 0, 0xff)
-	return Color{uint8(n[0]), uint8(n[1]), uint8(n[2])}, err // #nosec G115 -- parseNumbers limits them.
+	fields := strings.Fields(s)
+	if len(fields) != 3 {
+		return Color{}, errValue
+	}
+	var c Color
+	for i, channel := range []*uint8{&c.R, &c.G, &c.B} {
+		n, err := strconv.ParseUint(fields[i], 10, 8)
+		if err != nil {
+			return Color{}, errValue
+		}
+		*channel = uint8(n)
+	}
+	return c, nil
 }
 
 // kind returns the first child with one of the names, or nil.
