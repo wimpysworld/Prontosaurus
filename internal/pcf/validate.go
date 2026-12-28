@@ -105,8 +105,11 @@ func link[T any](c *checker, o owner, target string, r Ref[T]) {
 			article = "an"
 		}
 		text, fix := fmt.Sprintf("It uses %s %s that is not in the file.", article, word), "Delete this item, or open a good copy of the file."
-		if o.object == nil {
+		switch o.object.(type) {
+		case nil:
 			text, fix = fmt.Sprintf("The file uses %s %s that is not there.", article, word), goodCopy
+		case *Key, *Timer: // Nobody can delete them.
+			fix = goodCopy
 		}
 		c.report(ccf.Fault, o, text, fix, "It refers to %s %d, which does not exist. Choose another %s.", target, r.ID, target)
 	}
@@ -162,7 +165,7 @@ func (c *checker) file(f *File) {
 	}
 	for _, a := range f.Actions {
 		if !c.placed[a] {
-			c.action(owner{}.child(a, "action", Ref[String]{}, a.ID), 1, a)
+			c.action(owner{}.child(a, "action", Ref[String]{}, a.ID), a.ID, a)
 		}
 	}
 	used := map[*Member]bool{}

@@ -220,9 +220,9 @@ func (v *screen) Tick(_ *guigui.Context, b *guigui.WidgetBounds) error {
 // turn zooms with the wheel, one step for each notch.
 func (v *screen) turn(delta float64) {
 	v.turned += delta
-	if math.Abs(v.turned) >= 1 {
-		v.setZoom(v.zoom + int(math.Copysign(1, v.turned)))
-		v.turned = 0
+	if steps := int(v.turned); steps != 0 {
+		v.setZoom(v.zoom + steps)
+		v.turned -= float64(steps)
 	}
 }
 
