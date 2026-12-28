@@ -1,27 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="prontosaurus-icon-title">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="prontosaurus-icon-title">
   <title id="prontosaurus-icon-title">Prontosaurus</title>
-  <rect id="prontosaurus-tile" x="2" y="2" width="60" height="60" rx="14" fill="#1e1e2e" stroke="#45475a" stroke-width="1.5"/>
-  <g id="prontosaurus-far-legs" fill="#5f8ad6">
-    <rect x="23" y="44" width="7" height="10" rx="3"/>
-    <rect x="38" y="44" width="7" height="10" rx="3"/>
+  <clipPath id="prontosaurus-tile">
+    <rect x="16" y="16" width="480" height="480" rx="108"/>
+  </clipPath>
+  <g clip-path="url(#prontosaurus-tile)">
+    <g id="prontosaurus-signal">
+      <rect width="512" height="512" fill="#8a3364"/>
+      <circle cx="356" cy="166" r="296" fill="#c94f6d"/>
+      <circle cx="356" cy="166" r="200" fill="#f0826a"/>
+      <circle cx="356" cy="166" r="108" fill="#f9e2af"/>
+    </g>
+    <path id="prontosaurus-far-legs" d="M186 330H222L218 430H186ZM256 320H290V430H260Z" fill="#4a2347"/>
+    <path id="prontosaurus-sauropod" d="M30 292C84 314 108 262 164 244C204 231 238 238 268 230C312 218 308 168 322 134C332 110 356 98 382 104C402 109 424 114 427 129C429 142 418 147 404 147L380 149C364 151 360 164 358 186C354 232 350 266 330 296C322 308 322 322 322 336L326 430H280L276 356C250 366 224 366 202 356L196 430H150L146 346C140 326 96 340 30 292Z" fill="#26152f"/>
+    <circle id="prontosaurus-eye" cx="374" cy="124" r="7.5" fill="#f9e2af"/>
+    <path id="prontosaurus-ground" d="M0 422Q256 386 512 422V512H0Z" fill="#26152f"/>
   </g>
-  <g id="prontosaurus-sauropod" fill="#89b4fa">
-    <path id="prontosaurus-tail" d="M18.5 30C13 35 12 41.5 6 43.5C9.5 48 15 50 21 50Z" stroke="#89b4fa" stroke-width="1.5" stroke-linejoin="round"/>
-    <path id="prontosaurus-neck" d="M37 37C43 32 41 22 46 14.5" fill="none" stroke="#89b4fa" stroke-width="8" stroke-linecap="round"/>
-    <rect id="prontosaurus-head" x="41.5" y="9.5" width="15" height="9.5" rx="4.75"/>
-    <rect id="prontosaurus-body" x="14" y="28" width="30" height="22" rx="8"/>
-    <rect x="17" y="44" width="7" height="11" rx="3"/>
-    <rect x="33" y="44" width="7" height="11" rx="3"/>
-  </g>
-  <g id="prontosaurus-touch-screen">
-    <rect x="18" y="32" width="22" height="14" rx="4" fill="#11111b"/>
-    <rect x="20" y="34" width="8" height="4" rx="1.5" fill="#a6e3a1"/>
-    <rect x="30" y="34" width="8" height="4" rx="1.5" fill="#cdd6f4"/>
-    <rect x="20" y="40" width="8" height="4" rx="1.5" fill="#cdd6f4"/>
-    <rect x="30" y="40" width="8" height="4" rx="1.5" fill="#fab387"/>
-  </g>
-  <g id="prontosaurus-face">
-    <circle cx="51" cy="13.3" r="1.4" fill="#1e1e2e"/>
-    <path d="M52.3 16.3q1.7.7 3.1-.5" fill="none" stroke="#1e1e2e" stroke-width=".9" stroke-linecap="round"/>
-  </g>
+  <rect id="prontosaurus-border" x="19" y="19" width="474" height="474" rx="105" fill="none" stroke="#7a3d6a" stroke-width="6"/>
 </svg>
