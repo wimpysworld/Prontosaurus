@@ -42,7 +42,7 @@ func (o owner) child(object any, kind string, name Ref[String], id int) owner {
 	if o.path != "" {
 		label = o.path + " > " + label
 	}
-	return owner{object: object, path: label, place: ccf.PlaceIn(o.place, plain(kind), id, text), page: o.page}
+	return owner{object: object, path: label, place: ccf.PlaceIn(o.place, plain(kind), int64(id), text), page: o.page}
 }
 
 type checker struct {
