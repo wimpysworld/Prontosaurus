@@ -30,7 +30,7 @@ Find your remote in this table. A file does not always name its model, so some m
 | RC3200 | `.ncf` | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
 | RU930 | `.ncf` | Yes | Yes | Yes | Yes | Our scripts. NEOedit 2.0.7: pass, authored |
 | TSU500 | `.ncf` | Yes | Yes | Yes | Yes | Our scripts. NEOedit 2.0.7: pass, new file only |
-| TSU501 | `.ncf` | No | Not tested | Not tested | Not tested | Not tested |
+| TSU501 | `.ncf` | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
 | TSi6400 | `.icf` | No | Yes | Yes | Yes | Our scripts. iProntoEdit 2.6.3: pass, real and authored, also merged |
 | RC9001 | `.xcf` 4.1 | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
 | TSU9400 | `.xcf` 4.1 | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
@@ -50,7 +50,6 @@ What the cells mean:
 - **Yes** under "Save": a file that you save without an edit stays identical, byte for byte.
 - **Example only**: only a file that Prontosaurus made was tried. No model has this result now.
 - **View only**: Prontosaurus shows the file, but cannot change it.
-- **Not tested**: nobody tried it. We have no TSU501 file.
 
 How we checked the saved files:
 
