@@ -204,8 +204,8 @@ type form struct {
 	settings       map[string]*setting // By the label of the field.
 	ends           lines               // The two action lists of a timer.
 	steps          steps
-	keys           lines
-	key            int // The row of keys that the arrow keys are on, or -1.
+	keys           lines // The hard keys of a device, or the actions that go to a panel.
+	key            int   // The row of keys that the arrow keys are on, or -1.
 	tip            tip
 	focused        guigui.Widget // The last stop that scroll brought into view.
 	seen           image.Rectangle
@@ -409,6 +409,10 @@ func (v *form) buildGroups(part document.Part, several bool) {
 			v.buildEnds(ends)
 			v.steps.build(&v.rows)
 		})
+	}
+	if !part.Panel.IsZero() && part.Control.IsZero() && !several {
+		places := d.GoesTo(part.Panel)
+		v.group("Buttons that go to this "+d.Traits().PanelWord, strconv.Itoa(len(places)), func() { v.buildJumps(places) })
 	}
 	if keys := d.HardKeys(); !device.IsZero() && !key && len(keys) > 0 {
 		v.group("Hard keys", strconv.Itoa(len(keys)), func() { v.buildKeys(keys) })
@@ -831,7 +835,7 @@ func (v *form) buildKeys(keys []document.HardKey) {
 		}
 		w.rows = append(w.rows, row)
 	}
-	w.at, w.ring = min(v.key, len(keys)-1), v.ring
+	w.at, w.ring, w.tall = min(v.key, len(keys)-1), v.ring, false
 	w.pick = func(i int) { v.key = i }
 	w.open = func(i int) {
 		v.change(func() error { // This also shows the line of the key in the tree.
@@ -841,6 +845,37 @@ func (v *form) buildKeys(keys []document.HardKey) {
 		})
 	}
 	v.list(w)
+}
+
+// maxJumps limits the rows, because the home panel of a file can have hundreds.
+const maxJumps = 100
+
+// buildJumps shows the actions that go to a panel. A click or Enter selects one.
+func (v *form) buildJumps(places []document.ActionPlace) {
+	if len(places) == 0 {
+		v.note("No button goes to this "+v.doc.Traits().PanelWord+".", theme.subtle)
+		return
+	}
+	w, shown := &v.keys, places[:min(len(places), maxJumps)]
+	w.rows = nil
+	for _, p := range shown {
+		w.rows = append(w.rows, line{icon: "jump", text: strings.ReplaceAll(p.Place, "\n", " "), note: p.Device})
+	}
+	w.at, w.ring, w.tall = min(v.key, len(shown)-1), v.ring, true
+	w.pick = func(i int) { v.key = i }
+	w.open = func(i int) {
+		v.change(func() error {
+			v.doc.SelectAction(shown[i])
+			_, actions := v.titles()
+			v.unfold(actions)
+			v.aim(v.stops[0]) // This list goes away.
+			return nil
+		})
+	}
+	v.list(w)
+	if more := len(places) - len(shown); more > 0 {
+		v.note(fmt.Sprintf("And %d more.", more), theme.subtle)
+	}
 }
 
 // list adds a list without a foot.

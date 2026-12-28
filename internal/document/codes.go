@@ -21,13 +21,18 @@ import (
 // Code is one use of an infrared code: one action of a button, a key, a device
 // or a timer.
 type Code struct {
+	ActionPlace
 	Name   string // The name of the code, or of its button or key when it has none. It can have line ends.
-	Device string
-	Place  string // Such as "Main › Power".
 	Kind   string // "Learned", "RC5", "RC5x", "RC6", "NEC", "Database" or "Unknown".
 	Signal Signal
-	at     Selection
 	step   Step
+}
+
+// ActionPlace is where an action of a button, a key, a device or a timer is.
+type ActionPlace struct {
+	Device string
+	Place  string // Such as "Main › Power".
+	at     Selection
 }
 
 // Signal is what a code sends. It has no times when nobody knows them.
@@ -176,27 +181,50 @@ func (d *Document) Codes() []Code {
 	return codes
 }
 
-// codesIn returns the codes of some rows. It returns false when it stopped
-// early, because a hostile file can share its records between many panels.
+// GoesTo returns each action that goes to a panel, in the order of the tree. An
+// action that goes home or to the next panel is not one of them.
+func (d *Document) GoesTo(p ID) []ActionPlace {
+	if d.format == nil || p.IsZero() {
+		return nil
+	}
+	return d.shownJumps.get(scriptPlace{d.Edits, Part{Panel: p}, 0}, func() (places []ActionPlace) {
+		d.walk(d.Rows, func(at ActionPlace, _ string, s Step) {
+			if s.Kind == KindPanel && s.Panel == p {
+				places = append(places, at)
+			}
+		})
+		return places
+	})
+}
+
+// codesIn returns the codes of some rows, and what walk returns.
 func (d *Document) codesIn(rows []Row) (codes []Code, all bool) {
+	all = d.walk(rows, func(at ActionPlace, owner string, s Step) {
+		if s.Kind == KindIRCode || s.page.Kind != "" {
+			codes = append(codes, Code{
+				ActionPlace: at, Name: cmp.Or(s.CodeName(), owner), Kind: s.codeKind(), Signal: s.Signal(), step: s,
+			})
+		}
+	})
+	return codes, all
+}
+
+// walk visits each action of some rows, with the name of its button, key, device
+// or timer. It returns false when it stopped early, because a hostile file can
+// share its records between many panels.
+func (d *Document) walk(rows []Row, visit func(at ActionPlace, owner string, s Step)) (all bool) {
 	examined, seen := 0, map[ID]bool{}
 	add := func(device, place, owner string, list ID, at Selection) {
 		steps := d.format.steps(list)
 		examined += 1 + len(steps)
 		for i, s := range steps {
-			if s.Kind != KindIRCode && s.page.Kind == "" {
-				continue
-			}
 			at.Step = i
-			codes = append(codes, Code{
-				Name: cmp.Or(s.CodeName(), owner), Device: device, Place: place,
-				Kind: s.codeKind(), Signal: s.Signal(), at: at, step: s,
-			})
+			visit(ActionPlace{device, place, at}, owner, s)
 		}
 	}
 	for _, r := range rows {
 		if examined > maxExamined {
-			return codes, false
+			return false
 		}
 		if !r.Selectable() {
 			continue
@@ -233,24 +261,24 @@ func (d *Document) codesIn(rows []Row) (codes []Code, all bool) {
 			add(device, r.Text+" › "+label(name), name, d.format.list(button, 0), at)
 		}
 	}
-	return codes, true
+	return true
 }
 
-// SelectCode selects the button, the key or the device of a code, and its action.
-// It reports whether the selection could change.
-func (d *Document) SelectCode(c Code) bool {
+// SelectAction selects an action, and its button, key, device or timer. It
+// reports whether the selection could change.
+func (d *Document) SelectAction(p ActionPlace) bool {
 	if d.format == nil || !d.Settled() {
 		return false
 	}
-	if c.at.Device != d.Device || c.at.Panel != d.Panel {
-		d.Show(c.at.Device, c.at.Panel)
+	if p.at.Device != d.Device || p.at.Panel != d.Panel {
+		d.Show(p.at.Device, p.at.Panel)
 	}
-	if c.at.Panel.IsZero() {
-		d.selectList(c.at.List)
+	if p.at.Panel.IsZero() {
+		d.selectList(p.at.List)
 	} else {
-		d.selectControl(c.at.Control)
+		d.selectControl(p.at.Control)
 	}
-	d.Step = c.at.Step
+	d.Step = p.at.Step
 	return true
 }
 
