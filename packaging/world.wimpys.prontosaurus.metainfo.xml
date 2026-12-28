@@ -7,7 +7,7 @@
   <project_license>BlueOak-1.0.0</project_license>
   <developer id="world.wimpys"><name>Martin Wimpress</name></developer>
   <description>
-    <p>Open the configuration file of a Philips Pronto remote control and edit it on your computer. Prontosaurus opens the CCF files of the RU940, and of the RU970 and TSU6000 in colour. It also opens the PCF files of the Pronto NG.</p>
+    <p>Open the configuration file of a Philips Pronto remote control and edit it on your computer. Prontosaurus opens the CCF files of the TS1000, RU890, TSU2000 and RU940, and of the RU970 and TSU6000 in colour. It also opens the PCF files of the Pronto NG.</p>
     <p>Change the labels, positions, sizes, images and actions of buttons, and the actions of hard keys. When a save fails, the last good file stays in place.</p>
     <p>Prontosaurus edits files only. It does not connect to a remote control.</p>
   </description>

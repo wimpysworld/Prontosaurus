@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
+	"unicode"
 
 	"github.com/hajimehoshi/dialog"
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
+	"github.com/wimpysworld/Prontosaurus/internal/settings"
 )
 
 // loaded is the result of an attempt to load or save a file. It is empty when
@@ -48,6 +51,9 @@ func (w *window) openPath(path string) {
 // use replaces the open document.
 func (w *window) use(c document.Configuration) {
 	w.doc.Open(c)
+	if path, err := filepath.Abs(w.doc.Path); err == nil && w.doc.Path != "" {
+		w.doc.SetRemote(settings.Load(w.settings).Models[path])
+	}
 	w.notice, w.refused = notice{}, nil
 	w.message, w.heard = "", w.doc.Edits
 	w.remember()
@@ -88,20 +94,60 @@ func dropped(files fs.FS) (string, error) {
 	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf or .pcf file."}}
 }
 
-// importImage replaces one image of a button with a file that the person
+// importImage replaces one image of a control with a file that the person
 // chooses.
-func (w *window) importImage(button document.ID, pressed bool) {
+func (w *window) importImage(control document.ID, pressed bool) {
 	if !w.settle() {
 		return
 	}
-	images := dialog.File().Title("Import an image").Filter("PNG images (*.png)", "png", "PNG").Filter("All files", "*")
-	read := w.doc.ImportImage(button, pressed)
+	images := dialog.File().Title("Import an image").Filter("PNG and BMP images (*.png, *.bmp)", "png", "PNG", "bmp", "BMP")
+	read := w.doc.ImportImage(control, pressed)
 	w.load("import", choose(images.Load), func(path string) (func(), error) {
 		put, err := read(path)
 		return func() {
 			w.notice = notice{}
+			before := w.doc.Edits
+			w.doc.Message = ""
 			put()
+			if w.doc.Edits == before { // The file refused the image, or has it.
+				w.message = w.doc.Message
+			}
+			if pressed && w.doc.Edits != before {
+				w.doc.SetPressed(true) // The canvas shows the result.
+			}
 		}, err
+	})
+}
+
+// exportImage writes one image of a control to a file that the person chooses.
+func (w *window) exportImage(control document.ID, pressed bool) {
+	write, err := w.doc.ExportImage(control, pressed)
+	if err != nil {
+		w.notice = failure("export", "the image", document.Explain(err, false))
+		return
+	}
+	// A label can have a character that a file name cannot have.
+	name := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) {
+			return ' '
+		}
+		return r
+	}, w.doc.Name(control))
+	if name = strings.Join(strings.Fields(name), " "); name == "" {
+		name = "image"
+	}
+	images := dialog.File().Title("Export the image").Filter("PNG images (*.png)", "png", "PNG").SetStartFile(name + ".png")
+	w.load("export", choose(images.Save), func(path string) (func(), error) {
+		err := write(path)
+		return func() {
+			file := filepath.Base(path)
+			w.message = ""
+			if err != nil {
+				w.notice = failure("export", file, document.Message{Text: "The disk did not take the file. Choose another folder or another name.", Detail: err.Error()})
+				return
+			}
+			w.notice, w.message = notice{}, "Exported "+file
+		}, nil
 	})
 }
 
@@ -111,7 +157,7 @@ func (w *window) busy() bool { return w.loading != nil || w.question.waits() }
 
 // load runs find and then use with the path that it returns, away from the
 // goroutine of the window. Tick collects the result. The verb is "open",
-// "import" or "save", for messages.
+// "import", "export" or "save", for messages.
 func (w *window) load(verb string, find func() (string, error), use func(path string) (func(), error)) {
 	if w.busy() {
 		return
@@ -152,7 +198,9 @@ func notFound(verb string, err error) notice {
 	case "open":
 		n.text = "Drop a configuration file on this window instead."
 	case "import":
-		n.text = "The button keeps its image."
+		n.text = "The image does not change."
+	case "export":
+		n.text = "The image is not exported."
 	default:
 		n.text = "Your changes are still open here, but they are not saved."
 	}

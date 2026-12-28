@@ -9,9 +9,6 @@ import (
 // ReadOnly says why Encode cannot write an edit of this file. It returns an
 // empty string for a file that can change.
 func (f *File) ReadOnly() string {
-	if f.Variant.Version == "001.000" {
-		return "it has version 001.000, and Prontosaurus can write only versions 003.000 and 003.001"
-	}
 	for _, table := range []string{"ModuleExtDatas", "Actions", "ActionLists", "Strings", "Items", "Keys", "Pages", "Modules"} {
 		if f.Root.child(table) == nil {
 			return "it has no " + table + " table"
@@ -144,6 +141,35 @@ func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) {
 	}
 }
 
+// SetRadio changes the channel and the extender of devices that have the same
+// settings, or removes both when they are empty. When anything else uses those
+// settings, the devices get their own. It returns the functions of an operation.
+func (f *File) SetRadio(channel, extender string, devices ...*Device) []func() {
+	var refs []*Ref[Settings]
+	for _, d := range f.Devices {
+		if !slices.Contains(devices[1:], d) { // The devices count as one user.
+			refs = append(refs, &d.Settings)
+		}
+	}
+	for _, a := range f.actions() {
+		refs = append(refs, &a.Settings)
+	}
+	var undo []func()
+	if !owned(f, refs, devices[0].Settings.Target) {
+		c := &copier{made: map[any]any{}}
+		for _, d := range devices {
+			change(&undo, &d.Settings)
+			dup(c, &d.Settings, c.settings)
+		}
+		f.include(&undo, &c.added)
+	}
+	s := devices[0].Settings.Target
+	change(&undo, &s.Channel)
+	change(&undo, &s.Extender)
+	s.Channel.Value, s.Extender.Value = channel, extender
+	return undo
+}
+
 // SetAction replaces one action of a control with a delay, a jump or an alias.
 // It changes the record in its place when nothing else uses it. An action that
 // it cannot write again in full stays in the file without a user.
@@ -165,6 +191,6 @@ func (f *File) canRewrite(a *Action) bool {
 	if a.Element == nil || a.edited {
 		return true
 	}
-	content := squeeze(actionContent(a, a.Device.ID, cmp.Or(a.Button.ID, a.Page.ID)))
+	content := squeeze(f.actionContent(a, a.Device.ID, cmp.Or(a.Button.ID, a.Page.ID)))
 	return content != "" && content == squeeze(f.text(a.Element.Content))
 }

@@ -78,6 +78,60 @@ func TestSaveMixedRoutes(t *testing.T) {
 	}
 }
 
+// TestSaveOtherGreyForms catches a header of the wrong size after an edit of an
+// early file, and a lost or doubled prefix, which damages every infrared code of
+// a TSU2000 file.
+func TestSaveOtherGreyForms(t *testing.T) {
+	const label = "Play the disc from the start"
+	example := string(readTestdata(t, "ru940-example.expected.txt"))
+	example = strings.Replace(example, `name="Play"`, `name="`+label+`"`, 1)
+	for _, form := range []struct {
+		name  string
+		first int // The offset of the first record.
+		set   func(f *File)
+		want  func(dump string) string
+	}{
+		{"early", 70, func(f *File) {
+			f.Header.Capability, f.Header.attrPos, f.Header.ReservedTail = earlyCapability, plainHeaderAttrPos, make([]byte, 2)
+		}, func(dump string) string {
+			return strings.NewReplacer("capability=0x00020001 attrPos=64", "capability=0x00000001 attrPos=60", "timers=true", "timers=false").Replace(dump)
+		}},
+		{"UDB", 76, func(f *File) {
+			f.Header.Capability = CapabilityTSU2000
+			f.Header.FirstDevice.Next.FirstPanel.Children[0].Button.Actions.Actions[0].IRCode.Prefix = []byte{1, 2, 3, 4, 5, 6}
+		}, func(dump string) string {
+			dump = strings.NewReplacer("capability=0x00020001", "capability=0x00060001", "udb=false", "udb=true", "bytes=152 code=", "bytes=158 code=0000 0000 0000 ").Replace(dump)
+			return regexp.MustCompile(`(ir IRCode#4@.* code=)0000 0000 0000`).ReplaceAllString(dump, "${1}0102 0304 0506")
+		}},
+	} {
+		t.Run(form.name, func(t *testing.T) {
+			f := decodeExample(t)
+			form.set(f)
+			data, err := f.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f, err = Decode(data); err != nil {
+				t.Fatal(err)
+			}
+			f.Header.FirstDevice.Next.FirstPanel.Children[0].Button.Name = &String{Raw: []byte(label)}
+			if data, err = f.Encode(); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := Decode(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !saved.starts[form.first] {
+				t.Errorf("no record starts at %d, and the header has %d bytes", form.first, saved.Header.Length)
+			}
+			if got, want := withoutOffsets(dump(saved, data)), withoutOffsets(form.want(example)); got != want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
 // withoutOffsets removes the values that move with the records. The object
 // numbers stay, and they repeat only for a shared object.
 func withoutOffsets(dump string) string {

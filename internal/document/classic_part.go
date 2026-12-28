@@ -76,6 +76,9 @@ func (f *classic) rights(p Part) Rights {
 	if !p.Control.IsZero() {
 		return Rights{Rename: true, Place: true, Copy: true, Move: true, Delete: true, Order: true}
 	}
+	if isTimer(p.Device) {
+		return Rights{Delete: true}
+	}
 	d, ok := p.Device.record.(*ccf.Device)
 	if !ok {
 		return Rights{} // Tonto drops a second panel of the macro editor.
@@ -386,6 +389,8 @@ func (f *classic) deletePart(p Part) (undo changes, uses []string) {
 		return f.remove(p, []ID{p.Control})
 	case !p.Panel.IsZero():
 		undo = takeOut(panelLink(Slot{At: p}), nextPanel)
+	case isTimer(p.Device):
+		undo = f.takeTimer(p.Device.record.(*ccf.Timer))
 	default:
 		undo = takeOut(f.deviceLink(Slot{At: p}), nextDevice)
 	}
@@ -553,6 +558,8 @@ func (f *classic) lost(a *ccf.Action, c *copier, device ID) bool {
 		return !f.has(a.Panel) || !f.has(a.Device)
 	case a.Type == ccf.ActionKeyAlias, a.Type == ccf.ActionDeviceAlias:
 		return !f.has(a.Device)
+	case a.Type == ccf.ActionTimer:
+		return !f.has(a.Timer)
 	}
 	return false
 }
@@ -569,14 +576,22 @@ func (f *classic) setHidden(p Part, hidden bool) changes {
 
 // settle makes each action agree with a change of the structure. It compares the
 // file with f.uses, which has the state before the change. It adds what undoes
-// its own work, and returns a line for each action that it removed.
+// its own work, and returns a line for each action and timer that it removed.
 func (f *classic) settle(undo changes) (changes, []string, error) {
 	now, err := survey(f.file)
 	if err != nil {
 		return undo, nil, err
 	}
 	var lines []string
+	unused := f.unusedTimers(now)
+	for _, t := range unused {
+		undo = append(undo, f.takeTimer(t)...)
+		lines = append(lines, "Timer "+hours(t)+", because nothing else uses it")
+	}
 	for _, o := range now.lists {
+		if slices.Contains(unused, o.timer) {
+			continue
+		}
 		follow := func(a ccf.Action) (ccf.Action, bool) {
 			to, ok := f.follow(a, now)
 			if !ok {
@@ -639,6 +654,8 @@ func (f *classic) follow(a ccf.Action, now uses) (ccf.Action, bool) {
 		target = a.Panel
 	case a.Type == ccf.ActionKeyAlias, a.Type == ccf.ActionDeviceAlias:
 		target = a.Device
+	case a.Type == ccf.ActionTimer:
+		target = a.Timer
 	default:
 		return a, true
 	}

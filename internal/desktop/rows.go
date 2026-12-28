@@ -124,11 +124,11 @@ func (r *rows) row(name string, height func(p *column) int, put func(p *column, 
 }
 
 // picker adds a picker, which has the room for its ring in its bounds.
-func (r *rows) picker(name string, w *picker) *bw.Text {
+func (r *rows) picker(name string, w *picker) {
 	r.a.AddWidget(w)
 	w.ring = r.ring
 	r.stops = append(r.stops, w)
-	return r.row(name, nil, func(p *column, box image.Rectangle) { p.put(w, box.Inset(-ringRoom(p.c))) })
+	r.row(name, nil, func(p *column, box image.Rectangle) { p.put(w, box.Inset(-ringRoom(p.c))) })
 }
 
 // note adds small text under a value.

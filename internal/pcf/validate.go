@@ -25,6 +25,7 @@ type owner struct {
 	place  string // The same in plain words.
 	page   *Page  // The page that contains the control, if any.
 	action int    // The number of the action, from 1, or 0.
+	list   int    // 1 for the actions at the end of a timer, or 0.
 }
 
 // maxLabel keeps a path short when a damaged file has a very long name.
@@ -60,7 +61,7 @@ const goodCopy = "Open a good copy of the file."
 func (c *checker) report(s ccf.Severity, o owner, text, fix, format string, args ...any) {
 	d := ccf.Diagnostic{
 		Severity: s, Object: o.object, Path: o.path, Message: fmt.Sprintf(format, args...),
-		Text: text, Fix: fix, Place: o.place, Action: o.action,
+		Text: text, Fix: fix, Place: o.place, Key: o.list, Action: o.action,
 	}
 	if o.action > 0 {
 		d.Place = fmt.Sprintf("%s, action %d", o.place, o.action)
@@ -136,6 +137,7 @@ func (c *checker) file(f *File) {
 		o := owner{}.child(t, "timer", t.Label, t.ID)
 		link(c, o, "string", t.Label)
 		c.list(o, t.Start)
+		o.list = 1
 		c.list(o, t.Stop)
 	}
 	// The file can hold records that no device uses.
@@ -159,6 +161,9 @@ func (c *checker) file(f *File) {
 		}
 	}
 	used := map[*Member]bool{}
+	for _, b := range f.images { // A save leaves out the images of deleted records.
+		used[b.Member] = true
+	}
 	for _, b := range f.Bitmaps {
 		used[b.Member] = true
 		if !c.placed[b] {
@@ -273,7 +278,7 @@ func (c *checker) bitmap(o owner, r Ref[Bitmap]) {
 		b.checked = true
 	}
 	if b.problem != nil {
-		c.report(ccf.Fault, o, "An image of this item is missing or damaged.", "Delete this item, or open a good copy of the file.",
+		c.report(ccf.Fault, o, "An image of this item is missing or damaged.", "Choose another image, or open a good copy of the file.",
 			"Bitmap %d: %v. Choose another image.", b.ID, b.problem)
 	}
 }
@@ -328,7 +333,7 @@ func (c *checker) action(o owner, n int, a *Action) {
 			missing("button")
 		case a.Kind == ActionJump && a.Page.Target == nil:
 			missing("page")
-		case a.Kind == ActionKeyAlias && a.Key() == nil && a.KeyRef.Element == nil:
+		case a.Kind == ActionKeyAlias && a.Key() == nil:
 			missing("key")
 		}
 	case "":

@@ -6,7 +6,6 @@ import (
 	"image/draw"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -21,10 +20,8 @@ type classic struct {
 
 func (f *classic) traits() Traits {
 	return Traits{
-		PanelWord:   "panel",
-		MaxSize:     math.MaxUint16,
-		HasImages:   true,
-		HasExtender: f.file.HasColor(),
+		PanelWord: "panel",
+		MaxSize:   math.MaxUint16,
 	}
 }
 
@@ -60,6 +57,7 @@ func (f *classic) rows() []Row {
 		out = append(out, Row{Kind: NodeHeading, Text: "Macro editor"})
 		panels(ID{}, f.file.Header.MacroPanel)
 	}
+	out = timerRows(out, f.timers(), f.name)
 	if len(out) >= maxRows {
 		out = append(out, Row{Kind: NodeHeading, Text: tooLong})
 	}
@@ -70,8 +68,8 @@ func (f *classic) rows() []Row {
 type uses struct {
 	icons   map[*ccf.Icon]int // The number of frames and buttons with the icon.
 	buttons map[ID]place
-	// home holds the device of each device, panel, frame and button in the file. It
-	// is nil in the macro editor.
+	// home holds the device of each device, panel, frame, button and timer in the
+	// file. It is nil in the macro editor and for a timer.
 	home  map[any]*ccf.Device
 	lists []ownedList
 	// shared tells that two lists end in the same devices or panels. An edit of
@@ -163,6 +161,7 @@ func survey(f *ccf.File) (uses, error) {
 	device = nil
 	err := panels(f.Header.MacroPanel)
 	for t := f.Header.FirstTimer; t != nil; t = t.Next {
+		found.home[t] = nil
 		found.lists = append(found.lists, ownedList{timer: t})
 	}
 	return found, err
@@ -207,6 +206,8 @@ func nameOf(record ID) **ccf.String {
 			return &r.Frame.Name
 		}
 		return &r.Button.Name
+	case *ccf.Frame:
+		return &r.Name
 	case *ccf.Button:
 		return &r.Name
 	case *ccf.Device:
@@ -220,6 +221,9 @@ func nameOf(record ID) **ccf.String {
 func (f *classic) name(record ID) string {
 	if name := nameOf(record); name != nil {
 		return textOf(*name)
+	}
+	if t, ok := record.record.(*ccf.Timer); ok { // It has no name, so its times tell it apart.
+		return Capital(hours(t))
 	}
 	return ""
 }
@@ -315,34 +319,70 @@ func shownState(button ID, pressed bool) *ccf.ButtonState {
 	return &b.States[panel.State(b, pressed)]
 }
 
-func (f *classic) image(button ID, pressed bool) ID { return idOf(shownState(button, pressed).Icon) }
-
-func (f *classic) imageText(button ID, pressed bool) string {
-	return f.icon(shownState(button, pressed).Icon)
+// lasting returns the ID of the frame or the button itself. A Child is only a
+// place in a list, and an edit can put another control there.
+func lasting(control ID) ID {
+	if c, ok := control.record.(*ccf.Child); ok {
+		if c.Frame != nil {
+			return idOf(c.Frame)
+		}
+		return idOf(c.Button)
+	}
+	return control
 }
 
-func (f *classic) imageReader(button ID, pressed bool) func(path string) (ID, error) {
-	background, inColor := shownState(button, pressed).Colors.Background(), f.file.HasColor()
+// iconOf returns the field with the image that a button shows now, or with that
+// of a frame, and the background behind it.
+func iconOf(control ID, pressed bool) (icon **ccf.Icon, background uint8) {
+	control = lasting(control)
+	if frame, ok := control.record.(*ccf.Frame); ok {
+		return &frame.Icon, frame.Colors.Background()
+	}
+	state := shownState(control, pressed)
+	return &state.Icon, state.Colors.Background()
+}
+
+func (f *classic) image(control ID, pressed bool) ID {
+	icon, _ := iconOf(control, pressed)
+	return idOf(*icon)
+}
+
+func (f *classic) imageText(control ID, pressed bool) string {
+	icon, _ := iconOf(control, pressed)
+	return f.icon(*icon)
+}
+
+func (f *classic) picture(control ID, pressed bool) (image.Image, error) {
+	field, _ := iconOf(control, pressed)
+	icon, inColor := *field, f.file.HasColor()
+	if icon == nil {
+		return nil, errNoImage
+	}
+	pixels, err := panel.Pixels(icon, inColor)
+	if err != nil {
+		return nil, err
+	}
+	width := int(icon.Width)
+	return &image.Paletted{Pix: pixels, Stride: width, Rect: image.Rect(0, 0, width, int(icon.Height)), Palette: panel.Palette(inColor)}, nil
+}
+
+func (f *classic) imageReader(control ID, pressed bool) func(path string) (ID, error) {
+	_, background := iconOf(control, pressed)
+	inColor := f.file.HasColor()
 	return func(path string) (ID, error) {
-		icon, err := readImage(path, background, inColor)
-		return idOf(icon), err
+		img, err := openImage(path, image.Pt(ccf.PanelWidth, ccf.PanelHeight))
+		if err != nil {
+			return ID{}, err
+		}
+		return idOf(newIcon(img, background, inColor)), nil
 	}
 }
 
-func (f *classic) setImage(button ID, pressed bool, image ID) changes {
-	state := shownState(button, pressed)
-	undo := changes{keep(&state.Icon)}
-	state.Icon, _ = image.record.(*ccf.Icon)
-	return undo
-}
-
-func (f *classic) extender(device ID) uint8 { return device.record.(*ccf.Device).RFExtender }
-
-func (f *classic) setExtender(device ID, value uint8) changes {
-	d := device.record.(*ccf.Device)
-	undo := changes{keep(&d.RFExtender)}
-	d.RFExtender = value
-	return undo
+func (f *classic) setImage(control ID, pressed bool, img ID) (changes, error) {
+	icon, _ := iconOf(control, pressed)
+	undo := changes{keep(icon)}
+	*icon, _ = img.record.(*ccf.Icon)
+	return undo, nil
 }
 
 func (f *classic) list(owner ID, index int) ID {
@@ -354,6 +394,8 @@ func (f *classic) list(owner ID, index int) ID {
 			return idOf(&o.Actions)
 		}
 		return idOf(&o.Keys[index-1])
+	case *ccf.Timer:
+		return idOf([]*ccf.Action{&o.StartAction, &o.EndAction}[index])
 	}
 	return ID{}
 }
@@ -452,6 +494,9 @@ func stepPlace(others []ccf.Action, a ccf.Action, i int) int {
 }
 
 func (f *classic) stepNote(list ID) string {
+	if ofTimer(list) {
+		return timerNote
+	}
 	if !slices.ContainsFunc(actionsIn(list), isJump) {
 		return ""
 	}
@@ -460,10 +505,13 @@ func (f *classic) stepNote(list ID) string {
 
 // kinds leaves out the jumps when another action is a jump.
 func (f *classic) kinds(list ID, at int) (kinds []Kind, names []string) {
+	if ofTimer(list) && at > 0 {
+		return nil, nil // There is room for one action.
+	}
 	actions := actionsIn(list)
 	jumps := at < len(actions) && isJump(actions[at]) || !slices.ContainsFunc(actions, isJump)
 	for i, k := range stepKinds {
-		if isJump(k.action) && !jumps {
+		if isJump(k.action) && !jumps || ofTimer(list) && !timerCanRun(Kind(i)) {
 			continue
 		}
 		kinds, names = append(kinds, Kind(i)), append(names, k.name)
@@ -475,6 +523,9 @@ func (f *classic) kinds(list ID, at int) (kinds []Kind, names []string) {
 func actionsIn(list ID) []ccf.Action {
 	if l, ok := list.record.(**ccf.ActionList); ok && *l != nil {
 		return (*l).Actions
+	}
+	if a, ok := list.record.(*ccf.Action); ok && *a != (ccf.Action{Span: a.Span}) {
+		return []ccf.Action{*a}
 	}
 	return nil
 }
@@ -530,6 +581,14 @@ func (f *classic) stepTexts(list ID) []StepText {
 // setActions gives one control its own list, because another control can use the
 // old one.
 func setActions(list ID, actions []ccf.Action) changes {
+	if a, ok := list.record.(*ccf.Action); ok { // Of a timer.
+		undo := changes{keep(a)}
+		*a = ccf.Action{}
+		if len(actions) > 0 {
+			*a = actions[0]
+		}
+		return undo
+	}
 	l := list.record.(**ccf.ActionList)
 	undo := changes{keep(l)}
 	*l = nil
@@ -541,6 +600,9 @@ func setActions(list ID, actions []ccf.Action) changes {
 
 func (f *classic) insertStep(list ID, i int, s Step) (int, changes) {
 	actions, a := actionsIn(list), s.action(ccf.Action{})
+	if ofTimer(list) && (len(actions) > 0 || !timerCanRun(s.Kind)) {
+		return i, nil
+	}
 	at := stepPlace(actions, a, i)
 	if at < 0 {
 		return i, nil
@@ -569,7 +631,7 @@ func (f *classic) moveStep(list ID, from, to int) (int, changes) {
 
 func (f *classic) setStep(list ID, i int, s Step) (int, changes) {
 	actions := actionsIn(list)
-	if len(actions) == 0 {
+	if len(actions) == 0 || ofTimer(list) && !timerCanRun(s.Kind) && s.Kind != kindOf(&actions[i]) {
 		return i, nil
 	}
 	a := s.action(actions[i])
@@ -615,8 +677,6 @@ func (f *classic) setCommand(list ID, i int, s Step, hex string) (changes, error
 	return setAction(list, i, old), nil
 }
 
-var greyNames = [4]string{"black", "dark grey", "light grey", "white"}
-
 func (f *classic) kindWord(control ID) string {
 	if control.record.(*ccf.Child).Frame != nil {
 		return "frame"
@@ -627,49 +687,15 @@ func (f *classic) kindWord(control ID) string {
 func (f *classic) facts(p Part) []Fact {
 	var facts []Fact
 	look := func(name, value string) { facts = append(facts, Fact{InLook, name, value, notYet}) }
-	font := func(font uint8) {
-		if points := panel.Points(font); points > 0 {
-			look("Font", count(points, "point"))
-		} else {
-			look("Font", noFont)
-		}
-	}
-	switch r := p.Record().record.(type) {
-	case *ccf.Child:
-		if frame := r.Frame; frame != nil {
-			font(frame.Font)
-			look("Colours", colours(frame.Colors))
-			look("Image", f.icon(frame.Icon))
-			break
-		}
-		button := idOf(r.Button)
-		font(r.Button.Font)
+	if r, ok := p.Record().record.(*ccf.Child); ok && r.Button != nil {
 		if tag := textOf(r.Button.IDTag); tag != "" {
 			look("Tag", label(tag))
 		}
-		look("Colours", colours(shownState(button, false).Colors))
-		look("Colours, pressed", colours(shownState(button, true).Colors))
-	case *ccf.Device:
-		if !f.file.HasColor() {
-			break
-		}
-		channel := "Unknown"
-		if n, ok := f.file.RFChannel(); ok {
-			channel = strconv.Itoa(int(n))
-		}
-		facts = append(facts, Fact{InSending, "RF channel", channel, "Prontosaurus does not yet know how to change the channel safely."})
 	}
 	return facts
 }
 
 const noFont = "None, so the label is hidden"
-
-func colours(c ccf.Color) string {
-	if c.Indexed {
-		return fmt.Sprintf("Colour %d for the text on colour %d", c.Foreground(), c.Background())
-	}
-	return Capital(greyNames[c.Foreground()]) + " text on " + greyNames[c.Background()]
-}
 
 // icon describes an image.
 func (f *classic) icon(icon *ccf.Icon) string {
@@ -738,9 +764,9 @@ func (f *classic) actionText(a *ccf.Action) StepText {
 		return textFor("link", "Run the actions of", device)
 	case ccf.ActionTimer:
 		if a.Timer == nil {
-			return StepText{Icon: "more", Verb: "Use a missing timer"}
+			return StepText{Icon: "timer", Verb: "Use a missing timer"}
 		}
-		return StepText{Icon: "more", Verb: "Use the timer " + hours(a.Timer)}
+		return StepText{Icon: "timer", Verb: "Use the timer " + hours(a.Timer)}
 	case ccf.ActionBeep:
 		return StepText{Icon: "beep", Verb: fmt.Sprintf("Beep at %d Hz for %d ms with a duty cycle of %d%%", a.P2>>8&0xffff, a.P2>>24*10, a.P2&0xff)}
 	}

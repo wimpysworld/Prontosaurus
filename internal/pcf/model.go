@@ -9,10 +9,11 @@
 // has a Span in that XML. A change to one value therefore needs no other change
 // to the text. Byte slices in the model must not be modified.
 //
-// To edit a configuration, change the value of Item.Position or Item.Size, or
-// Hidden, or call SetText, SetActions, SetAction or an operation that
-// adds, copies, moves or deletes a part. Encode writes no other change. A new
-// record never has an Element or an ID.
+// To edit a configuration, change the value of the position, the size, the font,
+// a colour or the alignment of an Item, or Hidden or a value of a Timer, or call
+// SetText, SetActions, SetAction or an operation that adds, copies, moves or
+// deletes a part. Encode writes no other change. A new record never has an
+// Element or an ID.
 package pcf
 
 import "encoding/xml"
@@ -76,6 +77,9 @@ type Variant struct {
 	Version string // Such as "003.001".
 }
 
+// older reports whether the file has the element forms of version 001.000.
+func (v Variant) older() bool { return v.Version == "001.000" }
+
 // File is a decoded configuration.
 type File struct {
 	Variant Variant
@@ -103,9 +107,10 @@ type File struct {
 	Devices     []*Device
 	Timers      []*Timer
 
-	source  []byte    // XML, and after it the text of parts.
-	parts   *Element  // The records that an added part starts from.
-	images  []*Bitmap // The original Bitmaps.
+	source  []byte             // XML, and after it the text of parts.
+	parts   *Element           // The records that an added part starts from.
+	images  []*Bitmap          // The original Bitmaps.
+	members map[string]*Member // The original members by memberKey.
 	damaged []*Member
 	foreign []int // The ids in elements that the model does not know.
 }
@@ -132,8 +137,8 @@ type Bitmap struct {
 }
 
 // Settings holds the database and RF settings of a device. The database values
-// are hexadecimal. Real files show only 0 for Channel and Extender, so their
-// number form is unknown.
+// are hexadecimal. So are Channel, from 0 to 3, and Extender, from 0 to f. A
+// device without the two sends infrared, and a device with 0 and 0 uses radio.
 type Settings struct {
 	Record
 	DeviceType Value[string]
@@ -273,19 +278,18 @@ type Action struct {
 	Device     Ref[Device]   // The device of a jump or an alias.
 	Page       Ref[Page]
 	Button     Ref[Item]
-	KeyID      Value[int] // The KeyID of a key alias in Device.
-	// KeyRef is the key alias of version 001.000. It is not known whether its ID
-	// is a KeyID or the id of a KEY record, so Target is always nil.
-	KeyRef Ref[Key]
-	Delay  Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
-	Beep   Value[string]
+	// KeyID is the KeyID of a key alias in Device. It has no Span in version
+	// 001.000, which has it as the id of a KeyRef.
+	KeyID Value[int]
+	Delay Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
+	Beep  Value[string]
 
 	edited bool // SetAction changed the record in its place.
 }
 
 // Key returns the key that a key alias selects with KeyID, or nil.
 func (a *Action) Key() *Key {
-	if a.Device.Target == nil || a.Kind != ActionKeyAlias || a.KeyRef.Element != nil {
+	if a.Device.Target == nil || a.Kind != ActionKeyAlias {
 		return nil
 	}
 	return a.Device.Target.key(a.KeyID.Value)
@@ -300,11 +304,37 @@ func (d *Device) key(id int) *Key {
 	return nil
 }
 
-// Timer runs one action list at a start time and one at a stop time. The times
-// are in Element, because one real timer is not enough to know their form.
+// Timer runs one action list at a start time and one at a stop time. Its values
+// hold the stored text, because a file can have one that nobody knows.
 type Timer struct {
 	Record
-	Label Ref[String]
-	Start Ref[ActionList]
-	Stop  Ref[ActionList]
+	StartTime   Value[string] // Such as "19:30:00".
+	StopTime    Value[string]
+	StartDate   Value[string] // Such as "000;2004/11/15". The purpose of the prefix is not known.
+	EndDate     Value[string] // The last date of a timer that repeats.
+	EndDateUsed Value[string] // "true" or "false", as is Active.
+	RepeatRate  Value[string] // "NONE", "DAILY" or "WEEKLY".
+	RepeatDays  Value[string] // Such as "Mon Tue".
+	Active      Value[string]
+	Label       Ref[String]
+	Start       Ref[ActionList]
+	Stop        Ref[ActionList]
+}
+
+type timerValue struct {
+	name  string // The name of the element.
+	value *Value[string]
+}
+
+func (t *Timer) values() []timerValue {
+	return []timerValue{
+		{"StartTime", &t.StartTime},
+		{"StopTime", &t.StopTime},
+		{"StartDate", &t.StartDate},
+		{"RepeatEndDate", &t.EndDate},
+		{"RepeatEndDateUsed", &t.EndDateUsed},
+		{"RepeatRate", &t.RepeatRate},
+		{"RepeatDays", &t.RepeatDays},
+		{"Active", &t.Active},
+	}
 }

@@ -114,6 +114,7 @@ var icons = map[string]func(line, solid *vector.Path){
 		}
 	},
 	"macro": func(l, _ *vector.Path) { sketch(l, "M8 2l6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3") },
+	"timer": func(l, _ *vector.Path) { circle(l, 8, 9, 5); sketch(l, "M8 6v3l2 1.5M6 1.75h4") },
 	"panel": func(l, _ *vector.Path) { roundRect(l, 2, 3, 12, 10, 1.5); sketch(l, "M2 6h12") },
 	// The design draws a rectangle from 2.5, 3.5 that is 11 wide and 9 high,
 	// with corners of radius 1 and dashes of 2 units. A stroke of Ebitengine

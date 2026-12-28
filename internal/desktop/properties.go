@@ -33,7 +33,11 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	v.form.doc, v.form.steps.doc, v.form.scroll = v.doc, v.doc, &v.view
 	v.view.content = &v.form
 	a.AddWidget(&v.view)
-	if shown := (inspected{v.doc.Part(), v.doc.List, len(v.doc.Others) > 0}); v.shown != shown {
+	shown := inspected{v.doc.Part(), v.doc.List, len(v.doc.Others) > 0}
+	if v.doc.IsTimer() { // Both of its lists are in view.
+		shown.list = 0
+	}
+	if v.shown != shown {
 		v.shown = shown
 		v.view.reset()
 		v.form.reset()

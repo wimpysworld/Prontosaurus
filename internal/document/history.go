@@ -44,7 +44,7 @@ func (d *Document) refresh() {
 		d.Edits = d.history[d.done-1].number
 	}
 	d.Changed = d.Edits != d.saved
-	d.diagnostics = d.format.validate()
+	d.diagnostics = d.withSize(d.format.validate())
 	d.Rows = d.format.rows()
 	d.placeShown()
 	d.draw()

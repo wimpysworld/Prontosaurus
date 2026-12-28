@@ -59,10 +59,11 @@ type format interface {
 	imageSized(control ID) bool // An image sets the size on the screen.
 
 	// Images. An image is an ID too, and zero means none.
-	image(button ID, pressed bool) ID
-	imageText(button ID, pressed bool) string
-	imageReader(button ID, pressed bool) func(path string) (ID, error)
-	setImage(button ID, pressed bool, image ID) changes
+	image(control ID, pressed bool) ID
+	imageText(control ID, pressed bool) string
+	picture(control ID, pressed bool) (image.Image, error)
+	imageReader(control ID, pressed bool) func(path string) (ID, error)
+	setImage(control ID, pressed bool, image ID) (changes, error)
 
 	// Parts. On an error, the changes hold what the method did before it failed.
 	rights(p Part) Rights
@@ -107,9 +108,8 @@ type format interface {
 	removeStep(list ID, i int) changes
 	setCommand(list ID, i int, s Step, hex string) (changes, error)
 
-	// Extender.
-	extender(device ID) uint8
-	setExtender(device ID, value uint8) changes
+	radioFormat
+	timerFormat
 
 	// Text for the window.
 	traits() Traits
@@ -121,20 +121,23 @@ type format interface {
 	readOnly() string
 	validate() []ccf.Diagnostic
 	encode() ([]byte, error)
+
+	looks
 }
 
 // Traits holds the fixed facts of a format that the window shows.
 type Traits struct {
-	PanelWord   string // The name of a screen: "panel" or "page".
-	MaxSize     int    // The largest width or height of a button.
-	HasImages   bool   // The images of a button can change.
-	HasExtender bool   // Each device has a radio setting.
+	PanelWord string // The name of a screen: "panel" or "page".
+	MaxSize   int    // The largest width or height of a button.
+	// A button cannot have a pressed image without a normal one.
+	PressedNeedsNormal bool
 }
 
-// Row is a heading, a device or a panel in the tree. A row without a panel and a device is a
+// Row is a heading, a device, a panel or a timer in the tree. A timer is in Device.
+// A row without a panel and a device is a
 // heading.
 type Row struct {
-	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup or NodePanel.
+	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup, NodePanel or NodeTimer.
 	Text          string
 	Device, Panel ID
 	Hidden        bool
@@ -151,10 +154,10 @@ type place struct {
 
 // Selection is what the window shows and edits.
 type Selection struct {
-	Device  ID    // Zero for the panels of the macro editor.
+	Device  ID    // Zero for the panels of the macro editor. It can also be a timer.
 	Panel   ID    // A panel or a page. Zero when the selection is the device or one of its hard keys.
 	Shown   ID    // The panel on the canvas: Panel, or a panel of Device. Zero when the device has none.
-	List    int   // The action list of the device: 0 for its own, or the List of a HardKey.
+	List    int   // The action list of the device: 0 for its own, or the List of a HardKey. For a timer, 1 is at the end.
 	Step    int   // An index in the action list of the selection.
 	Control int   // An index in Controls, or -1. It names one placed control.
 	Others  []int // More selected controls of Panel, in the order of choice. Nobody changes the content of the slice.
@@ -207,6 +210,7 @@ type Document struct {
 
 	format      format // Nil before the first open.
 	diagnostics []ccf.Diagnostic
+	remote      string // The model that the person chose, or empty.
 
 	history []edit
 	done    int        // How many steps of the history are not undone.
@@ -222,7 +226,8 @@ type Document struct {
 
 // Open replaces the document and shows its first panel.
 func (d *Document) Open(c Configuration) {
-	*d = Document{format: c.format, Path: c.path, disk: c.disk, diagnostics: c.diagnostics, Rows: c.format.rows(), Revision: d.Revision}
+	*d = Document{format: c.format, Path: c.path, disk: c.disk, remote: c.remote, Rows: c.format.rows(), Revision: d.Revision}
+	d.diagnostics = d.withSize(c.diagnostics)
 	first := firstPanel(d.Rows)
 	d.Show(first.Device, first.Panel)
 }
@@ -344,7 +349,9 @@ func (d *Document) SelectList(i int) {
 
 func (d *Document) selectList(i int) {
 	d.EndDrag()
-	d.chosen = ID{}
+	if !isTimer(d.Device) { // Each list of a timer stands for the same line of the tree.
+		d.chosen = ID{}
+	}
 	d.Panel, d.List, d.Control, d.Others, d.Step = ID{}, i, -1, nil, 0
 	d.Revision++
 }
@@ -443,46 +450,87 @@ func (d *Document) Rename(record ID, name string) error {
 // SizeFixed reports whether the image of a control sets its stored size.
 func (d *Document) SizeFixed(control ID) bool { return d.format.sizeFixed(control) }
 
-// HasImage reports whether a button shows an image now.
-func (d *Document) HasImage(button ID, pressed bool) bool {
-	return !d.format.image(button, pressed).IsZero()
+// The methods for images take a button, or a frame or a panel with an image. The
+// image of a frame or a panel is the same for both values of pressed.
+
+// HasImage reports whether a control shows an image now.
+func (d *Document) HasImage(control ID, pressed bool) bool {
+	return !d.format.image(control, pressed).IsZero()
 }
 
-// ImageText describes the image that a button shows now.
-func (d *Document) ImageText(button ID, pressed bool) string {
-	return d.format.imageText(button, pressed)
+// ImageText describes the image that a control shows now. It is empty for a
+// control whose image cannot change.
+func (d *Document) ImageText(control ID, pressed bool) string {
+	return d.format.imageText(control, pressed)
 }
 
-// ImportImage returns a function that reads an image for a button. That
-// function can run on another goroutine, so it does not use the document. The
-// function that it returns puts the image in the document.
-func (d *Document) ImportImage(button ID, pressed bool) func(path string) (func(), error) {
-	file, device, read := d.format, d.Device, d.format.imageReader(button, pressed)
+// ImportImage returns a function that reads a PNG or BMP image for a control.
+// That function can run on another goroutine, so it does not use the document.
+// The function that it returns puts the image in the document. When the file has
+// no place for the image, that one changes nothing and says why in Message.
+func (d *Document) ImportImage(control ID, pressed bool) func(path string) (func(), error) {
+	file, was, read := d.format, Part{d.Device, d.Shown, lasting(control)}, d.format.imageReader(control, pressed)
 	return func(path string) (func(), error) {
 		image, err := read(path)
 		return func() {
-			if d.format != file { // Another file can open first.
+			if d.format != file || err != nil { // Another file can open first.
 				return
 			}
-			// The person can move or delete the button before the image arrives.
-			if at, ok := file.placeOf(button, device); ok {
-				d.setImage(d.find(Part{at.device, at.panel, button}), button, pressed, image)
+			// The person can move or delete the control before the image arrives.
+			if at, ok := d.whereIs(was); ok {
+				d.setImage(d.find(at), was.Control, pressed, image)
 			}
 		}, err
 	}
 }
 
-// RemoveImage removes the image that a button shows now.
-func (d *Document) RemoveImage(button ID, pressed bool) {
-	d.setImage(d.Selection, button, pressed, ID{})
-	d.Message = d.said("Removed the image of", Part{Control: button})
+// whereIs returns the first place of a control. It looks first in the panel that
+// had the control.
+func (d *Document) whereIs(p Part) (Part, bool) {
+	for _, same := range []bool{true, false} {
+		for _, r := range d.Rows {
+			if r.Panel.IsZero() || same && (r.Device != p.Device || r.Panel != p.Panel) {
+				continue
+			}
+			for _, c := range d.format.place(r.Panel) {
+				if control := recordOf(c); lasting(control) == p.Control {
+					return Part{r.Device, r.Panel, control}, true
+				}
+			}
+		}
+	}
+	return Part{}, false
 }
 
-func (d *Document) setImage(at Selection, button ID, pressed bool, image ID) {
-	if d.format.image(button, pressed) != image {
-		d.edited(at, at, d.format.setImage(button, pressed, image))
-		d.Message = d.said("Changed the image of", Part{Control: button})
+// ExportImage returns a function that writes the image that a control shows now
+// to a PNG file. That function can run on another goroutine.
+func (d *Document) ExportImage(control ID, pressed bool) (func(path string) error, error) {
+	img, err := d.format.picture(control, pressed)
+	if err != nil {
+		return nil, err
 	}
+	return func(path string) error { return writeImage(path, img) }, nil
+}
+
+// RemoveImage removes the image that a control shows now. In a Pronto NG file,
+// the pressed image of a button goes with the normal one.
+func (d *Document) RemoveImage(control ID, pressed bool) {
+	d.setImage(d.Selection, control, pressed, ID{})
+	d.Message = d.said("Removed the image of", Part{Control: control})
+}
+
+func (d *Document) setImage(at Selection, control ID, pressed bool, image ID) {
+	if d.format.image(control, pressed) == image {
+		return
+	}
+	undo, err := d.format.setImage(control, pressed, image)
+	if err != nil {
+		d.Message = Explain(err, false).Text
+		d.Revision++
+		return
+	}
+	d.edited(at, at, undo)
+	d.Message = d.said("Changed the image of", Part{Control: control})
 }
 
 // owner returns what the action list of the selection belongs to, and the index
@@ -537,8 +585,15 @@ func (d *Document) InsertStep(list ID, i int, s Step) {
 // as one step of the history. Another edit, Undo or StopWaiting ends this.
 func (d *Document) AwaitTarget() { d.waits = true }
 
-// StopWaiting keeps the new action as it is.
-func (d *Document) StopWaiting() { d.waits = false }
+// StopWaiting takes the new action away, and reports whether there was one.
+func (d *Document) StopWaiting() bool {
+	if !d.waits {
+		return false
+	}
+	d.Undo()
+	d.history, d.Message = d.history[:d.done], ""
+	return true
+}
 
 // stepped selects the action that an edit changed.
 func (d *Document) stepped(at int, undo changes) {
@@ -580,7 +635,7 @@ func (d *Document) SetStep(list ID, i int, s Step) {
 		d.stepped(d.format.setStep(list, i, s))
 		d.Message = "Changed an action"
 	}
-	d.StopWaiting() // It is complete, also when nothing changed.
+	d.waits = false // It is complete, also when nothing changed.
 }
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
@@ -604,7 +659,7 @@ func (d *Document) Devices() (devices []ID, names []string) {
 	section := ""
 	for _, r := range d.Rows {
 		switch {
-		case !r.Panel.IsZero():
+		case !r.Panel.IsZero() || r.Kind == NodeTimer:
 		case r.Device.IsZero():
 			section = r.Text
 		default:
@@ -686,15 +741,4 @@ func (d *Document) Outline() *panel.Outline {
 		return nil
 	}
 	return d.format.outline()
-}
-
-// Extender returns the stored radio setting of a device.
-func (d *Document) Extender(device ID) uint8 { return d.format.extender(device) }
-
-// SetExtender changes the radio setting of one device.
-func (d *Document) SetExtender(device ID, value uint8) {
-	if d.Extender(device) != value {
-		d.edited(d.Selection, d.Selection, d.format.setExtender(device, value))
-		d.Message = d.said("Changed the RF extender of", Part{Device: device})
-	}
 }

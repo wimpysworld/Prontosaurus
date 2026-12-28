@@ -46,7 +46,7 @@ func (f *File) Encode() ([]byte, error) {
 	if len(faults) > 0 {
 		return nil, &ccf.ValidationError{Faults: faults}
 	}
-	text, err := f.encodeXML()
+	text, images, err := f.encodeXML()
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (f *File) Encode() ([]byte, error) {
 	if reason := f.ReadOnly(); reason != "" {
 		return nil, fmt.Errorf("the file is read-only, because %s", reason)
 	}
-	return f.archive(text)
+	return f.archive(text, images...)
 }
 
 // eol returns the line end that the XML has most.
@@ -69,22 +69,18 @@ func (f *File) eol() string {
 
 // archive returns the archive with another ConfigEdit.xml, or with the original
 // one when text is nil. Another one leaves out the images of deleted records.
-func (f *File) archive(text []byte) ([]byte, error) {
+// The new images go to the end.
+func (f *File) archive(text []byte, images ...*Member) ([]byte, error) {
 	r, err := zip.NewReader(bytes.NewReader(f.Archive), int64(len(f.Archive)))
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, err
 	}
 	deleted := map[string]bool{}
 	if text != nil {
-		for _, images := range [][]*Bitmap{f.images, f.Bitmaps} {
-			for _, b := range images {
-				if b.Member != nil {
-					deleted[memberKey(b.Member.Name)] = !slices.Contains(f.Bitmaps, b)
-				}
-			}
-		}
+		deleted = f.deletedMembers()
 	}
 	var out bytes.Buffer
+	var header zip.FileHeader // Of ConfigEdit.xml.
 	w := zip.NewWriter(&out)
 	for _, m := range r.File {
 		key := memberKey(strings.TrimPrefix(m.Name, "/"))
@@ -97,7 +93,18 @@ func (f *File) archive(text []byte) ([]byte, error) {
 			}
 			continue
 		}
-		if err := writeXML(w, m.FileHeader, text); err != nil {
+		header = m.FileHeader
+		if err := writeMember(w, header, text); err != nil {
+			return nil, err
+		}
+	}
+	slash := ""
+	if strings.HasPrefix(header.Name, "/") { // Then every image has one too.
+		slash = "/"
+	}
+	for _, m := range images {
+		header.Name = slash + m.Name
+		if err := writeMember(w, header, m.Data); err != nil {
 			return nil, err
 		}
 	}
@@ -110,14 +117,14 @@ func (f *File) archive(text []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// writeXML adds ConfigEdit.xml to an archive. The header has its name and date.
-func writeXML(w *zip.Writer, h zip.FileHeader, text []byte) error {
+// writeMember adds a member to an archive. The header has its name and date.
+func writeMember(w *zip.Writer, h zip.FileHeader, data []byte) error {
 	var packed bytes.Buffer
 	c, err := flate.NewWriter(&packed, flate.DefaultCompression)
 	if err != nil {
 		return err
 	}
-	if _, err := c.Write(text); err != nil {
+	if _, err := c.Write(data); err != nil {
 		return err
 	}
 	if err := c.Close(); err != nil {
@@ -125,8 +132,8 @@ func writeXML(w *zip.Writer, h zip.FileHeader, text []byte) error {
 	}
 	// Real files have no data descriptor, and CreateRaw adds none.
 	h.Method, h.Flags, h.Extra = zip.Deflate, 0, nil
-	h.CRC32 = crc32.ChecksumIEEE(text)
-	h.CompressedSize64, h.UncompressedSize64 = uint64(packed.Len()), uint64(len(text)) //nolint:gosec // No length is negative.
+	h.CRC32 = crc32.ChecksumIEEE(data)
+	h.CompressedSize64, h.UncompressedSize64 = uint64(packed.Len()), uint64(len(data)) //nolint:gosec // No length is negative.
 	member, err := w.CreateRaw(&h)
 	if err != nil {
 		return err
@@ -162,6 +169,7 @@ type writer struct {
 	patches []patch
 	ids     map[any]int // The ids of the new records.
 	tables  map[string]*table
+	images  []*Member // The files of the new image records.
 	eol     string
 	err     error // The first error in a new record.
 }
@@ -170,23 +178,28 @@ type writer struct {
 // can write.
 var ErrEncode = errors.New("the edits cannot be written")
 
-func (f *File) encodeXML() ([]byte, error) {
-	text, err := (&writer{file: f, ids: map[any]int{}, eol: f.eol()}).encode()
+// encodeXML also returns the members for the new image records.
+func (f *File) encodeXML() ([]byte, []*Member, error) {
+	w := &writer{file: f, ids: map[any]int{}, eol: f.eol()}
+	text, err := w.encode()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrEncode, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrEncode, err)
 	}
-	return text, nil
+	return text, w.images, nil
 }
 
-// Full says why the file has no place for a new part or a longer name, or
+// Full says why the file has no place for a new part, image or longer name, or
 // returns nil. It keeps 1 MiB free, because nothing checks the small edits.
 func (f *File) Full() error {
 	const limit = maxXMLSize - 1<<20
-	text, err := f.encodeXML()
+	text, images, err := f.encodeXML()
 	if err == nil && len(text) > limit {
 		err = fmt.Errorf("the file has no space for it, because its text can have only %d MiB", limit>>20)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return f.tooMany(text, images)
 }
 
 func (w *writer) encode() ([]byte, error) {
@@ -201,6 +214,7 @@ func (w *writer) encode() ([]byte, error) {
 		"Keys":           newTable("KEY", f.Keys),
 		"Pages":          newTable("PAGE", f.Pages),
 		"Modules":        newTable("MODULE", f.Devices),
+		"UserTimers":     newTable("USERTIMER", f.Timers),
 	}
 	for _, t := range w.tables {
 		t.last = slices.Max(append([]int{0}, f.foreign...))
@@ -208,6 +222,13 @@ func (w *writer) encode() ([]byte, error) {
 	for _, e := range f.Root.Children {
 		t := w.tables[e.Name]
 		if t == nil {
+			continue
+		}
+		// No real file has an empty table of timers. A record with an unknown
+		// meaning stays, so its table stays too.
+		unknown := slices.ContainsFunc(e.Children, func(r *Element) bool { return r.Name != t.record })
+		if e.Name == "UserTimers" && len(f.Timers) == 0 && len(e.Children) > 0 && !unknown {
+			w.cut(e, f.Root.Content.Offset)
 			continue
 		}
 		for _, r := range e.Children {
@@ -222,10 +243,12 @@ func (w *writer) encode() ([]byte, error) {
 			}
 		}
 	}
+	writeTable(w, f.Bitmaps, "Bitmaps")
 	writeTable(w, f.Items, "Items")
 	writeTable(w, f.Keys, "Keys")
 	writeTable(w, f.Pages, "Pages")
 	writeTable(w, f.Devices, "Modules")
+	writeTable(w, f.Timers, "UserTimers")
 	writeTable(w, f.Settings, "ModuleExtDatas")
 	writeTable(w, f.Strings, "Strings")
 	writeTable(w, f.ActionLists, "ActionLists")
@@ -235,6 +258,7 @@ func (w *writer) encode() ([]byte, error) {
 	setRef(w, roots, "Home", f.Home, "Modules")
 	setRef(w, roots, "Device", f.FirstDevice, "Modules")
 	setRef(w, roots, "TemplateModule", f.TemplateDevice, "Modules")
+	setRef(w, roots, "UserTimer", f.FirstTimer, "UserTimers")
 	if w.err != nil {
 		return nil, w.err
 	}
@@ -242,11 +266,15 @@ func (w *writer) encode() ([]byte, error) {
 		if t.last > math.MaxInt32 {
 			return nil, fmt.Errorf("the %s table has no free id", name)
 		}
-		if e := f.Root.child(name); len(t.texts) > 0 {
-			if e == nil {
+		if e, text := f.Root.child(name), strings.Join(t.texts, ""); text != "" {
+			switch {
+			case e != nil:
+				w.insert(e, e.Content.Offset+e.Content.Length, text)
+			case name == "UserTimers": // Only a file with a timer has this table.
+				w.insert(f.Root, f.Root.child("Roots").Offset, "<"+name+">"+w.eol+text+"</"+name+">"+w.eol)
+			default:
 				return nil, fmt.Errorf("the file has no %s table", name)
 			}
-			w.insert(e, e.Content.Offset+e.Content.Length, strings.Join(t.texts, ""))
 		}
 	}
 	return w.apply(Span{Length: len(f.XML)})
@@ -271,6 +299,7 @@ func (w *writer) record(r any, e *Element) {
 		if r.Kind == "" {
 			return
 		}
+		w.look(r, e)
 		e = e.child(r.Kind)
 		if old, _ := parsePoint(f.oldText(e, "Position")); old != r.Position.Value {
 			w.value(e, "Position", fmt.Sprintf("%d %d", r.Position.Value.X, r.Position.Value.Y))
@@ -278,6 +307,9 @@ func (w *writer) record(r any, e *Element) {
 		if old, _ := parseSize(f.oldText(e, "Dimension")); old != r.Size.Value {
 			w.value(e, "Dimension", fmt.Sprintf("%d %d", r.Size.Value.Width, r.Size.Value.Height))
 		}
+		setRef(w, e, "BitmapNormal", r.BitmapNormal, "Bitmaps")
+		setRef(w, e, "BitmapPressed", r.BitmapPressed, "Bitmaps")
+		setRefs(w, e, "Bitmap", r.Bitmaps, "Bitmaps")
 		setRef(w, e, "Label", r.Label, "Strings")
 		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
 		setRefs(w, e, "Item", r.Items, "Items")
@@ -301,6 +333,18 @@ func (w *writer) record(r any, e *Element) {
 		setRef(w, e, "ModuleExtData", r.Settings, "ModuleExtDatas")
 		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
 		setRefs(w, e, "Key", r.Keys, "Keys")
+	case *Settings:
+		w.optional(e, "ChannelID", r.Channel.Value)
+		w.optional(e, "ExtenderID", r.Extender.Value)
+	case *Timer:
+		for _, v := range r.values() {
+			if strings.TrimSpace(f.oldText(e, v.name)) != v.value.Value {
+				w.value(e, v.name, v.value.Value)
+			}
+		}
+		setRef(w, e, "Label", r.Label, "Strings")
+		setRef(w, e, "StartActionList", r.Start, "ActionLists")
+		setRef(w, e, "StopActionList", r.Stop, "ActionLists")
 	case *String:
 		if old, _ := unescape(e); !bytes.Equal(old, r.Raw.Value) {
 			w.value(e, "Value", escape(r.Raw.Value))
@@ -363,11 +407,17 @@ func (w *writer) insert(e *Element, at int, text string) {
 	w.patch(Span{Offset: at}, text)
 }
 
-// order holds the elements of a control in the order of real files.
+// order holds the elements of a control, of the ITEM around it, of settings, of a
+// timer and of UserCF, each in the order of real files.
 var order = []string{
+	"StartTime", "StopTime", "StartDate", "RepeatEndDate", "RepeatEndDateUsed", "RepeatRate", "RepeatDays",
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
-	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "BitmapNormal", "BitmapPressed",
+	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "Bitmap", "BitmapNormal", "BitmapPressed",
 	"Label", "UDP_FunctionID", "ActionList", "KeyActionList", "Key",
+	ItemButton, ItemPanel, "TextAlignment",
+	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
+	"StartActionList", "StopActionList", "Active",
+	"SETTINGS", "SystemModule", "Home", "Device", "TemplateModule", "UserTimer",
 }
 
 // place returns the offset of a new element in a control.
@@ -401,9 +451,27 @@ func (w *writer) hidden(e *Element, hidden bool) {
 	}
 }
 
-// value replaces the text of a value.
+// optional writes a value that is absent when it is empty.
+func (w *writer) optional(parent *Element, name, text string) {
+	switch old := strings.TrimSpace(w.file.oldText(parent, name)); {
+	case old == text:
+	case text == "":
+		w.cut(parent.child(name), parent.Content.Offset)
+	default:
+		w.value(parent, name, text)
+	}
+}
+
+// value replaces the text of a value, inside the extra element of version
+// 001.000 where there is one.
 func (w *writer) value(parent *Element, name, text string) {
-	switch e := parent.child(name); {
+	e, wrapper := parent.child(name), wrappers[name]
+	if e == nil && wrapper != "" && w.file.Variant.older() {
+		text = "<" + wrapper + ">" + text + "</" + wrapper + ">"
+	} else if e != nil && e.child(wrapper) != nil {
+		e = e.child(wrapper)
+	}
+	switch {
 	case e == nil:
 		w.add(parent, name, "<"+name+">"+text+"</"+name+">")
 	case e.Content.Length == 0:
@@ -461,11 +529,13 @@ func refID[T any, P recorder[T]](w *writer, r Ref[T], name string) int {
 	// The record can refer to itself or to later ones, so its id and its place
 	// come before its text.
 	t := w.tables[name]
-	t.last++
-	id, n := t.last, len(t.texts)
+	id, n, text := t.last+1, len(t.texts), ""
+	if image, ok := any(r.Target).(*Bitmap); ok {
+		id, text = w.newImage(image, id)
+	}
+	t.last = id
 	w.ids[r.Target] = id
 	t.texts = append(t.texts, "")
-	text := ""
 	switch target := any(r.Target).(type) {
 	case *String:
 		text = "<Value>" + escape(target.Raw.Value) + "</Value>"
@@ -576,12 +646,12 @@ func (w *writer) actionContent(a *Action) string {
 	case ActionKeyAlias:
 		device = refID(w, a.Device, "Modules")
 	}
-	return actionContent(a, device, target)
+	return w.file.actionContent(a, device, target)
 }
 
 // actionContent returns the content of an ACTION that SetAction can write, and
 // an empty string for any other kind. The target is the id of a button or page.
-func actionContent(a *Action, device, target int) string {
+func (f *File) actionContent(a *Action, device, target int) string {
 	var line string
 	switch {
 	case a.Kind == ActionDelay:
@@ -592,7 +662,9 @@ func actionContent(a *Action, device, target int) string {
 		line = fmt.Sprintf(`<ButtonRef id="%d"/>`, target)
 	case a.Kind == ActionJump && a.Page.Target != nil:
 		line = fmt.Sprintf(`<PageRef id="%d"/>`, target)
-	case a.Kind == ActionKeyAlias && a.KeyRef.Element == nil:
+	case a.Kind == ActionKeyAlias && f.Variant.older():
+		line = fmt.Sprintf(`<KeyRef id="%d"/>`, a.KeyID.Value)
+	case a.Kind == ActionKeyAlias:
 		line = fmt.Sprintf("<KeyId>%d</KeyId>", a.KeyID.Value)
 	default:
 		return ""

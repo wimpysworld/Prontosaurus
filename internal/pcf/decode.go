@@ -65,7 +65,7 @@ func Decode(data []byte) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &File{Variant: variant, Comment: comment, Archive: data, XML: source.Data, Root: root}
+	f := &File{Variant: variant, Comment: comment, Archive: data, XML: source.Data, Root: root, members: members}
 	for _, m := range members {
 		if m.err != nil {
 			f.damaged = append(f.damaged, m)
@@ -146,9 +146,7 @@ func (d *decoder) file(f *File, members map[string]*Member) {
 		m.Keys = refs(d, m.Element, "Key", d.keys)
 	}
 	for _, t := range f.Timers {
-		t.Label = ref(d, t.Element, "Label", d.strings)
-		t.Start = ref(d, t.Element, "StartActionList", d.lists)
-		t.Stop = ref(d, t.Element, "StopActionList", d.lists)
+		d.timer(t)
 	}
 	d.roots(f)
 	d.checkCycles(f)
@@ -288,6 +286,15 @@ func (d *decoder) setting(s *Settings) {
 	s.Extender = value(d, s.Element, "ExtenderID", parseText)
 }
 
+func (d *decoder) timer(t *Timer) {
+	for _, v := range t.values() {
+		*v.value = value(d, t.Element, v.name, parseText)
+	}
+	t.Label = ref(d, t.Element, "Label", d.strings)
+	t.Start = ref(d, t.Element, "StartActionList", d.lists)
+	t.Stop = ref(d, t.Element, "StopActionList", d.lists)
+}
+
 func (d *decoder) string(s *String) {
 	if e := s.Element.child("Value"); e != nil {
 		s.Raw.Span = e.Content
@@ -394,8 +401,10 @@ func (d *decoder) action(a *Action) {
 			a.KeyID = value(d, e, "KeyId", strconv.Atoi)
 			if a.KeyID.Span == (Span{}) {
 				a.KeyID.Value = -1 // No key has it.
+				if r := e.child("KeyRef"); r != nil {
+					a.KeyID.Value = d.id(r) // Version 001.000.
+				}
 			}
-			a.KeyRef = ref[Key](d, e, "KeyRef", nil)
 		case ActionDelay:
 			a.Delay = value(d, parent, ActionDelay, strconv.Atoi)
 		case ActionBeep:

@@ -20,12 +20,14 @@ type statusbar struct {
 	message   string // The last message.
 	selection string // For example "Play · 54, 138 · 40 × 24".
 	zoom      string // For example "200%".
-	model     string // For example "240 × 220".
+	model     string // The remote and the used part of its limit.
 	list      func() // Shows the list of problems, or hides it.
+	choose    func() // Shows the remotes to choose from. Nil for none.
 
 	labels   [5]bw.Text
-	dividers []int // The x of each one, from the last Layout.
-	count    int   // The width of the number of problems with its icon.
+	dividers []int           // The x of each one, from the last Layout.
+	count    int             // The width of the number of problems with its icon.
+	remote   image.Rectangle // The place of the model, from the last Layout.
 }
 
 // texts returns the texts in the order of the labels, from the left.
@@ -89,6 +91,9 @@ func (v *statusbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.
 		}
 		from := max(right-width(i), left) // A long name must not cover the problems.
 		put(i, from, right)
+		if i == 4 {
+			v.remote = image.Rect(from, r.Min.Y, right, r.Max.Y)
+		}
 		right = from - 2*gap
 	}
 	if texts[1] != "" {
@@ -103,16 +108,28 @@ func (v *statusbar) overProblems(b *guigui.WidgetBounds) bool {
 	return v.open && b.IsHitAtCursor() && image.Pt(ebiten.CursorPosition()).In(r)
 }
 
+// overRemote reports whether the pointer is over a model that can change.
+func (v *statusbar) overRemote(b *guigui.WidgetBounds) bool {
+	return v.open && v.choose != nil && b.IsHitAtCursor() && image.Pt(ebiten.CursorPosition()).In(v.remote)
+}
+
 func (v *statusbar) HandlePointingInput(_ *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
-	if !v.overProblems(b) || !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+	if !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		return guigui.HandleInputResult{}
 	}
-	v.list()
+	switch {
+	case v.overProblems(b):
+		v.list()
+	case v.overRemote(b):
+		v.choose()
+	default:
+		return guigui.HandleInputResult{}
+	}
 	return guigui.HandleInputByWidget(v)
 }
 
 func (v *statusbar) CursorShape(_ *guigui.Context, b *guigui.WidgetBounds) (ebiten.CursorShapeType, bool) {
-	return ebiten.CursorShapePointer, v.overProblems(b)
+	return ebiten.CursorShapePointer, v.overProblems(b) || v.overRemote(b)
 }
 
 func (v *statusbar) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {

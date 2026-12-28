@@ -3,6 +3,7 @@ package desktop
 import (
 	"image"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/guigui-gui/guigui"
@@ -18,6 +19,7 @@ type menuItem struct {
 	text, keys    string
 	heading, rule bool // A rule is a separator before the line.
 	off, checked  bool
+	why           string // The tooltip of a line that is off, or empty.
 	act           func()
 }
 
@@ -40,7 +42,7 @@ func (a *actions) items(c *guigui.Context, entries []menuEntry) []menuItem {
 		}
 		items[i] = menuItem{
 			text: text, keys: keyText(c, e.id), rule: e.rule,
-			off: state.off, checked: state.checked,
+			off: state.off, checked: state.checked, why: state.why,
 			act: func() {
 				if !a.state(c, e.id).off { // Another file can come while the menu is open.
 					a.run(c, e.id)
@@ -88,6 +90,7 @@ func (v *menu) show(items []menuItem, anchor image.Rectangle) {
 	v.anchor, v.at, v.scroll = anchor, -1, 0
 	v.entered, v.left = true, false
 	v.list.of, v.list.cursor = v, image.Pt(ebiten.CursorPosition())
+	v.list.explain(-1, image.Rectangle{})
 	v.top.closed = func() { v.left = true }
 	v.top.show(&v.list, anchor)
 }
@@ -241,6 +244,8 @@ type menuList struct {
 	of     *menu
 	view   menuView
 	cursor image.Point // A pointer that rests does not move the highlight.
+	tip    tip         // Says why a line is off.
+	about  int         // The line of tip, or -1.
 }
 
 func (v *menuList) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -251,6 +256,9 @@ func (v *menuList) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 
 func (v *menuList) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&v.view)
+	if v.tip.shown() {
+		a.AddWidget(&v.tip)
+	}
 	v.view.of = v.of
 	c.SetPassthrough(&v.view, true)
 	c.SetClipChildren(&v.view, true)
@@ -264,9 +272,38 @@ func (v *menuList) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.C
 		r.Max.X -= menuBar(c)
 	}
 	l.LayoutWidget(&v.view, r)
+	l.LayoutWidget(&v.tip, b.Bounds())
 }
 
-func (v *menuList) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
+// lineAt returns the index of the line at the pointer, or -1.
+func (v *menuList) lineAt(c *guigui.Context, b *guigui.WidgetBounds) int {
+	m, at := v.of, image.Pt(ebiten.CursorPosition()).Y-b.Bounds().Min.Y-menuPad(c)
+	if at < 0 || at >= m.room || !b.IsHitAtCursor() {
+		return -1
+	}
+	return slices.IndexFunc(m.lines, func(l menuLine) bool { return at+m.scroll >= l.start && at+m.scroll < l.end })
+}
+
+// explain shows the tooltip of a line that is off. It runs in each tick.
+func (v *menuList) explain(i int, place image.Rectangle) {
+	why := ""
+	if i >= 0 && v.of.items[i].off {
+		why = v.of.items[i].why
+	}
+	if i != v.about {
+		v.about = i
+		v.tip.over(false, "", "", place)
+	}
+	v.tip.over(why != "", why, "", place)
+}
+
+func (v *menuList) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
+	i, place := v.lineAt(c, b), b.Bounds()
+	if i >= 0 {
+		line, top := v.of.lines[i], place.Min.Y+menuPad(c)-v.of.scroll
+		place.Min.Y, place.Max.Y = top+line.start, top+line.end
+	}
+	v.explain(i, place)
 	if v.of.entered {
 		v.of.entered = false
 		c.SetFocused(v, true)
@@ -282,11 +319,9 @@ func (v *menuList) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds
 	at, scroll := m.at, m.scroll
 	_, dy := ebiten.ScrollDelta()
 	m.scrollTo(m.scroll - int(math.Round(dy*c.DeviceScale())))
-	over, y := -1, cursor.Y-b.Bounds().Min.Y-menuPad(c)
-	for i, line := range m.lines {
-		if y >= 0 && y < m.room && y+m.scroll >= line.start && y+m.scroll < line.end && m.items[i].usable() {
-			over = i
-		}
+	over := v.lineAt(c, b)
+	if over >= 0 && !m.items[over].usable() {
+		over = -1
 	}
 	if cursor != v.cursor || m.scroll != scroll {
 		v.cursor, m.at = cursor, over

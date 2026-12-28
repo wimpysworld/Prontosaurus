@@ -5,16 +5,20 @@ import (
 	"strings"
 )
 
-// Limits from Tonto's ProntoModel.java. The TS1000 and the RU890 share the
-// capability of the RU940, and the RU970 shares its own with the TSU6000. So a
-// file does not identify the model.
+// The capabilities of the known files. Several remotes share one, so a file
+// does not identify the model.
 const (
-	ru940Capability = 0x00020001
-	RU940Memory     = 1404 * 1024
+	earlyCapability   = 0x00000001 // Its header has no timer list.
+	CapabilityGrey    = 0x00020001 // TS1000, RU890 and RU940.
+	CapabilityTSU2000 = 0x00060001
+	CapabilityColor   = 0x00060301 // TSU6000 and RU970.
+)
 
-	colorCapability = 0x00060301
-	RU970Memory     = 5667 * 1024
-	TSU6000Memory   = 5952 * 1024
+// Limits from Tonto's ProntoModel.java.
+const (
+	RU940Memory   = 1404 * 1024
+	RU970Memory   = 5667 * 1024
+	TSU6000Memory = 5952 * 1024
 
 	// PanelWidth and PanelHeight are the size of every screen in pixels.
 	PanelWidth  = 240
@@ -47,7 +51,7 @@ type Diagnostic struct {
 	Text   string // The problem in plain words.
 	Fix    string // What the person can do.
 	Place  string // For example "TV › Main › Play".
-	Key    int    // The number of a hard key of a Classic device, from 1, or 0.
+	Key    int    // The number of a hard key of a Classic device, from 1, 1 for the end of a Pronto NG timer, or 0.
 	Action int    // The number of the action, from 1, or 0.
 	Within any    // What to select when Object has no place of its own, or nil.
 }
@@ -169,23 +173,40 @@ func (c *checker) report(s Severity, o owner, text, fix, format string, args ...
 
 // check returns the diagnostics, and the encoded file when it has no fault.
 func (f *File) check() ([]Diagnostic, []byte) {
+	f.size = len(f.data)
 	c := &checker{file: f, placed: map[any]bool{}, home: map[any]*Device{}}
 	file := owner{path: "file", place: WholeFile}
 	if f.StoredCRC != f.ComputeCRC() {
 		c.report(Fault, file, "The file does not match its own check value, so it is damaged.", "Open a good copy of the file.",
 			"The checksum does not match, so the file is damaged. Open a good copy.")
 	}
-	if f.Header.Capability != ru940Capability && !f.HasColor() {
-		c.report(Fault, file, "The file is for a remote that Prontosaurus does not know.", "Open a file for a TS1000, RU890, RU940, RU970 or TSU6000.",
-			"The header has the model code 0x%08x, not 0x%08x or 0x%08x. Open a file for an RU940, an RU970 or a TSU6000.", f.Header.Capability, ru940Capability, colorCapability)
+	if code := f.Header.Capability; code != CapabilityGrey && code != CapabilityTSU2000 && !f.HasColor() && !f.IsEarly() {
+		const fix = "Open a file for a TS1000, RU890, TSU2000, RU940, RU970 or TSU6000."
+		c.report(Fault, file, "The file is for a remote that Prontosaurus does not know.", fix,
+			"The header has the unknown model code 0x%08x. %s", code, fix)
+	}
+	if f.Header.FirstTimer != nil && !f.HasTimers() {
+		const text, fix = "This file has no place for timers.", "Make a new configuration for a remote with timers."
+		c.report(Fault, file, text, fix, "%s %s", text, fix)
 	}
 	c.name(file, "version", f.Header.Version)
 	c.devices("home", f.Header.FirstHome)
 	c.devices("device", f.Header.FirstDevice)
 	c.devices("macro group", f.Header.FirstMacro)
 	c.panels(owner{path: "macro editor", place: "Macro editor"}, f.Header.MacroPanel)
+	named := map[*Timer]bool{}
+	for _, owned := range c.actions {
+		for _, a := range owned.actions {
+			named[a.Timer] = true
+		}
+	}
 	for t, n := f.Header.FirstTimer, 1; t != nil && !c.placed[t]; t, n = t.Next, n+1 {
 		c.placed[t] = true
+		if !named[t] {
+			c.report(Warning, owner{}.child(t, "timer", n, nil), "No button uses this timer, so ProntoEdit drops it when it saves the file.",
+				"To keep it for ProntoEdit, add a new timer with the same settings, and delete this one.",
+				"No action names it. ProntoEdit drops such a timer when it saves the file.")
+		}
 		c.actions = append(c.actions, ownedActions{owner{}.child(t, "timer", n, nil), []Action{t.StartAction, t.EndAction}})
 	}
 	// An action can point to a control that the walk finds later.
@@ -197,6 +218,9 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	}
 
 	data, err := f.encode()
+	if err == nil {
+		f.size = len(data)
+	}
 	needs := fmt.Sprintf("The file needs %d KiB", (len(data)+1023)/1024)
 	const smaller = "Remove images or controls."
 	switch size, color := len(data), f.HasColor(); {
@@ -209,9 +233,6 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	case color && size > TSU6000Memory:
 		c.report(Fault, file, fmt.Sprintf("%s, and a TSU6000 holds %d KiB.", needs, TSU6000Memory/1024), smaller,
 			"The configuration needs %d bytes, and a TSU6000 holds %d. Remove images or controls.", size, TSU6000Memory)
-	case color && size > RU970Memory:
-		c.report(Warning, file, "The file fits a TSU6000, but it is too large for an RU970.", "For an RU970, remove images or controls.",
-			"The configuration needs %d bytes, and an RU970 holds %d. It fits only a TSU6000. For an RU970, remove images or controls.", size, RU970Memory)
 	}
 	return c.diagnostics, data
 }
@@ -358,6 +379,9 @@ func (c *checker) checkActions(owned ownedActions) {
 	for i := range owned.actions {
 		a, o := &owned.actions[i], owned.owner
 		o.action = i + 1
+		if _, ok := o.object.(*Timer); ok && a.Type == 0 && a.P1 == 0 && a.P2 == 0 {
+			continue // A timer always has two actions, and this one is empty.
+		}
 		missing := func(target string) {
 			c.report(Fault, o, fmt.Sprintf("The %s of action %d is not in the file.", plain(target), i+1), fmt.Sprintf("Choose another %s, or delete the action.", plain(target)),
 				"Action %d points to a %s that does not exist. Choose another %s or remove the action.", i+1, target, target)
@@ -376,7 +400,11 @@ func (c *checker) checkActions(owned ownedActions) {
 				continue
 			}
 			c.name(o, "IR code name", a.IRCode.Name)
-			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.HasColor())) > maxIR {
+			if a.IRCode.Prefix != nil && !c.file.hasPrefix() {
+				c.report(Fault, o, fmt.Sprintf("The infrared code of action %d is from another kind of file.", i+1), "Delete the action, then add the code again.",
+					"The IR code of action %d has 6 bytes that this file has no place for. Delete the action, then add the code again.", i+1)
+			}
+			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.hasPrefix())) > maxIR {
 				c.report(Fault, o, fmt.Sprintf("The infrared code of action %d is too long.", i+1), "Use a shorter code.",
 					"The IR code of action %d is too long. Shorten it.", i+1)
 			}

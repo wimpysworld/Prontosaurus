@@ -25,11 +25,12 @@ func (w *window) keep(change func(s *settings.Settings)) {
 	}
 	if err != nil {
 		reason, _, _ := strings.Cut(document.Explain(err, true).Text, ". ")
-		w.message = "Prontosaurus cannot keep the theme or the recent files. " + reason + "."
+		w.message = "Prontosaurus cannot keep the theme, the remote or the recent files. " + reason + "."
 	}
 }
 
-// remember puts the open file first in the recent files. A new file has no path.
+// remember puts the open file first in the recent files, and keeps its remote. A
+// new file has no path.
 func (w *window) remember() {
 	if w.doc.Path == "" {
 		return
@@ -39,11 +40,17 @@ func (w *window) remember() {
 		return
 	}
 	file := settings.File{Path: path, Model: w.doc.Model(), Opened: time.Now()}
-	w.keep(func(s *settings.Settings) { s.Remember(file) })
+	w.keep(func(s *settings.Settings) {
+		s.Remember(file)
+		s.SetModel(path, w.doc.Remote())
+	})
 }
 
 func (w *window) forget(path string) {
-	w.keep(func(s *settings.Settings) { s.Forget(path) })
+	w.keep(func(s *settings.Settings) {
+		s.Forget(path)
+		s.SetModel(path, "")
+	})
 }
 
 // offerForget lets the person remove a file that is not there from the recent

@@ -60,21 +60,24 @@ var fixedSizes = recordSizes{
 	kindButton: 38, kindFrame: 20, kindPanel: 10, kindDevice: 65, kindTimer: 30,
 }
 
-// colorSizes is fixedSizes for a colour file. Tonto declares 69 bytes for the
-// header without timers, but the records of real files start after 76.
-func colorSizes(attrPos uint32) recordSizes {
+// sizesOf is fixedSizes for the form of one file. Tonto declares 69 bytes for
+// the colour header without timers, but the records of real files start after 76.
+func sizesOf(capability, attrPos uint32) recordSizes {
 	s := fixedSizes
-	s[kindHeader] = int(attrPos) + 16
-	s[kindButton], s[kindFrame], s[kindDevice] = 50, 23, 86
+	s[kindHeader] = int(attrPos) + 10
+	if capability == CapabilityColor {
+		s[kindHeader] = int(attrPos) + 16
+		s[kindButton], s[kindFrame], s[kindDevice] = 50, 23, 86
+	}
 	return s
 }
 
 const (
 	itemSize = 9 // An action or a child.
 	crcSize  = 2
-	// tontoHeaderSize is the header length that Tonto writes. ProntoEdit
-	// files have records from offset 74.
-	tontoHeaderSize = 76
+	// tontoHeaderExtra is what Tonto adds to a grey header. The records of
+	// ProntoEdit files start without it.
+	tontoHeaderExtra = 2
 
 	timerHeaderAttrPos = 64
 	plainHeaderAttrPos = 60 // The header has no timer list.
@@ -82,10 +85,12 @@ const (
 	// prefixSize is the length of IRCode.Prefix.
 	prefixSize = 6
 
+	// udbCapability is the bit of a file with IRCode.Prefix.
+	udbCapability = 0x00040000
 	// unsupportedCapabilities are the colour, Marantz and UDB bits. Each one
-	// changes the size of a record. colorCapability is the only combination
-	// that Decode knows.
-	unsupportedCapabilities = 0x00040b00
+	// changes the size of a record. CapabilityTSU2000 and CapabilityColor are
+	// the only combinations that Decode knows.
+	unsupportedCapabilities = 0x00000b00 | udbCapability
 )
 
 type record interface {
@@ -108,6 +113,7 @@ type pending struct {
 type decoder struct {
 	data    []byte
 	color   bool
+	prefix  bool // Each infrared code has a prefix.
 	sizes   recordSizes
 	end     int          // Offset of the CRC. Records end before it.
 	owner   []recordKind // The kind of record that covers each byte.
@@ -134,14 +140,11 @@ func Decode(data []byte) (*File, error) {
 		owner:   make([]recordKind, end),
 		objects: map[int]record{},
 		nested:  map[int][]ref{},
-		sizes:   fixedSizes,
 	}
 	f := &File{data: data, StoredCRC: binary.BigEndian.Uint16(data[end:])}
 	f.Header.Capability = binary.BigEndian.Uint32(data[36:])
 	f.Header.attrPos = binary.BigEndian.Uint32(data[44:])
-	if f.HasColor() {
-		d.color, d.sizes = true, colorSizes(f.Header.attrPos)
-	}
+	d.color, d.prefix, d.sizes = f.HasColor(), f.hasPrefix(), sizesOf(f.Header.Capability, f.Header.attrPos)
 	d.claim(Span{Length: d.sizes[kindHeader]}, kindHeader)
 	f.Header.decode(&cursor{d: d, kind: kindHeader})
 	// A queue keeps the stack flat when frames nest deeply.
@@ -192,14 +195,16 @@ func checkFormat(data []byte) error {
 	if string(data[32:36]) != secondMagic {
 		return other(fail(32, "second magic", int64(u32(32)), "this is not a CCF file"))
 	}
-	color := u32(36) == colorCapability
-	if v := u32(36); v&unsupportedCapabilities != 0 && !color {
-		return unsupported(fail(36, "capability", int64(v), "unsupported colour, Marantz or UDB model (0x%08x)", v))
+	capability, attrPos := u32(36), u32(44)
+	if capability&unsupportedCapabilities != 0 && capability != CapabilityTSU2000 && capability != CapabilityColor {
+		return unsupported(fail(36, "capability", int64(capability), "unsupported colour, Marantz or UDB model (0x%08x)", capability))
 	}
-	if v := u32(44); v != timerHeaderAttrPos && (!color || v != plainHeaderAttrPos) {
-		return unsupported(fail(44, "attribute position", int64(v), "unsupported header without timers"))
+	plain := attrPos == plainHeaderAttrPos &&
+		(capability == earlyCapability || capability == CapabilityGrey || capability == CapabilityColor)
+	if attrPos != timerHeaderAttrPos && !plain {
+		return unsupported(fail(44, "attribute position", int64(attrPos), "unsupported header without timers"))
 	}
-	if color && len(data) < colorSizes(u32(44))[kindHeader]+crcSize {
+	if len(data) < sizesOf(capability, attrPos)[kindHeader]+crcSize {
 		return fail(0, "file size", int64(len(data)), "the file is too short for a header and a CRC")
 	}
 	for _, offset := range []int{firstCRCPos, secondCRCPos} {
@@ -212,8 +217,8 @@ func checkFormat(data []byte) error {
 
 func (d *decoder) headerSpan() Span {
 	length := d.sizes[kindHeader]
-	if !d.color && d.end >= tontoHeaderSize && d.owner[length] == kindNone && d.owner[length+1] == kindNone {
-		length = tontoHeaderSize
+	if !d.color && d.end >= length+tontoHeaderExtra && d.owner[length] == kindNone && d.owner[length+1] == kindNone {
+		length += tontoHeaderExtra
 		d.claim(Span{Length: length}, kindHeader)
 	}
 	return Span{Length: length}

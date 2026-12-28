@@ -53,7 +53,8 @@ type Images map[*pcf.Bitmap]image.Image
 // DrawPage returns the screen with the controls from PlacePage. No source says
 // how a remote draws. In real files an image has the size of its control, and
 // its transparent parts show the page. The background shows outside the image.
-func DrawPage(controls []Control, pressed bool, images Images) *image.RGBA {
+// The result has only the 16 greys or the 65536 colours of the remote.
+func DrawPage(controls []Control, pressed bool, images Images, grey bool) *image.RGBA {
 	screen := image.NewRGBA(PageBounds)
 	draw.Draw(screen, PageBounds, image.White, image.Point{}, draw.Src)
 	text := labels{}
@@ -74,7 +75,7 @@ func DrawPage(controls []Control, pressed bool, images Images) *image.RGBA {
 		}
 		clip := screen.SubImage(c.Visible).(*image.RGBA)
 		covered := image.Rectangle{Min: c.Bounds.Min, Max: c.Bounds.Min}
-		if img := images.get(bitmap); img != nil {
+		if img := images.get(bitmap, grey); img != nil {
 			covered.Max = c.Bounds.Min.Add(img.Bounds().Size())
 			draw.Draw(clip, covered, img, img.Bounds().Min, draw.Over)
 		}
@@ -90,6 +91,16 @@ func DrawPage(controls []Control, pressed bool, images Images) *image.RGBA {
 			horizontal, vertical, _ := strings.Cut(i.TextAlignment.Value, " ")
 			text.draw(clip, c.Bounds, label, font.Size, opaque(ink), side(horizontal), side(vertical))
 		}
+	}
+	for i := 0; i < len(screen.Pix); i += 4 {
+		p := screen.Pix[i : i+3 : i+3]
+		if grey {
+			y := color.GrayModel.Convert(color.RGBA{p[0], p[1], p[2], 255}).(color.Gray).Y
+			y = uint8((int(y) + 8) / 17 * 17) //nolint:gosec // At most 255.
+			p[0], p[1], p[2] = y, y, y
+			continue
+		}
+		p[0], p[1], p[2] = p[0]&0xf8|p[0]>>5, p[1]&0xfc|p[1]>>6, p[2]&0xf8|p[2]>>5
 	}
 	return screen
 }
@@ -107,23 +118,31 @@ func side(alignment string) int {
 	return 1
 }
 
-func (m Images) get(b *pcf.Bitmap) image.Image {
+func (m Images) get(b *pcf.Bitmap, grey bool) image.Image {
 	if b == nil {
 		return nil
 	}
 	img, ok := m[b]
 	if !ok {
-		if stored, err := b.Image(); err == nil {
-			img = transparent(stored, b)
-		}
+		img, _ = Picture(b, grey)
 		m[b] = img
 	}
 	return img
 }
 
+// Picture returns an image of a Pronto NG file with its transparent pixels.
+func Picture(b *pcf.Bitmap, grey bool) (image.Image, error) {
+	img, err := b.Image()
+	if err != nil {
+		return nil, err
+	}
+	return transparent(img, b, grey), nil
+}
+
 // transparent applies the transparency mode of an image. The names of the modes
-// are the only source for what they do.
-func transparent(img image.Image, b *pcf.Bitmap) image.Image {
+// are the only source for what most of them do. In the real files for a grey
+// remote, TransparentColorIndex is one of the 16 greys and not a palette index.
+func transparent(img image.Image, b *pcf.Bitmap, grey bool) image.Image {
 	r := img.Bounds()
 	hidden := func(int, int) bool { return false }
 	switch b.Transparency {
@@ -131,6 +150,14 @@ func transparent(img image.Image, b *pcf.Bitmap) image.Image {
 		corner := img.At(r.Min.X, r.Min.Y)
 		hidden = func(x, y int) bool { return img.At(x, y) == corner }
 	case "TransparentColorIndex":
+		if grey {
+			level := uint32(b.TransparentColorIndex.Value) * 17 * 0x101 //nolint:gosec // A value outside 0 to 15 is no grey.
+			hidden = func(x, y int) bool {
+				r, g, b, _ := img.At(x, y).RGBA()
+				return r == level && g == level && b == level
+			}
+			break
+		}
 		p, ok := img.(*image.Paletted)
 		if !ok {
 			return img // Real files have the index on images without a palette too.

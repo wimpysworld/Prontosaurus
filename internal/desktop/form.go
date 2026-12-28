@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
+	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
@@ -130,20 +132,24 @@ var axes = [...]struct{ unit, name, inText string }{
 	{"X", "X", "X"}, {"Y", "Y", "Y"}, {"W", "Width", "the width"}, {"H", "Height", "the height"},
 }
 
-// artwork has the controls for one image of a button.
-type artwork struct{ choose, remove control }
+// artwork has the controls for one image.
+type artwork struct{ remove, choose, export control }
+
+// controls returns them in the order that Tab visits them.
+func (w *artwork) controls() []*control { return []*control{&w.remove, &w.choose, &w.export} }
 
 // form shows the selection in groups, and edits what can change. It is as wide
 // as the pane.
 type form struct {
 	guigui.DefaultWidget
 	doc    *document.Document
-	choose func(button document.ID, pressed bool)
 	turn   func(again bool) // Undoes the last edit, or does it again.
 	change func(act func() error)
 	hide   func()                // Hides the selection on the remote, or shows it.
 	aim    func(w guigui.Widget) // Gives a widget the focus at the next tick.
 	scroll *scroller             // The view that contains the form.
+
+	importImage, exportImage func(control document.ID, pressed bool)
 
 	rows
 	groups pool[*group]
@@ -151,11 +157,21 @@ type form struct {
 	head   title
 	bottom rule
 
+	sendWith [2]control // Infrared and RF extender.
+	track    track
+	channel  picker
+
 	name           field
 	numbers        [len(axes)]field
 	move, extender picker
 	hidden         check
-	images         [2]artwork // Normal and pressed.
+	font, state    picker
+	colours        [2]picker // Text and background.
+	alignment      picker
+	idle           int                 // The index of a state that the canvas does not show, or 0.
+	images         [2]artwork          // Normal and pressed. A frame or a panel has only the first.
+	settings       map[string]*setting // By the label of the field.
+	ends           lines               // The two action lists of a timer.
 	steps          steps
 	keys           lines
 	key            int // The row of keys that the arrow keys are on, or -1.
@@ -190,6 +206,8 @@ func (v *form) titles() (first, actions string) {
 		return document.Capital(d.Traits().PanelWord), ""
 	case key:
 		return "Key", "Actions"
+	case d.IsTimer():
+		return "Timer", "Actions"
 	case d.Device.IsZero():
 		return "Model", ""
 	}
@@ -209,7 +227,11 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 // pickers returns every picker, also those that the selection does not show.
 func (v *form) pickers() []*picker {
 	s := &v.steps
-	return []*picker{&v.move, &v.extender, &s.kind, &s.device, &s.panel, &s.target}
+	all := []*picker{&v.move, &v.extender, &v.channel, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target}
+	for _, w := range v.settings {
+		all = append(all, &w.choice)
+	}
+	return all
 }
 
 // entries returns the entries in view, also those that cannot change.
@@ -284,25 +306,43 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	device, button := d.ShownDevice(), d.Button()
 	_, key := d.Key()
 	if !several {
-		v.group(first, "", func() { v.buildFirst(part, key) })
+		v.group(first, "", func() {
+			v.buildFirst(part, key)
+			v.buildSettings(part, d.TimerFields())
+		})
+	}
+	if fields := d.SystemFields(); part == (document.Part{}) && len(fields) > 0 {
+		v.group("System", "", func() { v.buildSettings(part, fields) })
 	}
 	if several && d.Rights().Place || !part.Control.IsZero() {
 		v.group("Position and size", "", func() { v.buildPlace(part, several) })
 	}
 	if !part.Control.IsZero() {
 		v.group("Appearance", "", func() {
+			v.buildLook(part.Control)
 			v.factsOf(d, document.InLook)
-			if !button.IsZero() && d.Traits().HasImages {
-				v.buildImages(button)
-			}
+			v.buildImages(part.Control)
 		})
 	}
-	if sends := hasFacts(d, document.InSending) || d.Traits().HasExtender; sends && !device.IsZero() && !key {
-		v.group("Sending", "", func() { v.buildSending(device) })
+	radio, ok := d.Radio(device)
+	fixed := slices.ContainsFunc(d.Facts(), func(f document.Fact) bool { return f.In == document.InSending })
+	switch {
+	case key:
+	case ok:
+		v.group("Sending", "", func() { v.buildSending(device, radio) })
+	case fixed: // A remote without a radio.
+		v.group("Sending", "", func() { v.factsOf(d, document.InSending) })
 	}
 	v.steps.shown = false
 	if list := d.ShownActions(); !button.IsZero() || !device.IsZero() && !list.IsZero() {
-		v.group(actions, strconv.Itoa(len(d.Steps(list))), func() { v.steps.build(&v.rows) })
+		n, ends := len(d.Steps(list)), d.TimerActions()
+		if len(ends) > 0 {
+			n = ends[0] + ends[1]
+		}
+		v.group(actions, strconv.Itoa(n), func() {
+			v.buildEnds(ends)
+			v.steps.build(&v.rows)
+		})
 	}
 	if !v.steps.shown {
 		v.steps.at = stepPosition{}
@@ -327,10 +367,6 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&v.tip)
 	}
 	return nil
-}
-
-func hasFacts(d *document.Document, in document.Group) bool {
-	return slices.ContainsFunc(d.Facts(), func(f document.Fact) bool { return f.In == in })
 }
 
 // buildFirst shows the name of the selection and what belongs to it.
@@ -496,78 +532,201 @@ func (v *form) numberRow(name string, axis document.Axis) *bw.Text {
 	return label
 }
 
-// buildImages shows the two images of a button.
-func (v *form) buildImages(button document.ID) {
-	for i, state := range []string{"Normal", "Pressed"} {
-		w, pressed := &v.images[i], i == 1
-		v.a.AddWidget(&w.choose)
-		v.stops = append(v.stops, &w.choose)
-		w.choose.text, w.choose.ring = "Import", v.ring
-		w.choose.act = func() { v.choose(button, pressed) }
-		has := v.doc.HasImage(button, pressed)
-		if has {
-			v.a.AddWidget(&w.remove)
-			v.stops = append(v.stops, &w.remove)
-		}
-		w.remove.icon, w.remove.flat, w.remove.ring = "trash", true, v.ring
-		w.remove.hint = "Remove the " + strings.ToLower(state) + " image"
-		w.remove.act = func() {
-			if v.doc.Settled() {
-				v.aim(&w.choose) // Remove goes away.
-				v.doc.RemoveImage(button, pressed)
-			}
-		}
-		text := v.text(v.doc.ImageText(button, pressed), theme.ink, 1, true)
-		// controls returns where the text ends, and the bounds of the controls.
-		controls := func(p *column, right int) (end int, choose, remove image.Rectangle) {
-			room, u := ringRoom(p.c), p.px(27)
-			remove = image.Rect(right-u, 0, right, u)
-			if !has {
-				remove.Min.X = right + p.px(6)
-			}
-			_, _, _, width := w.choose.place(p.c, image.Rectangle{})
-			choose = image.Rect(remove.Min.X-p.px(6)-width, 0, remove.Min.X-p.px(6), u)
-			return choose.Min.X - p.px(8), choose.Inset(-room), remove.Inset(-room)
-		}
-		// The text is as high as the entries, so that one line is in the middle.
-		slack := func(p *column) int { return p.px(27) - bw.LineHeight(p.c) }
-		v.row(state+" image", func(p *column) int {
-			end, _, _ := controls(p, p.right)
-			return p.height(text, end-p.value()-p.px(8)) + slack(p)
-		}, func(p *column, box image.Rectangle) {
-			end, choose, remove := controls(p, box.Max.X)
-			p.put(text, image.Rect(box.Min.X+p.px(8), box.Min.Y+slack(p)/2, end, box.Max.Y))
-			p.put(&w.choose, choose.Add(image.Pt(0, box.Min.Y)))
-			if has {
-				p.put(&w.remove, remove.Add(image.Pt(0, box.Min.Y)))
+// buildLook shows the font, the colours and the alignment of a control.
+func (v *form) buildLook(control document.ID) {
+	d := v.doc
+	states := d.States(control)
+	if len(states) == 0 {
+		return
+	}
+	add := func(name string, w *picker, names []string, current int, set func(control document.ID, i int)) {
+		w.set(names, current, func(i int) {
+			if d.Settled() {
+				set(control, i)
 			}
 		})
+		v.picker(name, w)
+	}
+	var current int
+	current, v.font.other = d.Font(control)
+	add("Font", &v.font, d.Fonts(), current, d.SetFont)
+
+	state := v.idle
+	if len(states) > 1 {
+		if state == 0 && d.Pressed {
+			state = 1
+		}
+		v.state.set(states, state, func(i int) {
+			if v.idle = i; i < 2 {
+				v.idle = 0
+				d.SetPressed(i == 1)
+			}
+		})
+		v.picker("State", &v.state)
+		if state >= 2 {
+			has := "has actions"
+			if len(d.Steps(d.ShownActions())) > 0 {
+				has = "has no actions"
+			}
+			v.note("The screen shows this state when the button "+has+".", theme.subtle)
+		}
+	}
+
+	names := d.ColourNames()
+	for i, name := range []string{"Text", "Background"} {
+		w, ink := &v.colours[i], i == 0
+		current, w.mark = d.Colour(control, state, ink)
+		stored := color.RGBAModel.Convert(w.mark).(color.RGBA)
+		w.other = fmt.Sprintf("R %d   G %d   B %d", stored.R, stored.G, stored.B)
+		w.grid.palette = d.Palette()
+		add(name, w, names, current, func(control document.ID, i int) { d.SetColour(control, state, ink, i) })
+	}
+	if places := d.Alignments(); places != nil {
+		current, v.alignment.other = d.Alignment(control)
+		add("Alignment", &v.alignment, places, current, d.SetAlignment)
 	}
 }
 
-// buildSending shows the number of the extender in the file, because no source from
-// Philips says which extender each one selects.
-func (v *form) buildSending(device document.ID) {
-	if v.doc.Traits().HasExtender {
-		const highest = 16
-		names := []string{"None"}
-		for i := 1; i <= highest; i++ {
-			names = append(names, strconv.Itoa(i))
+// buildImages shows the two images of a button, or the one of a frame or a
+// panel.
+func (v *form) buildImages(control document.ID) {
+	names := []string{"Image"}
+	if !v.doc.Button().IsZero() {
+		names = []string{"Normal image", "Pressed image"}
+	}
+	for i, name := range names {
+		if text := v.doc.ImageText(control, i == 1); text != "" {
+			v.buildImage(control, name, text, i)
 		}
-		current := int(v.doc.Extender(device))
-		if current > highest {
-			names, current = append(names, strconv.Itoa(current)), len(names)
+	}
+}
+
+func (v *form) buildImage(control document.ID, name, text string, i int) {
+	d, w, pressed := v.doc, &v.images[i], i == 1
+	has, locked := d.HasImage(control, pressed), d.ReadOnly() != ""
+	value := v.text(text, theme.ink, 1, true)
+	for _, b := range w.controls() {
+		v.a.AddWidget(b)
+		v.stops = append(v.stops, b)
+		b.ring, b.off, b.hint = v.ring, !has, "There is no image."
+	}
+	w.remove.icon, w.remove.flat = "trash", true
+	w.choose.text, w.export.text = "Import…", "Export…"
+	w.choose.off, w.choose.hint = false, ""
+	if has {
+		w.remove.hint, w.export.hint = "Remove the "+strings.ToLower(name), ""
+	}
+	if pressed && d.Traits().PressedNeedsNormal && !d.HasImage(control, false) {
+		w.choose.off, w.choose.hint = true, "Import a normal image first."
+	}
+	if locked {
+		w.choose.off, w.choose.hint = true, "This file is read-only."
+		w.remove.off, w.remove.hint = w.choose.off, w.choose.hint
+	}
+	w.choose.act = func() { v.importImage(control, pressed) }
+	w.export.act = func() { v.exportImage(control, pressed) }
+	w.remove.act = func() {
+		if d.Settled() {
+			d.RemoveImage(control, pressed)
 		}
-		v.extender.set(names, current, func(i int) {
-			if v.doc.Settled() {
-				v.doc.SetExtender(device, uint8(i)) //nolint:gosec // The list is short.
+	}
+
+	indent := 8 // As the text of an entry. A read-only file has plain values.
+	if locked {
+		indent = 0
+	}
+	// The text is as high as the entries, so that one line is in the middle.
+	slack := func(p *column) int { return p.px(27) - bw.LineHeight(p.c) }
+	first := func(p *column) int { // The height of the line with the text.
+		return max(p.px(27), p.height(value, p.right-p.value()-p.px(indent+27+6))+slack(p))
+	}
+	v.row(name, func(p *column) int { return first(p) + p.px(6+27) }, func(p *column, box image.Rectangle) {
+		room, u, gap := ringRoom(p.c), p.px(27), p.px(6)
+		top := box.Min.Y + first(p)
+		p.put(value, image.Rect(box.Min.X+p.px(indent), box.Min.Y+slack(p)/2, box.Max.X-u-gap, top))
+		p.put(&w.remove, image.Rect(box.Max.X-u, box.Min.Y, box.Max.X, box.Min.Y+u).Inset(-room))
+		left, right := box, box
+		left.Min.Y, right.Min.Y = top+gap, top+gap
+		left.Max.X = box.Min.X + (box.Dx()-gap)/2
+		right.Min.X = left.Max.X + gap
+		p.put(&w.choose, left.Inset(-room))
+		p.put(&w.export, right.Inset(-room))
+	})
+}
+
+// buildSending shows how a device sends, and the radio channel of the file.
+func (v *form) buildSending(device document.ID, radio document.Radio) {
+	d, ways := v.doc, [...]string{"Infrared", "RF extender"}
+	way := min(radio.Extender, 1)
+	if locked := d.ReadOnly() != ""; locked || radio.Reason != "" {
+		if radio.Reason != "" {
+			v.fact("Send with", "Unknown", locked)
+		} else {
+			v.fact("Send with", ways[way], locked)
+			if way == 1 {
+				v.fact("Extender", radio.Extenders[radio.Extender], locked)
+			}
+		}
+		if radio.Channel >= 0 {
+			v.fact("Channel", radio.Channels[radio.Channel], locked)
+		}
+		if radio.Reason != "" {
+			v.note(radio.Reason, theme.subtle)
+		}
+		v.factsOf(d, document.InSending)
+		return
+	}
+
+	v.a.AddWidget(&v.track)
+	for i, text := range ways {
+		w := &v.sendWith[i]
+		v.a.AddWidget(w)
+		v.stops = append(v.stops, w)
+		w.text, w.flat, w.ring = text, i != way, v.ring
+		w.act = func() {
+			if i != way && d.Settled() {
+				d.SetRadioExtender(device, i) // 1 is the extender with the ID 0.
+			}
+		}
+	}
+	v.row("Send with", nil, func(p *column, box image.Rectangle) {
+		p.put(&v.track, box)
+		gap := p.px(2)
+		box = box.Inset(gap)
+		left, right := box, box
+		// Both have the same space around the text, also in a narrow pane.
+		words := func(i int) int { return v.sendWith[i].label.Measure(p.c, guigui.Constraints{}).X }
+		left.Max.X = box.Min.X + (box.Dx()-gap+words(0)-words(1))/2
+		right.Min.X = left.Max.X + gap
+		p.put(&v.sendWith[0], left.Inset(-ringRoom(p.c)))
+		p.put(&v.sendWith[1], right.Inset(-ringRoom(p.c)))
+	})
+	if way == 1 {
+		v.extender.set(radio.Extenders[1:], radio.Extender-1, func(i int) {
+			if d.Settled() {
+				d.SetRadioExtender(device, i+1)
 			}
 		})
-		label := v.picker("Extender", &v.extender)
-		v.tips = append(v.tips, labelTip{label, "No source says which extender each number selects.\nNone sends infrared without an extender."})
-		v.note("The number is the one in the file.", theme.subtle)
+		v.picker("Extender", &v.extender)
 	}
-	v.factsOf(v.doc, document.InSending)
+	if way == 1 || radio.Channel >= 0 { // An infrared file can have no channel.
+		v.channel.other = "None"
+		v.channel.set(radio.Channels, radio.Channel, func(i int) {
+			if d.Settled() {
+				d.SetChannel(i)
+			}
+		})
+		v.picker("Channel", &v.channel)
+		v.note("All devices of this file use this channel.", theme.subtle)
+	}
+	v.factsOf(d, document.InSending)
+}
+
+// track is the ground of a choice of one.
+type track struct{ guigui.DefaultWidget }
+
+func (v *track) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	basicwidgetdraw.DrawRoundedRect(c, dst, b.Bounds(), theme.bar, 2*bw.UnitSize(c)/9)
 }
 
 // buildKeys shows the hard keys of a device. A click or Enter selects one.
@@ -636,7 +795,7 @@ func (v *form) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Child
 }
 
 // reset forgets what the last selection had in view.
-func (v *form) reset() { v.focused, v.key = nil, -1 }
+func (v *form) reset() { v.focused, v.key, v.idle = nil, -1, 0 }
 
 // Tick scrolls to a widget that gets the focus, because Tab can reach one that
 // is out of view. It does so again when that widget moves or gets an error.
@@ -649,7 +808,7 @@ func (v *form) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
 		}
 	}
 	r := v.bounds[focused]
-	for _, w := range []*lines{&v.steps.list, &v.keys} {
+	for _, w := range []*lines{&v.steps.list, &v.keys, &v.ends} {
 		if focused == w && w.at >= 0 {
 			r = w.row(c, w.at).Add(r.Min)
 		}

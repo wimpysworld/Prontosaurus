@@ -60,7 +60,7 @@ func New(typ string) ([]byte, error) {
 		Name: "/ConfigEdit.xml", CreatorVersion: 20, ReaderVersion: 20,
 		ModifiedDate: 21<<9 | 1<<5 | 1, //nolint:staticcheck // 2001-01-01. CreateRaw ignores Modified.
 	}
-	if err := writeXML(w, h, []byte(emptyXML)); err != nil {
+	if err := writeMember(w, h, []byte(emptyXML)); err != nil {
 		return nil, err
 	}
 	if err := w.SetComment("Type:" + typ + "\nVersion:003.001\n"); err != nil {
@@ -83,7 +83,7 @@ func New(typ string) ([]byte, error) {
 	// The system and home devices are in no chain.
 	system.Next, home.Next = Ref[Device]{}, Ref[Device]{}
 	f.SystemDevice.Target, f.Home.Target, f.FirstDevice.Target = system, home, device
-	text, err := f.encodeXML()
+	text, _, err := f.encodeXML()
 	if err != nil {
 		return nil, err
 	}

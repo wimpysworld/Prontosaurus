@@ -1,5 +1,6 @@
 // Package ccf reads, checks and writes Classic (CCF) Philips Pronto
-// configurations for the RU940, and for the RU970 and the TSU6000 in colour.
+// configurations for the TS1000, the RU890, the TSU2000 and the RU940, and for
+// the RU970 and the TSU6000 in colour.
 //
 // Decode returns one Go object for each record in the file, so records that
 // share a target share its pointer. Byte slices in the model refer to the
@@ -28,11 +29,27 @@ type File struct {
 
 	data   []byte
 	starts map[int]bool // The offset of each record, with the header.
+	size   int
 }
+
+// Size returns the size of the file with its edits, as the last Validate or
+// Encode found it. With a fault that prevents the encoding, it is the size that
+// Decode read.
+func (f *File) Size() int { return f.size }
 
 // HasColor reports whether the file is for an RU970 or a TSU6000. Such a file
 // has 256 colours, two more hard keys, and a radio setting for each device.
-func (f *File) HasColor() bool { return f.Header.Capability == colorCapability }
+func (f *File) HasColor() bool { return f.Header.Capability == CapabilityColor }
+
+// IsEarly reports whether the file has the form of the first remotes.
+func (f *File) IsEarly() bool { return f.Header.Capability == earlyCapability && !f.HasTimers() }
+
+// HasTimers reports whether the header has a place for timers.
+func (f *File) HasTimers() bool { return f.Header.attrPos == timerHeaderAttrPos }
+
+// hasPrefix reports whether each infrared code has a prefix, as in a TSU2000
+// file and in a colour file.
+func (f *File) hasPrefix() bool { return f.Header.Capability&udbCapability != 0 }
 
 // KeyNames returns the names of the hard keys of the remote.
 func (f *File) KeyNames() []string {
@@ -42,15 +59,22 @@ func (f *File) KeyNames() []string {
 	return keyNames[:KeyFarLeft]
 }
 
-// RFChannel returns the radio channel that the file stores. It returns false
-// when the place of the channel is not known. The sources disagree about which
-// channel each value selects.
+// RFChannel returns the stored radio channel of all devices, or false for a
+// remote without radio. The value 0 is infrared, and 1 to 4 are the channels 0
+// to 3.
 func (f *File) RFChannel() (uint8, bool) {
-	h := &f.Header
-	if !f.HasColor() || h.attrPos != timerHeaderAttrPos {
+	if !f.HasColor() {
 		return 0, false
 	}
-	return h.ReservedTail[len(h.ReservedTail)-1], true
+	return f.Header.ReservedTail[len(f.Header.ReservedTail)-1], true
+}
+
+// SetRFChannel changes the value of RFChannel in a colour file. It replaces
+// Header.ReservedTail, because the old bytes belong to the decoded file.
+func (f *File) SetRFChannel(value uint8) {
+	tail := slices.Clone(f.Header.ReservedTail)
+	tail[len(tail)-1] = value
+	f.Header.ReservedTail = tail
 }
 
 // Header is the record at the start of the file.
@@ -154,7 +178,7 @@ type Device struct {
 	// Only a colour file has these fields.
 	FarLeftKeyName  *String
 	FarRightKeyName *String
-	RFExtender      uint8 // 0 sends infrared without an extender.
+	RFExtender      uint8 // 0 sends infrared, and 1 to 16 are the extender IDs 0 to F.
 	Reserved2       uint32
 }
 
@@ -295,16 +319,16 @@ type Timer struct {
 type IRCode struct {
 	Span
 	Name *String
-	// Prefix holds the 6 bytes before Data in a colour file. Their meaning is
-	// not known. A save writes zeros for nil, as Tonto does for a new code.
+	// Prefix holds the 6 bytes before Data in a TSU2000 or a colour file. Their
+	// meaning is not known. A save writes zeros for nil, as Tonto does for a new code.
 	Prefix []byte
 	Data   []byte
 }
 
 // stored returns the bytes after the name.
-func (i *IRCode) stored(color bool) []byte {
+func (i *IRCode) stored(prefixed bool) []byte {
 	prefix := i.Prefix
-	if color && prefix == nil {
+	if prefixed && prefix == nil {
 		prefix = make([]byte, prefixSize)
 	}
 	return slices.Concat(prefix, i.Data)

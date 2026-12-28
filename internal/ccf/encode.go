@@ -20,6 +20,7 @@ type encoded struct {
 	record record
 	kind   recordKind
 	color  bool // The file is for a colour remote.
+	prefix bool // Each infrared code has a prefix.
 	offset int
 	buf    []byte
 	links  []link
@@ -83,7 +84,7 @@ func (e *encoded) timer(t *Timer)           { pointer(e, t, kindTimer, 0) }
 // a file with data that can hold offsets it does not know. Call it only for a
 // file that passes the limits in Validate.
 func (f *File) encode() ([]byte, error) {
-	header := &encoded{record: &f.Header, kind: kindHeader, color: f.HasColor()}
+	header := &encoded{record: &f.Header, kind: kindHeader, color: f.HasColor(), prefix: f.hasPrefix()}
 	items := []*encoded{header}
 	index := map[record]*encoded{&f.Header: header}
 	for i := 0; i < len(items); i++ {
@@ -92,7 +93,7 @@ func (f *File) encode() ([]byte, error) {
 		item.record.encode(item)
 		for _, l := range item.links {
 			if index[l.target] == nil {
-				target := &encoded{record: l.target, kind: l.kind, color: header.color}
+				target := &encoded{record: l.target, kind: l.kind, color: header.color, prefix: header.prefix}
 				index[l.target] = target
 				items = append(items, target)
 			}
@@ -224,7 +225,7 @@ func (h *Header) encode(e *encoded) {
 	e.device(h.FirstHome)
 	e.device(h.FirstDevice)
 	e.device(h.FirstMacro)
-	if h.attrPos == timerHeaderAttrPos {
+	if h.attrPos == timerHeaderAttrPos { // Validate refuses a timer in another file.
 		e.timer(h.FirstTimer)
 	}
 	e.u32(h.Attributes)
@@ -246,7 +247,7 @@ func (i *Icon) encode(e *encoded) {
 }
 
 func (i *IRCode) encode(e *encoded) {
-	data := i.stored(e.color)
+	data := i.stored(e.prefix)
 	e.size16(fixedSizes[kindIRCode] + len(data))
 	e.string(i.Name)
 	e.buf = append(e.buf, data...)

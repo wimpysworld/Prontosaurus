@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -164,7 +165,8 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.buildCanvas(c)
 	w.buildStart(c)
 	form := &w.properties.form
-	form.choose, form.turn, form.change, form.hide = w.importImage, w.turn, w.change, w.hide
+	form.importImage, form.exportImage = w.importImage, w.exportImage
+	form.turn, form.change, form.hide = w.turn, w.change, w.hide
 	form.aim = func(at guigui.Widget) { w.focus = at }
 	steps := &form.steps
 	steps.settle, steps.aim = func() bool { return w.accept(w.commitFields()) }, form.aim
@@ -217,6 +219,10 @@ func (w *window) buildBars(c *guigui.Context) {
 	s := &w.status
 	s.open, s.message = open, w.message
 	s.list = func() { w.run(c, cmdProblems) }
+	s.choose = nil
+	if !w.state(c, cmdRemote).off {
+		s.choose = func() { w.run(c, cmdRemote) }
+	}
 	s.problems, s.level = "No problems", 0
 	s.selection, s.zoom, s.model = "", "", ""
 	if !open {
@@ -244,10 +250,9 @@ func (w *window) buildBars(c *guigui.Context) {
 	} else if key, ok := w.doc.Key(); ok {
 		s.selection = strings.Join(strings.Fields(key.Text()+" of "+w.doc.Name(w.doc.Device)), " ")
 	}
+	s.model = w.doc.RemoteText()
 	if showsRemote(&w.doc) {
-		size := w.doc.Screen.Rect.Size()
 		s.zoom = zoomText(w.canvas.screen.zoom)
-		s.model = fmt.Sprintf("%d × %d", size.X, size.Y)
 	}
 }
 
@@ -285,6 +290,23 @@ func (w *window) askModel(anchor image.Rectangle) {
 	var items []menuItem
 	for i, name := range document.Models() {
 		items = append(items, menuItem{text: name, act: func() { w.newFile(i) }})
+	}
+	w.menu.show(items, anchor)
+}
+
+// askRemote shows the models that the open file can be for.
+func (w *window) askRemote(anchor image.Rectangle) {
+	remotes := w.doc.Remotes()
+	items := []menuItem{{text: w.doc.RemoteFacts(), heading: true}}
+	for _, m := range remotes {
+		items = append(items, menuItem{
+			text: m.Name + " · " + m.Limit, checked: len(remotes) == 1 || m.Name == w.doc.Remote(),
+			act: func() {
+				w.message = ""
+				w.doc.SetRemote(m.Name)
+				w.remember()
+			},
+		})
 	}
 	w.menu.show(items, anchor)
 }
@@ -354,7 +376,7 @@ func (w *window) unfinishedStep() (guigui.Widget, string) {
 		return nil, ""
 	}
 	at, missing := steps.unfinished()
-	return at, missing + " to finish the action, or press Esc to keep the old one."
+	return at, missing + " to finish the action, or press Esc to drop this change."
 }
 
 // commitFields is commitEntries without the choices for an action.
@@ -466,7 +488,7 @@ func (w *window) remove() {
 		act()
 		return
 	}
-	kind := "device"
+	kind := strings.ToLower(w.doc.Subject().Place) // Such as "macro group".
 	if !part.Panel.IsZero() {
 		kind = w.doc.Traits().PanelWord
 	}
@@ -610,8 +632,8 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		}
 	}
 	for _, p := range form.pickers() {
-		if p.menu.shown() && !slices.Contains(w.stops(), guigui.Widget(p)) {
-			p.menu.hide() // It would open again with the picker.
+		if p.shown() && !slices.Contains(w.stops(), guigui.Widget(p)) {
+			p.hide() // It would open again with the picker.
 		}
 	}
 	select {
@@ -677,8 +699,10 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{}
 	case cmdSave: // A new file is not on the disk yet.
 		return commandState{off: !file || !d.Changed && d.Path != "" && !w.unfinished(), why: w.whyNot("There are no changes to save.")}
-	case cmdSaveAs, cmdFind:
+	case cmdSaveAs, cmdFind, cmdConfig:
 		return commandState{off: !file}
+	case cmdRemote:
+		return commandState{off: len(d.Remotes()) == 0}
 
 	case cmdUndo:
 		return commandState{off: !d.CanUndo(), why: "Nothing to undo."}
@@ -738,6 +762,9 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return add(document.PartFrame)
 	case cmdAddButton:
 		return add(document.PartButton)
+	case cmdAddTimer:
+		why := d.CannotAddTimer()
+		return commandState{off: why != "", why: why}
 	case cmdAddAction:
 		return commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
 	}
@@ -778,6 +805,13 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.saveFile(false, func() {})
 	case cmdSaveAs:
 		w.saveFile(true, func() {})
+	case cmdRemote:
+		w.askRemote(w.status.remote)
+	case cmdConfig:
+		if w.doc.SelectFile() {
+			w.rightOff = false
+			w.structure.tree.reveal()
+		}
 	case cmdQuit:
 		if !w.busy() {
 			w.close()
@@ -853,6 +887,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		add(document.PartFrame)
 	case cmdAddButton:
 		add(document.PartButton)
+	case cmdAddTimer:
+		w.change(func() error { return w.doc.AddTimer(time.Now()) })
 	case cmdAddAction:
 		if w.settle() {
 			_, actions := form.titles()

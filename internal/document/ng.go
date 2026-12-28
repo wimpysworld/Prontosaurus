@@ -28,8 +28,9 @@ type pageList = pcf.Ref[pcf.ActionList]
 
 func (f *ng) traits() Traits {
 	return Traits{
-		PanelWord: "page",
-		MaxSize:   math.MaxInt16,
+		PanelWord:          "page",
+		MaxSize:            math.MaxInt16,
+		PressedNeedsNormal: true,
 	}
 }
 
@@ -40,7 +41,7 @@ func (f *ng) validate() []ccf.Diagnostic { return f.file.Validate() }
 func (f *ng) encode() ([]byte, error) { return f.file.Encode() }
 
 func (f *ng) rows() []Row {
-	f.pages = pageRows(f.file)
+	f.pages = timerRows(pageRows(f.file), f.file.Timers, f.name)
 	return f.pages
 }
 
@@ -55,7 +56,7 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Images{}
 	}
-	return panel.DrawPage(controls, pressed, f.images)
+	return panel.DrawPage(controls, pressed, f.images, f.file.Variant.Grey())
 }
 
 func (f *ng) outline() *panel.Outline {
@@ -103,25 +104,10 @@ func (f *ng) sizeFixed(control ID) bool {
 
 func (f *ng) imageSized(control ID) bool { return f.sizeFixed(control) }
 
-// The form offers no images, extender or Pronto Hex for a Pronto NG file.
-
-func (f *ng) image(ID, bool) ID { return ID{} }
-
-func (f *ng) imageText(ID, bool) string { return "" }
-
-func (f *ng) imageReader(ID, bool) func(path string) (ID, error) {
-	return func(string) (ID, error) { return ID{}, errors.ErrUnsupported }
-}
-
-func (f *ng) setImage(ID, bool, ID) changes { return nil }
-
+// The form offers no Pronto Hex for a Pronto NG file.
 func (f *ng) setCommand(ID, int, Step, string) (changes, error) {
 	return nil, errors.ErrUnsupported
 }
-
-func (f *ng) extender(ID) uint8 { return 0 }
-
-func (f *ng) setExtender(ID, uint8) changes { return nil }
 
 func (f *ng) list(owner ID, index int) ID {
 	switch o := owner.record.(type) {
@@ -132,6 +118,8 @@ func (f *ng) list(owner ID, index int) ID {
 			return idOf(&o.ActionList)
 		}
 		return idOf(&keysIn(o)[index-1].ActionList)
+	case *pcf.Timer:
+		return idOf([]*pageList{&o.Start, &o.Stop}[index])
 	}
 	return ID{}
 }
@@ -395,10 +383,7 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 		}
 		return textOn("jump", "Go to page", device, label(labelOf(a.Page.Target.Name)))
 	case pcf.ActionKeyAlias:
-		switch {
-		case a.KeyRef.Element != nil:
-			return textFor("link", "Press a key that Prontosaurus cannot name, of", device)
-		case a.Key() == nil:
+		if a.Key() == nil {
 			return textFor("link", "Press a missing key of", device)
 		}
 		return textOn("link", "Press the key", device, hardKey(a.Key()).Name)
@@ -448,13 +433,15 @@ func (f *ng) facts(p Part) []Fact {
 			break
 		}
 		for _, v := range []struct{ name, value string }{
-			{"RF channel", s.Channel.Value},
-			{"RF extender", s.Extender.Value},
 			{"Device type", s.DeviceType.Value},
 			{"Code set", s.CodeSet.Value},
 			{"Brand", s.Brand.Value},
 		} {
-			facts = append(facts, Fact{InSending, v.name, cmp.Or(v.value, "None"), "Prontosaurus cannot change the settings of this model yet."})
+			facts = append(facts, Fact{InSending, v.name, cmp.Or(v.value, "None"), "Prontosaurus cannot change these values yet."})
+		}
+	case *pcf.Timer:
+		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {
+			note("You cannot delete this timer, because " + why + ".")
 		}
 	case *pcf.Item:
 		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {
@@ -466,25 +453,33 @@ func (f *ng) facts(p Part) []Fact {
 		if r.SystemObject.Value != "" {
 			look("System function", plainWords(r.SystemObject.Value))
 		}
-		if font := r.Font.Value; font.Size > 0 {
-			look("Font", font.Name+", "+count(font.Size, "point"))
-		} else {
-			look("Font", noFont)
+		// Else, the control has fields for these.
+		fixed := f.locked != "" || f.states(p.Control) == nil
+		if fixed {
+			if font := r.Font.Value; font.Size > 0 {
+				look("Font", font.Name+", "+count(font.Size, "point"))
+			} else {
+				look("Font", noFont)
+			}
+			if r.TextAlignment.Value != "" {
+				look("Alignment", alignment(r.TextAlignment.Value))
+			}
+			look("Colours", pageColours(r.TextColor.Value, r.BGColor.Value))
 		}
-		if r.TextAlignment.Value != "" {
-			look("Alignment", alignment(r.TextAlignment.Value))
-		}
-		look("Colours", pageColours(r.TextColor.Value, r.BGColor.Value))
 		if r.Kind == pcf.ItemButton {
-			look("Image", pageImage(r.BitmapNormal))
-			look("Colours, pressed", pageColours(r.TextColorPressed.Value, r.BGColorPressed.Value))
-			look("Image, pressed", pageImage(r.BitmapPressed))
+			if fixed {
+				look("Colours, pressed", pageColours(r.TextColorPressed.Value, r.BGColorPressed.Value))
+			}
 			break
 		}
-		if len(r.Bitmaps) == 0 {
+		// The first image of a panel has its own controls.
+		if len(r.Bitmaps) == 0 && r.Kind != pcf.ItemPanel {
 			look("Image", "None")
 		}
 		for n, image := range r.Bitmaps {
+			if n == 0 && r.Kind == pcf.ItemPanel {
+				continue
+			}
 			name := "Image"
 			if len(r.Bitmaps) > 1 {
 				name = fmt.Sprintf("Image %d", n+1)

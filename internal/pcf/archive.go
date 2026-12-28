@@ -115,10 +115,12 @@ func readMember(f *zip.File, limit int) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, int64(limit)+1))
 }
 
+var pngStart = []byte("\x89PNG")
+
 // Image decodes the pixels as stored, without the transparency mode.
 func (b *Bitmap) Image() (image.Image, error) {
 	switch {
-	case b.FileName.Value == "":
+	case b.Member == nil && b.FileName.Value == "": // A new record has no name yet.
 		return nil, errors.New("the image record has no file name")
 	case b.Member == nil:
 		return nil, fmt.Errorf("the image file %.100q is not in the archive", b.FileName.Value)
@@ -127,7 +129,7 @@ func (b *Bitmap) Image() (image.Image, error) {
 	}
 	data := b.Member.Data
 	decodeConfig, decode := bmp.DecodeConfig, bmp.Decode
-	if bytes.HasPrefix(data, []byte("\x89PNG")) {
+	if bytes.HasPrefix(data, pngStart) {
 		decodeConfig, decode = png.DecodeConfig, png.Decode
 	}
 	config, err := decodeConfig(bytes.NewReader(data))

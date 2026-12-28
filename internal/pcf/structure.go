@@ -36,6 +36,7 @@ func (f *File) include(undo *[]func(), added *File) {
 	grow(undo, &f.Keys, added.Keys)
 	grow(undo, &f.Pages, added.Pages)
 	grow(undo, &f.Devices, added.Devices)
+	grow(undo, &f.Timers, added.Timers)
 }
 
 // addParts puts the text that an added part starts from after the XML.
@@ -51,21 +52,27 @@ func (f *File) addParts() error {
 		text    = "<Font>STANDARD 10</Font>\n<Label id=\"0\"/>\n"
 		align   = "<TextAlignment>CENTER CENTER</TextAlignment>\n"
 	)
+	// Every device of version 3 has these keys, and the first four are firm keys.
+	keys, list, codes := []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 22, 23, 24, 25}, "", "3"
+	if f.Variant.older() {
+		keys = []int{5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 17, 22, 25, 23}
+		codes = "e" // As the learned devices of a real file have.
+		list = "<KeyActionList id=\"0\"/>\n"
+	}
 	var b strings.Builder
 	b.WriteString(`<Parts><MODULEEXTDATA id="0">
 <UDP_RCSDeviceID>2</UDP_RCSDeviceID>
-<UDP_RCSCodeSetID>3</UDP_RCSCodeSetID>
+<UDP_RCSCodeSetID>` + codes + `</UDP_RCSCodeSetID>
 <UDP_RCSBrandID>3</UDP_RCSBrandID>
 </MODULEEXTDATA>`)
 	b.WriteString("<ITEM id=\"0\">\n<BUTTON>" + place + pressed + text + "<ActionList id=\"0\"/>\n</BUTTON>\n" + align + system + "</ITEM>")
 	b.WriteString("<ITEM id=\"0\">\n<PANEL>" + place + text + "</PANEL>\n" + align + system + "</ITEM>")
-	// Every device of version 3 has these keys, and the first four are firm keys.
-	for _, id := range []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 22, 23, 24, 25} {
+	for _, id := range keys {
 		kind, label := KeyHard, ""
 		if id <= 7 {
 			kind, label = KeyFirm, "<Label id=\"0\"/>\n"
 		}
-		fmt.Fprintf(&b, "<KEY id=\"0\">\n<%s>\n%s</%s><KeyID>%d</KeyID></KEY>", kind, label, kind, id)
+		fmt.Fprintf(&b, "<KEY id=\"0\">\n<%s>\n%s%s</%s><KeyID>%d</KeyID></KEY>", kind, label, list, kind, id)
 	}
 	b.WriteString(`<PAGE id="0">
 <Name id="0"/>
@@ -78,8 +85,30 @@ func (f *File) addParts() error {
 <Hidden>false</Hidden>
 <Name id="0"/>
 <ModuleExtData id="0"/>
-</MODULE></Parts>`)
-	parts := []byte(strings.ReplaceAll(b.String(), "\n", f.eol()))
+</MODULE><USERTIMER id="0">
+<StartTime>08:00:00</StartTime>
+<StopTime>09:00:00</StopTime>
+<StartDate>000;2004/01/01</StartDate>
+<RepeatEndDate>000;2004/01/01</RepeatEndDate>
+<RepeatEndDateUsed>false</RepeatEndDateUsed>
+<RepeatRate>NONE</RepeatRate>
+<RepeatDays></RepeatDays>
+<Label id="0"/>
+<StartActionList id="0"/>
+<StopActionList id="0"/>
+<Active>true</Active>
+</USERTIMER></Parts>`)
+	source := b.String()
+	if f.Variant.older() {
+		var wrap []string
+		for name, inner := range wrappers {
+			start, end := "<"+name+">", "</"+name+">"
+			// The replacer takes the first match, so the longer one comes first.
+			wrap = append(wrap, start+"\n", start+"\n<"+inner+">", start, start+"<"+inner+">", end, "</"+inner+">"+end)
+		}
+		source = strings.NewReplacer(wrap...).Replace(source)
+	}
+	parts := []byte(strings.ReplaceAll(source, "\n", f.eol()))
 	root, err := parseXML(parts)
 	if err != nil {
 		return err
@@ -137,6 +166,9 @@ func (f *File) AddDevice(name []byte) (*Device, []func()) {
 		if k.Kind == KeyFirm {
 			k.Label.Target = newText(nil)
 		}
+		if k.ActionList.Element != nil {
+			k.ActionList.Target = &ActionList{}
+		}
 		added.Keys = append(added.Keys, k)
 		d.Keys = append(d.Keys, Ref[Key]{Target: k})
 	}
@@ -167,6 +199,42 @@ func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
 	f.include(&undo, &File{Items: []*Item{i}})
 	grow(&undo, &p.Items, []Ref[Item]{{Target: i}})
 	return i, undo
+}
+
+// CannotAddTimer says in one sentence why AddTimer cannot add a timer, or returns
+// an empty string. No known file has two timers.
+func (f *File) CannotAddTimer() string {
+	switch {
+	case f.Variant.older():
+		return "A Pronto NG file of version 001.000 cannot hold a new timer."
+	case len(f.Timers) > 0:
+		return "Prontosaurus can write only one timer in a Pronto NG file."
+	}
+	return ""
+}
+
+// AddTimer adds a timer that runs once, with two empty action lists. The date has
+// the form of Timer.StartDate. The caller first checks CannotAddTimer.
+func (f *File) AddTimer(name []byte, date string) (*Timer, []func()) {
+	t := fresh(f.parts.child("USERTIMER"), (&decoder{}).timer)
+	t.StartDate.Value, t.EndDate.Value = date, date
+	t.Label.Target, t.Start.Target, t.Stop.Target = newText(name), &ActionList{}, &ActionList{}
+	var undo []func()
+	f.include(&undo, &File{Timers: []*Timer{t}})
+	change(&undo, &f.FirstTimer)
+	f.FirstTimer.Target = t
+	return t, undo
+}
+
+// DeleteTimer deletes a timer as DeleteDevice deletes a device.
+func (f *File) DeleteTimer(t *Timer) []func() {
+	var undo []func()
+	if f.FirstTimer.Target == t {
+		change(&undo, &f.FirstTimer)
+		f.FirstTimer = Ref[Timer]{}
+	}
+	f.remove(&undo, t)
+	return undo
 }
 
 // Devices and pages form chains of Next links.
@@ -739,6 +807,7 @@ func (f *File) remove(undo *[]func(), part any) {
 	drop(undo, &f.Keys, gone)
 	drop(undo, &f.Pages, gone)
 	drop(undo, &f.Devices, gone)
+	drop(undo, &f.Timers, gone)
 }
 
 // needs reports whether a jump or an alias has a target in gone. An action of
@@ -758,7 +827,7 @@ func drop[T any](undo *[]func(), list *[]*T, gone map[any]bool) {
 	}
 }
 
-// CannotDelete says why a device, a page or an item cannot be deleted. It
+// CannotDelete says why a device, a page, an item or a timer cannot be deleted. It
 // returns an empty string for one that can.
 func (f *File) CannotDelete(part any) string {
 	switch part := part.(type) {
@@ -772,6 +841,10 @@ func (f *File) CannotDelete(part any) string {
 		}
 		if _, all := f.chainOf(part); len(all) == 1 {
 			return "it is the only device in its list"
+		}
+	case *Timer:
+		if len(f.Timers) > 1 {
+			return "Prontosaurus does not know how the timers of this file refer to each other"
 		}
 	}
 	return ""

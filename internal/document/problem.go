@@ -101,6 +101,9 @@ func (d *Document) locate(p ccf.Diagnostic) (Selection, bool) {
 		at.List = p.Key
 	}
 	at.Step = max(0, p.Action-1)
+	if _, ok := p.Object.(*ccf.Timer); ok { // Its second action is the one at the end.
+		at.List, at.Step = at.Step, 0
+	}
 	return at, true
 }
 

@@ -1,0 +1,235 @@
+package document
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+)
+
+// The kinds of Classic file. Any other kind in models is the type of a Pronto NG
+// variant.
+const (
+	greyCCF    = "grey"
+	tsu2000CCF = "tsu2000"
+	colorCCF   = "colour"
+)
+
+// model is a remote. Its limit is for the whole Classic file. For a Pronto NG
+// remote, it is for the file that the vendor software sends, not for the PCF file.
+type model struct {
+	name, kind string
+	limit      int  // In KiB.
+	sure       bool // Two sources give the limit, and no source gives another one.
+}
+
+// models holds the remotes that New makes a file for. Remotes that share a kind
+// of Classic file have the same starting configuration.
+var models = []model{
+	{"TS1000", greyCCF, 380, true},
+	{"RU890", greyCCF, 380, true},
+	{"TSU2000", tsu2000CCF, 940, false}, // Other sources give 960.
+	{"RU940", greyCCF, ccf.RU940Memory / 1024, true},
+	{"TSU6000", colorCCF, ccf.TSU6000Memory / 1024, true},
+	{"RU970", colorCCF, ccf.RU970Memory / 1024, true},
+	{"TSU3000", "003", 2304, false},
+	{"RU950", "005", 2112, false},
+	{"TSU3500", "011", 2304, false},
+	{"RU960", "012", 2112, false},
+	{"TSU7000", "007", 32000, false},
+	{"RU980", "008", 32000, false},
+	{"TSU7500", "013", 32000, false},
+	{"RU990", "014", 32000, false},
+}
+
+// Models returns the names of the remotes that New makes a file for.
+func Models() []string {
+	names := make([]string, len(models))
+	for i, m := range models {
+		names[i] = m.name
+	}
+	return names
+}
+
+// Remote is a model that the open file can be for.
+type Remote struct {
+	Name  string
+	Limit string // For example "380 KiB" or "940 KiB, unconfirmed".
+}
+
+// Remotes returns the models that can use the open file, in the order of Models.
+func (d *Document) Remotes() []Remote {
+	var remotes []Remote
+	for _, m := range d.possible() {
+		limit := fmt.Sprintf("%d KiB", m.limit)
+		if !m.sure {
+			limit += ", unconfirmed"
+		}
+		remotes = append(remotes, Remote{m.name, limit})
+	}
+	return remotes
+}
+
+func (d *Document) possible() []model {
+	var kinds []string
+	switch f := d.format.(type) {
+	case *classic:
+		switch {
+		case f.file.HasColor():
+			kinds = []string{colorCCF}
+		case f.file.IsEarly(): // ProntoEdit has the same early files for each grey remote.
+			kinds = []string{greyCCF, tsu2000CCF}
+		case f.file.Header.Capability == ccf.CapabilityTSU2000:
+			kinds = []string{tsu2000CCF}
+		default:
+			kinds = []string{greyCCF}
+		}
+	case *ng:
+		kinds = []string{f.file.Variant.Type}
+	}
+	var possible []model
+	for _, m := range models {
+		if slices.Contains(kinds, m.kind) {
+			possible = append(possible, m)
+		}
+	}
+	return possible
+}
+
+// RemoteFacts returns the screen, the colours and the hard keys of the models in
+// Remotes, or an empty string when no file is open.
+func (d *Document) RemoteFacts() string {
+	switch f := d.format.(type) {
+	case *classic:
+		if f.file.HasColor() {
+			return "240 × 220 pixels, 256 colours, 9 hard keys"
+		}
+		return "240 × 220 pixels, 4 greys, 7 hard keys"
+	case *ng:
+		if f.file.Variant.Grey() {
+			return "240 × 320 pixels, 16 greys, 17 hard keys"
+		}
+		return "240 × 320 pixels, colour, 17 hard keys"
+	}
+	return ""
+}
+
+// Remote returns the model that the person chose, or an empty string. It is also
+// empty when the file can be for one model only.
+func (d *Document) Remote() string {
+	if len(d.possible()) < 2 {
+		return ""
+	}
+	return d.remote
+}
+
+// SetRemote chooses a model. A name that Remotes does not have clears the
+// choice. It changes nothing in the file and adds no step to the history.
+func (d *Document) SetRemote(name string) {
+	if d.format == nil {
+		return
+	}
+	d.remote = ""
+	if slices.ContainsFunc(d.possible(), func(m model) bool { return m.name == name }) {
+		d.remote = name
+	}
+	d.diagnostics = d.withSize(d.format.validate())
+	d.Revision++
+}
+
+// Model names the chosen remote, or each remote that the file can be for. It
+// also tells when the file is read-only.
+func (d *Document) Model() string {
+	text := cmp.Or(d.Remote(), d.remotes())
+	if d.ReadOnly() != "" {
+		text += " · read-only"
+	}
+	return text
+}
+
+func (d *Document) remotes() string {
+	text := ""
+	for _, m := range d.possible() {
+		text += ", " + m.name
+	}
+	text = strings.TrimPrefix(text, ", ")
+	if i := strings.LastIndex(text, ", "); i >= 0 {
+		text = text[:i] + " or " + text[i+2:]
+	}
+	return text
+}
+
+// RemoteText returns the model and the used part of its limit for the status
+// line. A Pronto NG file has the size of the file on the disk instead, because
+// the limit is not for the PCF file.
+func (d *Document) RemoteText() string {
+	f, ok := d.format.(*classic)
+	if !ok {
+		text := d.remotes()
+		if len(d.disk) > 0 {
+			text = strings.TrimPrefix(fmt.Sprintf("%s · %d KiB", text, kibibytes(len(d.disk))), " · ")
+		}
+		return text
+	}
+	m, chosen := d.limiting()
+	name, limit := m.name, m.limit*1024
+	if !chosen {
+		name = "Choose the remote"
+	}
+	// Rounded up, so that a file above the limit never shows 100%.
+	text := fmt.Sprintf("%s · %d%% of the size limit", name, (f.file.Size()*100+limit-1)/limit)
+	if !m.sure {
+		text += ", unconfirmed"
+	}
+	return text
+}
+
+// limiting returns the model that limits the size of a Classic file: the chosen
+// or the only one, or else the one with the smallest limit.
+func (d *Document) limiting() (m model, chosen bool) {
+	possible := d.possible()
+	if i := slices.IndexFunc(possible, func(m model) bool { return m.name == d.remote }); i >= 0 {
+		return possible[i], true
+	}
+	return slices.MinFunc(possible, func(a, b model) int { return a.limit - b.limit }), len(possible) == 1
+}
+
+// withSize adds a warning to what Validate found when the file is too large for
+// its remote. It is no fault, because a wrong choice must not prevent a save.
+func (d *Document) withSize(diagnostics []ccf.Diagnostic) []ccf.Diagnostic {
+	f, ok := d.format.(*classic)
+	if !ok {
+		return diagnostics
+	}
+	m, chosen := d.limiting()
+	size, limit := f.file.Size(), m.limit*1024
+	if size <= limit || limit == ccf.RU940Memory || limit == ccf.TSU6000Memory { // Validate has a fault for these two.
+		return diagnostics
+	}
+	article, unconfirmed := "a", ""
+	if strings.HasPrefix(m.name, "RU") {
+		article = "an"
+	}
+	if !m.sure {
+		unconfirmed = " (unconfirmed)"
+	}
+	fix := "Remove images or controls."
+	switch {
+	case !chosen:
+		fix = "Choose your remote in the status line, or remove images or controls."
+	case d.Remote() != "":
+		fix = "Remove images or controls, or choose another remote in the status line."
+	}
+	return append(diagnostics, ccf.Diagnostic{
+		Path:    "file",
+		Message: fmt.Sprintf("The configuration needs %d bytes, and %s %s holds %d%s.", size, article, m.name, limit, unconfirmed),
+		Text:    fmt.Sprintf("The file needs %d KiB, and %s %s holds %d KiB%s.", kibibytes(size), article, m.name, m.limit, unconfirmed),
+		Fix:     fix,
+		Place:   ccf.WholeFile,
+	})
+}
+
+// kibibytes rounds a size up.
+func kibibytes(size int) int { return (size + 1023) / 1024 }
