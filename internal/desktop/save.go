@@ -1,9 +1,12 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/guigui-gui/guigui"
@@ -17,24 +20,24 @@ import (
 // saveFile saves the document, as another file when the person asks for one.
 // A new file has no path, so its first save asks for one.
 // It runs then only when the file is safe on the disk.
-func (w *window) saveFile(another bool, then func()) {
+func (w *window) saveFile(another bool, then func()) { w.save(another, w.doc.Disk(), then) }
+
+// save asks first when the file no longer has the known content. With nil, it
+// replaces any content.
+func (w *window) save(another bool, known []byte, then func()) {
 	if w.doc.File().IsZero() || w.busy() {
 		return
 	}
 	name := w.doc.FileName()
 	if at, problem := w.commitEntries(); at != nil {
-		w.failure = fmt.Sprintf("Cannot save %s. %s", name, problem)
-		w.focus = at
+		w.refuse(at, fmt.Sprintf("Prontosaurus cannot save %s.", name), problem)
 		return
 	}
 	// The person can edit the document during the save, so the save gets a copy.
 	data, err := w.doc.Encode()
 	if err != nil {
-		row, problem := w.doc.ShowFault(err)
-		if row >= 0 {
-			w.navigation.bringIntoView(row)
-		}
-		w.failure = fmt.Sprintf("Cannot save %s. %s", name, problem)
+		w.notice = failure("save", name, w.doc.ShowFault(err))
+		w.structure.tree.reveal()
 		return
 	}
 	edits, path := w.doc.Edits, w.doc.Path
@@ -48,28 +51,58 @@ func (w *window) saveFile(another bool, then func()) {
 		}
 		find = choose(chooser.Save)
 	}
-	w.load("save", find, func(path string) (func(), error) {
-		if err := document.Save(data, path); err != nil {
-			return nil, fmt.Errorf("%w. The changes are still open here, but they are not saved", err)
+	w.load("save", find, func(to string) (func(), error) {
+		if to != path && !sameFile(to, path) {
+			known = nil // The file chooser asked before it returned the name of another file.
+		}
+		err := document.Save(data, to, known)
+		if errors.Is(err, document.ErrChanged) {
+			return func() { w.askReplace(then) }, nil
 		}
 		return func() {
-			w.doc.Saved(path, edits)
+			w.notice = notice{}
+			w.doc.Saved(to, edits, data)
+			if to != path {
+				w.remember()
+			}
 			then()
-		}, nil
+		}, err
 	})
+}
+
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
+// askReplace asks what to do when another program changed the file. Then runs
+// after the save that the person chooses.
+func (w *window) askReplace(then func()) {
+	w.canvas.screen.end()
+	if w.question.waits() {
+		w.answer() // The save ended while another question was open.
+	}
+	w.question.mode, w.question.name = asksReplace, w.doc.FileName()
+	w.question.discarded = func() { w.save(false, nil, then) }
+	w.question.again = func() { w.saveFile(true, then) }
 }
 
 // leave runs discard when the document has nothing to lose. If not, it asks.
 // After a save, it runs again, because the person can edit during the save.
 func (w *window) leave(discard, again func()) {
-	if w.question.remove != nil {
-		w.answer() // A file came while the person chose what to delete.
+	w.canvas.screen.end() // The pointer cannot go on behind a question.
+	if w.question.waits() {
+		w.answer() // A file came while another question was open.
 	}
 	if at, _ := w.commitEntries(); at == nil && !w.doc.Changed {
 		discard()
 		return
 	}
-	w.question.removing, w.question.name = false, w.doc.FileName()
+	w.question.mode, w.question.name = asksSave, w.doc.FileName()
 	w.question.discarded, w.question.again = discard, again
 }
 
@@ -79,49 +112,77 @@ func (w *window) close() { w.leave(func() { w.quit = true }, w.close) }
 func (w *window) answer() (discard, again func()) {
 	q := &w.question
 	discard, again = q.discarded, q.again
-	q.discarded, q.again, q.remove = nil, nil, nil
+	q.discarded, q.again, q.remove, q.tells = nil, nil, nil, false
 	w.focus = w.back
 	return discard, again
 }
 
 func (w *window) answerSave() {
+	replaces := w.question.mode == asksReplace
 	_, again := w.answer()
+	if replaces {
+		again()
+		return
+	}
 	w.saveFile(false, again)
 }
 
+// questionMode is what the last question is about.
+type questionMode int
+
+const (
+	asksSave questionMode = iota
+	asksDelete
+	asksReplace
+	tellsKeys
+	tellsAbout
+)
+
 // question asks what to do with the changes before the document goes away, or
-// whether to delete a part that actions use.
+// whether to delete a part that actions use. It also shows the texts of the
+// Help menu.
 type question struct {
 	guigui.DefaultWidget
-	popup                 bw.Popup
-	title, detail         bw.Text
+	title                 bw.Text
+	body                  questionBody
 	save, discard, cancel control
+	mode                  questionMode
 	name                  string
+	version               string // Of the application.
 	discarded, again      func() // Nil when no such question waits for an answer.
 
 	remove    func() // Deletes the part. Nil when no such question waits.
-	removing  bool   // The last question was about a part. It stays while the question fades.
 	effect    string // What goes with the part.
 	uses      string // One line for each action.
 	delete    control
-	list      bw.Text
-	usesPanel bw.Panel
+	usesPanel bw.Panel // It holds body.
+
+	tells bool // A text of the Help menu waits until the person closes it.
 }
 
 // waits reports whether a question waits for an answer.
-func (q *question) waits() bool { return q.again != nil || q.remove != nil }
+func (q *question) waits() bool { return q.again != nil || q.remove != nil || q.tells }
 
-// askRemove asks whether to delete a part. The uses name the actions that go
-// with it.
-func (q *question) askRemove(kind, name string, uses []string, remove func()) {
-	q.removing, q.remove = true, remove
+func (q *question) tell(mode questionMode) {
+	q.mode, q.tells = mode, true
+	q.usesPanel.ForceSetScrollOffset(0, 0)
+}
+
+// askRemove asks whether to delete a part, or a number of controls when that is
+// more than 1. The uses name the actions that go with it.
+func (q *question) askRemove(number int, kind, name string, uses []string, remove func()) {
+	q.mode, q.remove = asksDelete, remove
 	q.name = "this " + kind
 	if name != "" {
 		q.name = fmt.Sprintf("the %s %q", kind, strings.ReplaceAll(name, "\n", " "))
 	}
-	q.effect = "1 action uses it. It is removed too. Undo brings everything back."
+	them := "it"
+	if number > 1 {
+		q.name, them = fmt.Sprintf("these %d controls", number), "them"
+	}
+	q.effect = "1 action uses " + them + ". That action is removed too. Undo brings everything back."
 	if len(uses) > 1 {
-		q.effect = fmt.Sprintf("%d actions use it. They are removed too. Undo brings everything back.", len(uses))
+		q.effect = fmt.Sprintf("%d actions use %s. Those actions are removed too. Undo brings everything back.", len(uses), them)
 	}
 	const shown = 100
 	if more := len(uses) - shown; more > 0 {
@@ -131,17 +192,9 @@ func (q *question) askRemove(kind, name string, uses []string, remove func()) {
 	q.usesPanel.ForceSetScrollOffset(0, 0)
 }
 
-func (w *window) buildQuestion(a *guigui.ChildAdder) {
+func (w *window) buildQuestion() {
 	q := &w.question
-	if !q.popup.IsOpen() {
-		return
-	}
-	a.AddWidget(&q.popup)
-	q.popup.SetContent(q)
-	q.popup.SetBackgroundDark(true)
-	q.popup.SetTintColor(theme.chrome)
-	// The question takes input until it fades away, so a second key can come
-	// after the answer.
+	// A press and a key can come in the same tick, so an answer can come twice.
 	once := func(act func()) func() {
 		return func() {
 			if q.waits() {
@@ -149,7 +202,14 @@ func (w *window) buildQuestion(a *guigui.ChildAdder) {
 			}
 		}
 	}
-	q.save.text, q.discard.text, q.cancel.text = "Save", "Discard", "Cancel"
+	q.save.text, q.discard.text, q.cancel.text = "Save", "Do not save", "Cancel"
+	if q.mode >= tellsKeys {
+		q.cancel.text = "Close"
+	}
+	if q.mode == asksReplace {
+		q.save.text, q.discard.text = "Save As…", "Replace"
+	}
+	q.save.primary = true
 	q.save.act = once(w.answerSave)
 	q.discard.act = once(func() {
 		discard, _ := w.answer()
@@ -164,40 +224,37 @@ func (w *window) buildQuestion(a *guigui.ChildAdder) {
 	q.cancel.act = once(func() { w.answer() })
 }
 
-func (w *window) layoutQuestion(c *guigui.Context, l *guigui.ChildLayouter) {
-	if q := &w.question; q.popup.IsOpen() {
-		app := c.AppBounds()
-		size := q.Measure(c, guigui.Constraints{})
-		at := app.Min.Add(app.Size().Sub(size).Div(2))
-		l.LayoutWidget(&q.popup, image.Rectangle{Min: at, Max: at.Add(size)})
-	}
-}
-
+// controls returns the buttons from the left.
 func (q *question) controls() []*control {
-	if q.removing {
-		return []*control{&q.delete, &q.cancel}
+	switch q.mode {
+	case asksDelete:
+		return []*control{&q.cancel, &q.delete}
+	case tellsKeys, tellsAbout:
+		return []*control{&q.cancel}
 	}
-	return []*control{&q.save, &q.discard, &q.cancel}
+	return []*control{&q.discard, &q.cancel, &q.save}
 }
 
 func (q *question) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	c.SetButtonInputReceptive(q, true)
 	a.AddWidget(&q.title)
-	a.AddWidget(&q.detail)
-	if q.removing {
-		setNote(&q.title, "Delete "+q.name+"?")
-		setNote(&q.detail, q.effect)
-		setNote(&q.list, q.uses)
-		setText(&q.list, q.uses, theme.ink, 1, false)
-		a.AddWidget(&q.usesPanel)
-		q.usesPanel.SetContent(&q.list)
-		q.usesPanel.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
-	} else {
-		setNote(&q.title, "Save the changes to "+q.name+"?")
-		setNote(&q.detail, "If you discard the changes, they are lost.")
+	a.AddWidget(&q.usesPanel)
+	q.usesPanel.SetContent(&q.body)
+	q.usesPanel.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
+	title, body := "Save the changes to "+q.name+"?", &q.body
+	body.detail, body.list, body.keys = "If you do not save, your changes are lost.", "", q.mode == tellsKeys
+	switch q.mode {
+	case asksDelete:
+		title, body.detail, body.list = "Delete "+q.name+"?", q.effect, q.uses
+	case asksReplace:
+		title, body.detail = "Replace "+q.name+"?", "Another program changed this file after you opened or saved it. Replace loses that change. Save As keeps both files."
+	case tellsKeys:
+		title, body.detail = "Keyboard shortcuts", "Most of these commands are in the menus too."
+	case tellsAbout:
+		title, body.detail = appName+" "+q.version, "Edit Philips Pronto remote control configurations. "+appName+" sends no infrared or radio signals."
 	}
-	setText(&q.title, q.title.Value(), theme.ink, 1.25, true)
-	setText(&q.detail, q.detail.Value(), theme.ink, 1, false)
+	setNote(&q.title, title)
+	setText(&q.title, title, theme.ink, 1.25, true)
 	for _, v := range q.controls() {
 		a.AddWidget(v)
 		v.ring = true // Enter works at once, so show where.
@@ -205,38 +262,115 @@ func (q *question) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	return nil
 }
 
-// place gives put the bounds of each widget from the corner of the question,
-// and returns the height.
-func (q *question) place(c *guigui.Context, width int, put func(w guigui.Widget, r image.Rectangle)) int {
+// split returns the places of the title, the body and the row of buttons. The
+// body scrolls when the question does not get its height.
+func (q *question) split(c *guigui.Context, r image.Rectangle) (title, body, foot image.Rectangle) {
 	u := bw.UnitSize(c)
-	y := u
-	for _, t := range []*bw.Text{&q.title, &q.detail} {
-		height := t.Measure(c, guigui.FixedWidthConstraints(width-2*u)).Y
-		put(t, image.Rect(u, y, width-u, y+height))
-		y += height + u/2
-	}
-	if q.removing {
-		const lines = 8
-		height := min(q.list.Measure(c, guigui.FixedWidthConstraints(width-2*u)).Y, lines*bw.LineHeight(c))
-		put(&q.usesPanel, image.Rect(u, y, width-u, y+height))
-		y += height + u/2
-	}
-	x := u - ringRoom(c)
-	size := q.save.Measure(c, guigui.Constraints{})
-	for _, v := range q.controls() {
-		put(v, image.Rect(x, y, x+size.X, y+size.Y))
-		x += size.X
-	}
-	return y + size.Y + u - ringRoom(c)
+	side := 20 * u / 27
+	title, body, foot = r, r, r
+	title.Min = title.Min.Add(image.Pt(side, u/2))
+	title.Max.X -= side
+	title.Max.Y = title.Min.Y + q.title.Measure(c, guigui.FixedWidthConstraints(title.Dx())).Y
+	foot.Min.Y = r.Max.Y - 2*(u/2) - u - lineWidth(c)
+	body.Min.Y = title.Max.Y + u/3
+	body.Max.Y = max(body.Min.Y, foot.Min.Y)
+	return title, body, foot
 }
 
 func (q *question) Measure(c *guigui.Context, _ guigui.Constraints) image.Point {
-	width := 16 * bw.UnitSize(c)
-	return image.Pt(width, q.place(c, width, func(guigui.Widget, image.Rectangle) {}))
+	u := bw.UnitSize(c)
+	width := 15 * u
+	if q.mode == tellsKeys {
+		width = 18 * u
+	}
+	_, body, foot := q.split(c, image.Rect(0, 0, width, 0))
+	return image.Pt(width, body.Min.Y+q.body.Measure(c, guigui.FixedWidthConstraints(width)).Y-foot.Min.Y)
 }
 
 func (q *question) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	q.place(c, b.Bounds().Dx(), func(w guigui.Widget, r image.Rectangle) { l.LayoutWidget(w, r.Add(b.Bounds().Min)) })
+	title, body, foot := q.split(c, b.Bounds())
+	l.LayoutWidget(&q.title, title)
+	l.LayoutWidget(&q.usesPanel, body)
+
+	u, room := bw.UnitSize(c), ringRoom(c)
+	y := foot.Min.Y + lineWidth(c) + u/2 - room
+	put := func(v *control, x int) int { // The x of its right edge. It returns that of the left one.
+		_, _, _, width := v.place(c, image.Rectangle{})
+		l.LayoutWidget(v, image.Rect(x-width-room, y, x+room, y+u+2*room))
+		return x - width
+	}
+	x := foot.Max.X - 20*u/27
+	for _, v := range slices.Backward(q.controls()) {
+		if v == &q.discard { // Away from the others, because it loses work.
+			_, _, _, width := v.place(c, image.Rectangle{})
+			x = foot.Min.X + 20*u/27 + width
+		}
+		x = put(v, x) - u/3
+	}
+}
+
+func (q *question) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	_, _, line := q.split(c, b.Bounds())
+	line.Max.Y = line.Min.Y + lineWidth(c)
+	fillRect(dst, line, theme.line)
+}
+
+// questionBody is the text between the title and the buttons of a question.
+type questionBody struct {
+	guigui.DefaultWidget
+	detail, list string
+	keys         bool // Show the table of keys.
+
+	texts [2]bw.Text
+	table keyTable
+}
+
+func (v *questionBody) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
+	for i, text := range []string{v.detail, v.list} {
+		t := &v.texts[i]
+		setNote(t, text)
+		setText(t, text, theme.ink, 1, false)
+	}
+	for _, w := range v.parts() {
+		a.AddWidget(w)
+	}
+	return nil
+}
+
+func (v *questionBody) parts() []guigui.Widget {
+	parts := []guigui.Widget{&v.texts[0]}
+	if v.list != "" {
+		parts = append(parts, &v.texts[1])
+	}
+	if v.keys {
+		parts = append(parts, &v.table)
+	}
+	return parts
+}
+
+// place gives put the bounds of each part from the corner, and returns the
+// height.
+func (v *questionBody) place(c *guigui.Context, width int, put func(w guigui.Widget, r image.Rectangle)) int {
+	u := bw.UnitSize(c)
+	side, y := 20*u/27, 4*u/27
+	for i, w := range v.parts() {
+		if i > 0 {
+			y += u / 3
+		}
+		height := w.Measure(c, guigui.FixedWidthConstraints(width-2*side)).Y
+		put(w, image.Rect(side, y, width-side, y+height))
+		y += height
+	}
+	return y + u/2
+}
+
+func (v *questionBody) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
+	width, _ := constraints.FixedWidth()
+	return image.Pt(width, v.place(c, width, func(guigui.Widget, image.Rectangle) {}))
+}
+
+func (v *questionBody) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	v.place(c, b.Bounds().Dx(), func(w guigui.Widget, r image.Rectangle) { l.LayoutWidget(w, r.Add(b.Bounds().Min)) })
 }
 
 // at returns the index of the control with the focus, or -1.
@@ -253,7 +387,7 @@ func (q *question) at(c *guigui.Context) int {
 func (q *question) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	if q.waits() && q.at(c) < 0 {
 		first := &q.save
-		if q.removing {
+		if q.mode != asksSave && q.mode != asksReplace {
 			first = &q.cancel // Enter must not delete at once.
 		}
 		c.SetFocused(first, true)
@@ -271,9 +405,9 @@ func (q *question) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) 
 			step = n - 1
 		}
 		c.SetFocused(q.controls()[(q.at(c)+step)%n], true)
-	case q.removing:
+	case q.mode != asksSave:
 		for key, lines := range map[ebiten.Key]int{ebiten.KeyUp: 1, ebiten.KeyDown: -1} {
-			if d := inpututil.KeyPressDuration(key); d == 1 || d >= 24 && d%3 == 0 {
+			if repeats(key) {
 				q.usesPanel.ForceSetScrollOffsetByDelta(0, float64(lines*bw.LineHeight(c)))
 			}
 		}
@@ -306,4 +440,81 @@ func shortcutHistory(c *guigui.Context) (undo, redo bool) {
 	}
 	// With an Emacs keymap, Ctrl+Y pastes in a text input.
 	return false, !c.KeyBindingMode().UsesEmacsKeymap() && shortcut(c, "y", ebiten.KeyY)
+}
+
+// keyTable shows each command beside its keys.
+type keyTable struct {
+	guigui.DefaultWidget
+	names, keys bw.Text
+}
+
+func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
+	a.AddWidget(&v.names)
+	a.AddWidget(&v.keys)
+	var names, keys []string
+	add := func(name string, texts ...string) {
+		names, keys = append(names, name), append(keys, strings.Join(texts, ", "))
+	}
+	for i, entries := range barMenus {
+		for _, e := range entries {
+			var texts []string
+			for _, k := range commands[e.id].chords(c) {
+				texts = append(texts, k.text(c))
+			}
+			if e.heading == "" && len(texts) > 0 {
+				add(menuTitles[i]+" › "+strings.TrimSuffix(commands[e.id].text, "…"), texts...)
+			}
+		}
+	}
+	bar, wheel, copies, free, resize := "F10", "Ctrl+wheel", "Ctrl+drag", "Alt+drag", "Shift+Alt+arrow keys"
+	if c.KeyBindingMode() == guigui.KeyBindingModeCommand {
+		bar, wheel, copies, free, resize = "⌃F2", "⌘wheel", "⌥drag", "⌘drag", "⌥⇧arrow keys"
+	}
+	for _, k := range [][2]string{
+		{"Next control", "Tab"},
+		{"Previous control", "Shift+Tab"},
+		{"Next pane", "F6"},
+		{"Previous pane", "Shift+F6"},
+		{"Open the menu bar", bar},
+		{"Open the menu of the tree or the canvas", "Shift+F10"},
+		{"Open, close a branch", "Right, Left"},
+		{"Next control or hard key on the canvas", "Page Down"},
+		{"Previous control or hard key on the canvas", "Page Up"},
+		{"Add the next control to the selection", "Shift+Page Down"},
+		{"Add the previous control to the selection", "Shift+Page Up"},
+		{"Add or remove a control", "Shift+click"},
+		{"Select the controls in a rectangle", "Drag from an empty place"},
+		{"Move the selection by 1 pixel", "Arrow keys"},
+		{"Move the selection by a step of the grid", "Shift+arrow keys"},
+		{"Resize a control by 1 pixel", resize},
+		{"Copy the selection", copies},
+		{"Move or resize without snapping", free},
+		{"Undo a drag before its end", "Esc"},
+		{"Zoom", wheel},
+		{"Keep an entry", "Enter"},
+		{"Put back the old entry", "Esc"},
+		{"New line in a label", "Shift+Enter"},
+		{"One more, one less in a number field", "Up, Down"},
+		{"Move an action", "Drag its row"},
+	} {
+		add(k[0], k[1])
+	}
+	for t, lines := range map[*bw.Text][]string{&v.names: names, &v.keys: keys} {
+		setNote(t, strings.Join(lines, "\n"))
+		setText(t, t.Value(), theme.ink, 1, false)
+	}
+	return nil
+}
+
+func (v *keyTable) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
+	width, _ := constraints.FixedWidth()
+	return image.Pt(width, v.names.Measure(c, guigui.Constraints{}).Y)
+}
+
+func (v *keyTable) Layout(_ *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	names, keys := b.Bounds(), b.Bounds()
+	names.Max.X -= 2 * names.Dx() / 5
+	keys.Min.X = names.Max.X
+	l.LayoutWidget(&v.names, names)
+	l.LayoutWidget(&v.keys, keys)
 }

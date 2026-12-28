@@ -3,6 +3,7 @@ package panel
 
 import (
 	"image"
+	"image/color"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
@@ -23,14 +24,15 @@ type Control struct {
 	Item    *pcf.Item       // Nil in any other file.
 	Bounds  image.Rectangle // In panel coordinates.
 	Visible image.Rectangle // The part of Bounds inside every container.
+	Depth   int             // The number of frames around it in the list. Always 0 for an Item.
 }
 
 // Place lists the controls of a panel from the bottom to the top. Each frame
 // comes before its children.
 func Place(p *ccf.Panel) []Control {
 	var placed []Control
-	var walk func(children []ccf.Child, origin image.Point, clip image.Rectangle)
-	walk = func(children []ccf.Child, origin image.Point, clip image.Rectangle) {
+	var walk func(children []ccf.Child, origin image.Point, clip image.Rectangle, depth int)
+	walk = func(children []ccf.Child, origin image.Point, clip image.Rectangle, depth int) {
 		for i := range children {
 			child := &children[i]
 			if len(placed) == Limit {
@@ -42,13 +44,13 @@ func Place(p *ccf.Panel) []Control {
 			at := origin.Add(image.Pt(int(child.X), int(child.Y)))
 			bounds := image.Rectangle{Min: at, Max: at.Add(size(child))}
 			visible := bounds.Intersect(clip)
-			placed = append(placed, Control{Child: child, Bounds: bounds, Visible: visible})
+			placed = append(placed, Control{Child: child, Bounds: bounds, Visible: visible, Depth: depth})
 			if child.Frame != nil {
-				walk(child.Frame.Children, at, visible)
+				walk(child.Frame.Children, at, visible, depth+1)
 			}
 		}
 	}
-	walk(p.Children, image.Point{}, Bounds)
+	walk(p.Children, image.Point{}, Bounds, 0)
 	return placed
 }
 
@@ -107,7 +109,7 @@ func Points(font uint8) int {
 func Draw(controls []Control, pressed, inColor bool) *image.Paletted {
 	d := drawer{
 		screen: image.NewPaletted(Bounds, Palette(inColor)), inColor: inColor,
-		pixels: map[*ccf.Icon][]uint8{}, labels: labels{},
+		pixels: map[*ccf.Icon][]uint8{}, labels: labels{}, nearest: nearest{},
 	}
 	const white = 3
 	if inColor {
@@ -135,6 +137,29 @@ type drawer struct {
 	inColor bool
 	pixels  map[*ccf.Icon][]uint8
 	labels  labels
+	nearest nearest
+}
+
+// nearest remembers the place of a colour in the palette. A label has few
+// colours, and a search for each of its pixels makes a drag slow.
+type nearest map[color.RGBA64]uint8
+
+// cached is a screen that finds its colours in nearest first.
+type cached struct {
+	*image.Paletted
+	nearest nearest
+}
+
+func (s cached) SetRGBA64(x, y int, c color.RGBA64) {
+	if !image.Pt(x, y).In(s.Rect) {
+		return
+	}
+	if index, ok := s.nearest[c]; ok {
+		s.SetColorIndex(x, y, index)
+		return
+	}
+	s.Paletted.SetRGBA64(x, y, c)
+	s.nearest[c] = s.ColorIndexAt(x, y)
 }
 
 func (d *drawer) control(c Control, icon *ccf.Icon, colors ccf.Color, name *ccf.String, font uint8) {
@@ -143,7 +168,7 @@ func (d *drawer) control(c Control, icon *ccf.Icon, colors ccf.Color, name *ccf.
 		d.icon(c, icon)
 	}
 	if points := Points(font); name != nil && points > 0 {
-		clip := d.screen.SubImage(c.Visible).(*image.Paletted)
+		clip := cached{d.screen.SubImage(c.Visible).(*image.Paletted), d.nearest}
 		d.labels.draw(clip, c.Bounds, name.Text(), points, d.screen.Palette[colors.Foreground()], 1, 1)
 	}
 }

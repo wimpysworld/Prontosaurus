@@ -1,0 +1,136 @@
+package desktop
+
+import (
+	"image"
+
+	"github.com/guigui-gui/guigui"
+	bw "github.com/guigui-gui/guigui/basicwidget"
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+)
+
+// statusbar is the line at the bottom of the window. An empty text and its
+// divider take no room.
+type statusbar struct {
+	guigui.DefaultWidget
+	open      bool   // A file is open.
+	problems  string // For example "2 problems".
+	level     int    // 0 for none, 1 for a warning, 2 for an error.
+	message   string // The last message.
+	selection string // For example "Play · 54, 138 · 40 × 24".
+	zoom      string // For example "200%".
+	model     string // For example "240 × 220".
+	list      func() // Shows the list of problems, or hides it.
+
+	labels   [5]bw.Text
+	dividers []int // The x of each one, from the last Layout.
+	count    int   // The width of the number of problems with its icon.
+}
+
+// texts returns the texts in the order of the labels, from the left.
+func (v *statusbar) texts() [5]string {
+	if !v.open {
+		return [5]string{"No file is open", v.message}
+	}
+	return [5]string{v.problems, v.message, v.selection, v.zoom, v.model}
+}
+
+func (v *statusbar) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
+	k.WriteBool(v.open)
+	k.WriteInt(v.level)
+	for _, text := range v.texts() {
+		k.WriteString(text)
+	}
+}
+
+func (v *statusbar) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
+	for i, text := range v.texts() {
+		t, clr := &v.labels[i], theme.ink
+		if !v.open || i == 1 || i == 4 {
+			clr = theme.subtle
+		}
+		if text != "" {
+			a.AddWidget(t)
+		}
+		setText(t, text, clr, 0.875, false)
+		t.SetEllipsisString("…")
+		t.SetVerticalAlign(bw.VerticalAlignMiddle)
+	}
+	return nil
+}
+
+func (v *statusbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	u, r, texts := bw.UnitSize(c), b.Bounds(), v.texts()
+	gap := u / 2
+	left, right := r.Min.X+u/3, r.Max.X-u/3
+	v.dividers = v.dividers[:0]
+	put := func(i, from, to int) {
+		l.LayoutWidget(&v.labels[i], image.Rect(from, r.Min.Y, max(from, to), r.Max.Y))
+	}
+	width := func(i int) int { return v.labels[i].Measure(c, guigui.Constraints{}).X }
+
+	if v.open {
+		left += 19 * u / 27 // The icon and its gap.
+	}
+	put(0, left, left+width(0))
+	left += width(0) + gap
+	v.count = left - r.Min.X
+	if texts[1] != "" {
+		v.dividers = append(v.dividers, left)
+	}
+	left += gap
+	for i := 4; i > 1; i-- {
+		if texts[i] == "" {
+			continue
+		}
+		if i < 4 {
+			v.dividers = append(v.dividers, right+gap)
+		}
+		from := max(right-width(i), left) // A long name must not cover the problems.
+		put(i, from, right)
+		right = from - 2*gap
+	}
+	if texts[1] != "" {
+		put(1, left, right) // It shortens first.
+	}
+}
+
+// overProblems reports whether the pointer is over the number of problems.
+func (v *statusbar) overProblems(b *guigui.WidgetBounds) bool {
+	r := b.Bounds()
+	r.Max.X = r.Min.X + v.count
+	return v.open && b.IsHitAtCursor() && image.Pt(ebiten.CursorPosition()).In(r)
+}
+
+func (v *statusbar) HandlePointingInput(_ *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
+	if !v.overProblems(b) || !inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		return guigui.HandleInputResult{}
+	}
+	v.list()
+	return guigui.HandleInputByWidget(v)
+}
+
+func (v *statusbar) CursorShape(_ *guigui.Context, b *guigui.WidgetBounds) (ebiten.CursorShapeType, bool) {
+	return ebiten.CursorShapePointer, v.overProblems(b)
+}
+
+func (v *statusbar) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	u, r := bw.UnitSize(c), b.Bounds()
+	dst.Fill(theme.bar)
+	for _, x := range v.dividers {
+		vector.FillRect(dst, float32(x), float32(r.Min.Y+(r.Dy()-u/2)/2), float32(max(1, int(c.Scale()))), float32(u/2), theme.line, false)
+	}
+	if !v.open {
+		return
+	}
+	name, clr := "ok", theme.accent.fill
+	switch v.level {
+	case 1:
+		name, clr = "warn", theme.warning.fill
+	case 2:
+		name, clr = "error", theme.failure.fill
+	}
+	size := 14 * u / 27
+	drawIcon(c, dst, name, image.Pt(r.Min.X+u/3, r.Min.Y+(r.Dy()-size)/2), size, clr)
+}

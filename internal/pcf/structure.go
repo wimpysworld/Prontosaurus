@@ -2,6 +2,7 @@ package pcf
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -291,6 +292,49 @@ func (f *File) MoveItem(p *Page, i *Item, to int) []func() {
 	return undo
 }
 
+// OrderItems puts the entries of items in p.Items in the order of items. Each
+// other entry keeps its place, but a frame that would then come before one of
+// its items goes directly after the last of them. The caller gives entries only.
+func (f *File) OrderItems(p *Page, items []*Item) ([]func(), error) {
+	list := slices.Clone(p.Items)
+	next := 0
+	for n, r := range p.Items {
+		if slices.Contains(items, r.Target) {
+			list[n] = p.Items[indexOf(p.Items, items[next])]
+			next++
+		}
+	}
+	// after returns the last index of an item that comes after its frame, or -1.
+	after := func(n int) int {
+		if list[n].Target != nil {
+			for last := len(list) - 1; last > n; last-- {
+				if indexOf(list[n].Target.Items, list[last].Target) >= 0 {
+					return last
+				}
+			}
+		}
+		return -1
+	}
+	// A frame can hold a frame, so a move can make another one necessary.
+	for range list {
+		sorted := true
+		for n := range list {
+			if to := after(n); to >= 0 {
+				r := list[n]
+				list = slices.Insert(slices.Delete(list, n, n+1), to, r)
+				sorted = false
+			}
+		}
+		if sorted {
+			var undo []func()
+			change(&undo, &p.Items)
+			p.Items = list
+			return undo, nil
+		}
+	}
+	return nil, errors.New("the frames of this page do not allow another order")
+}
+
 func indexOf(items []Ref[Item], i *Item) int {
 	return slices.IndexFunc(items, func(r Ref[Item]) bool { return r.Target == i })
 }
@@ -401,6 +445,14 @@ func copyPart[T any, P recorder[T]](f *File, part *T, fill func(*copier, *T)) (*
 	c := &copier{made: map[any]any{}}
 	r := Ref[T]{Target: part}
 	dup[T, P](c, &r, func(n *T) { fill(c, n) })
+	c.link()
+	var undo []func()
+	f.include(&undo, &c.added)
+	return r.Target, undo
+}
+
+// link points each copied action to the copies of its targets.
+func (c *copier) link() {
 	for _, made := range c.made {
 		if a, ok := made.(*Action); ok {
 			retarget(c, &a.Device)
@@ -408,9 +460,80 @@ func copyPart[T any, P recorder[T]](f *File, part *T, fill func(*copier, *T)) (*
 			retarget(c, &a.Button)
 		}
 	}
-	var undo []func()
+}
+
+func (c *copier) items(items []*Item) []*Item {
+	copies := make([]*Item, len(items))
+	for n, i := range items {
+		r := Ref[Item]{Target: i}
+		dup(c, &r, c.item)
+		copies[n] = r.Target
+	}
+	return copies
+}
+
+// CloneItems returns copies of items that are in no file, for PasteItems. No
+// edit of the file changes them.
+func CloneItems(items []*Item) []*Item {
+	c := &copier{made: map[any]any{}}
+	copies := c.items(items)
+	c.link()
+	return copies
+}
+
+// PasteItems puts copies of the items from CloneItems on top of a page. It
+// leaves out each action whose target is no longer in the file, and returns the
+// number of them.
+func (f *File) PasteItems(d *Device, p *Page, items []*Item) (pasted []*Item, left int, undo []func()) {
+	c := &copier{made: map[any]any{}}
+	pasted = c.items(items)
+	lost := func(r Ref[Action]) bool {
+		a := r.Target
+		if a == nil {
+			return true
+		}
+		switch a.Kind {
+		case ActionButtonAlias:
+			if _, ok := c.made[a.Button.Target]; ok {
+				a.Device.Target = d
+			} else if !slices.Contains(f.Items, a.Button.Target) {
+				return true
+			}
+		case ActionJump:
+			if !slices.Contains(f.Pages, a.Page.Target) {
+				return true
+			}
+		case ActionKeyAlias:
+		default:
+			return false
+		}
+		return !slices.Contains(f.Devices, a.Device.Target)
+	}
+	for _, made := range c.made {
+		if l, ok := made.(*ActionList); ok {
+			n := len(l.Actions)
+			l.Actions = slices.DeleteFunc(l.Actions, lost) // Nothing else has the new list.
+			left += n - len(l.Actions)
+		}
+	}
+	c.link()
 	f.include(&undo, &c.added)
-	return r.Target, undo
+	// The deletion of the last user of an image removed it from the table.
+	var images []*Bitmap
+	for _, i := range c.added.Items {
+		for _, r := range append([]Ref[Bitmap]{i.BitmapNormal, i.BitmapPressed}, i.Bitmaps...) {
+			if b := r.Target; b != nil && !slices.Contains(f.Bitmaps, b) && !slices.Contains(images, b) {
+				images = append(images, b)
+			}
+		}
+	}
+	grow(&undo, &f.Bitmaps, images)
+	var refs []Ref[Item]
+	for _, i := range pasted {
+		refs = append(refs, Ref[Item]{Target: i})
+	}
+	grow(&undo, &p.Items, refs)
+	return pasted, left, undo
 }
 
 func retarget[T any](c *copier, r *Ref[T]) {
@@ -434,14 +557,20 @@ func (f *File) CopyPage(d *Device, p *Page) (*Page, []func()) {
 	return n, undo
 }
 
-// CopyItem puts a copy after an item, also in the frame that holds the item.
-func (f *File) CopyItem(p *Page, i *Item) (*Item, []func()) {
-	n, undo := copyPart(f, i, (*copier).item)
-	for _, list := range p.holders(i) {
-		change(&undo, list)
-		*list = slices.Insert(slices.Clone(*list), indexOf(*list, i)+1, Ref[Item]{Target: n})
+// CopyItem puts a copy after each item, also in the frame that holds the item.
+func (f *File) CopyItem(p *Page, items ...*Item) ([]*Item, []func()) {
+	c := &copier{made: map[any]any{}}
+	copies := c.items(items)
+	c.link()
+	var undo []func()
+	f.include(&undo, &c.added)
+	for n, i := range items {
+		for _, list := range p.holders(i) {
+			change(&undo, list)
+			*list = slices.Insert(slices.Clone(*list), indexOf(*list, i)+1, Ref[Item]{Target: copies[n]})
+		}
 	}
-	return n, undo
+	return copies, undo
 }
 
 // DeleteDevice deletes a device with everything that only it uses, and each

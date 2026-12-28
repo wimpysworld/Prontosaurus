@@ -49,14 +49,14 @@ func TestFailSaveDuringClose(t *testing.T) {
 	}
 	w.answerSave()
 	if w.loading == nil {
-		t.Fatalf("no save started: %s", w.failure)
+		t.Fatalf("no save started: %s", w.notice.text)
 	}
 	w.finish(<-w.loading)
 
 	if w.quit {
 		t.Error("the window closed after a failed save")
 	}
-	if w.failure == "" {
+	if w.notice.title == "" {
 		t.Error("the window does not show the failure")
 	}
 	if w.doc.File() != file || w.doc.Path != path || !w.doc.Changed || w.doc.Name(button) != "Edited" {

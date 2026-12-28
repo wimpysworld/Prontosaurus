@@ -1,0 +1,248 @@
+package desktop
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+
+	"github.com/guigui-gui/guigui"
+	bw "github.com/guigui-gui/guigui/basicwidget"
+	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"github.com/wimpysworld/Prontosaurus/internal/document"
+)
+
+// showsRemote reports whether the canvas has something to draw.
+func showsRemote(d *document.Document) bool { return !d.Shown.IsZero() || !d.Device.IsZero() }
+
+// remoteKey is a hard key on the canvas.
+type remoteKey struct {
+	document.HardKey
+	native image.Rectangle // Its place on the outline. Empty for a row of the card.
+	sign   string
+	bounds image.Rectangle // In device pixels from the corner of screen.
+}
+
+func (k *remoteKey) actions() string {
+	switch k.Actions {
+	case 0:
+		return "No actions"
+	case 1:
+		return "1 action"
+	}
+	return fmt.Sprintf("%d actions", k.Actions)
+}
+
+// keyCard lists the keys that have no place on the outline.
+type keyCard struct {
+	title, detail bw.Text
+	names, counts guigui.WidgetSlice[*bw.Text]
+	bounds, rows  image.Rectangle // As remoteKey.bounds. Empty without such keys.
+}
+
+// buildKeys finds the keys to show: those of the outline in its order, and then
+// the rows of the card.
+func (v *screen) buildKeys(c *guigui.Context, a *guigui.ChildAdder) {
+	v.keys, v.placed = v.keys[:0], 0
+	if !v.plain {
+		rest := v.doc.HardKeys()
+		for _, p := range v.doc.Outline().Keys {
+			for i, k := range rest {
+				if k.ID == p.ID {
+					v.keys = append(v.keys, remoteKey{HardKey: k, native: p.Bounds, sign: p.Sign})
+					rest = append(rest[:i:i], rest[i+1:]...)
+					break
+				}
+			}
+		}
+		v.placed = len(v.keys)
+		for _, k := range rest {
+			v.keys = append(v.keys, remoteKey{HardKey: k})
+		}
+	}
+
+	loose, card := v.keys[v.placed:], &v.card
+	card.names.SetLen(len(loose))
+	card.counts.SetLen(len(loose))
+	if len(loose) == 0 {
+		return
+	}
+	add := func(t *bw.Text) {
+		a.AddWidget(t)
+		c.SetPassthrough(t, true)
+	}
+	add(&card.title)
+	add(&card.detail)
+	setText(&card.title, "Keys without a place", theme.ink, 1, true)
+	setNote(&card.detail, "The drawing does not show these keys.")
+	card.detail.SetScale(0.875)
+	for i, k := range loose {
+		name, count, subtle := card.names.At(i), card.counts.At(i), theme.subtle
+		if k.List == v.doc.List { // Subtle ink is too weak on the wash.
+			subtle = theme.ink
+		}
+		add(name)
+		add(count)
+		setText(name, k.Name, theme.ink, 1, false)
+		name.SetEllipsisString("…")
+		name.SetVerticalAlign(bw.VerticalAlignMiddle)
+		setText(count, k.actions(), subtle, 0.875, false)
+		count.SetHorizontalAlign(bw.HorizontalAlignEnd)
+		count.SetVerticalAlign(bw.VerticalAlignMiddle)
+	}
+}
+
+// arrange chooses the zoom and finds the place of each part. room is the size
+// of the area that shows the canvas.
+func (v *screen) arrange(c *guigui.Context, room image.Point) {
+	u := bw.UnitSize(c)
+	pad := u / 2
+	drawing, at := v.doc.Screen.Rect.Size(), image.Point{}
+	if !v.plain {
+		o := v.doc.Outline()
+		drawing, at = o.Size, o.Screen
+	}
+	if v.fit {
+		v.zoom = 1
+		native := drawing.Mul(v.pixel(c))
+		v.zoom = max(1, min((room.X-2*pad)/native.X, (room.Y-2*pad)/native.Y, maxZoom))
+	}
+	pixel := v.pixel(c)
+
+	block, card := drawing.Mul(pixel), &v.card
+	remote := block
+	card.bounds, card.rows = image.Rectangle{}, image.Rectangle{}
+	if loose := len(v.keys) - v.placed; loose > 0 {
+		in, gap := u/3, 3*u/4
+		width := 220 * u / 27
+		inside := guigui.FixedWidthConstraints(width - 2*in)
+		top := in + card.title.Measure(c, inside).Y + card.detail.Measure(c, inside).Y + 2*u/9
+		card.rows = image.Rect(in, top, width-in, top+loose*u)
+		card.bounds = image.Rect(0, 0, width, card.rows.Max.Y+in)
+		by := image.Pt(remote.X+gap, 0)
+		block = image.Pt(by.X+width, max(remote.Y, card.bounds.Dy()))
+		if block.X+2*pad > room.X {
+			by = image.Pt((remote.X-width)/2, remote.Y+gap)
+			block = image.Pt(remote.X, by.Y+card.bounds.Dy())
+		}
+		card.bounds, card.rows = card.bounds.Add(by), card.rows.Add(by)
+	}
+
+	corner := image.Pt(max(pad, (room.X-block.X)/2), max(pad, (room.Y-block.Y)/2))
+	v.size = image.Pt(max(room.X, corner.X+block.X+pad), max(room.Y, corner.Y+block.Y+pad))
+	v.remote = image.Rectangle{Min: corner, Max: corner.Add(remote)}
+	v.corner = corner.Add(at.Mul(pixel))
+	card.bounds, card.rows = card.bounds.Add(corner), card.rows.Add(corner)
+	for i := range v.keys {
+		k := &v.keys[i]
+		if i < v.placed {
+			k.bounds = scaled(k.native, corner, pixel)
+			continue
+		}
+		k.bounds = card.rows
+		k.bounds.Min.Y += (i - v.placed) * u
+		k.bounds.Max.Y = k.bounds.Min.Y + u
+	}
+}
+
+// scaled returns the device pixels of a rectangle of native pixels.
+func scaled(r image.Rectangle, origin image.Point, pixel int) image.Rectangle {
+	return image.Rectangle{Min: origin.Add(r.Min.Mul(pixel)), Max: origin.Add(r.Max.Mul(pixel))}
+}
+
+func (v *screen) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	l.LayoutWidget(&v.tip, b.Bounds())
+	l.LayoutWidget(&v.label, v.labelBounds(c, b))
+	at := b.Bounds().Min
+	if v.doc.Shown.IsZero() {
+		glass := v.glass(c, b)
+		l.LayoutWidget(&v.note, glass.Inset(bw.UnitSize(c)/2))
+	}
+	if v.placed == len(v.keys) {
+		return
+	}
+	u, card := bw.UnitSize(c), &v.card
+	text := card.rows.Add(at)
+	text.Min.Y = card.bounds.Add(at).Min.Y + u/3
+	for _, t := range []*bw.Text{&card.title, &card.detail} {
+		text.Max.Y = text.Min.Y + t.Measure(c, guigui.FixedWidthConstraints(text.Dx())).Y
+		l.LayoutWidget(t, text)
+		text.Min.Y = text.Max.Y
+	}
+	for i, k := range v.keys[v.placed:] {
+		name, count := k.bounds.Add(at), k.bounds.Add(at)
+		count.Max.X -= 8 * u / 27
+		count.Min.X = count.Max.X - card.counts.At(i).Measure(c, guigui.Constraints{}).X
+		name.Min.X += (4 + 18 + 6) * u / 27
+		name.Max.X = count.Min.X - 2*u/9
+		l.LayoutWidget(card.names.At(i), name)
+		l.LayoutWidget(card.counts.At(i), count)
+	}
+}
+
+// glass returns the place of the screen of the remote.
+func (v *screen) glass(c *guigui.Context, b *guigui.WidgetBounds) image.Rectangle {
+	return scaled(v.doc.Screen.Rect, v.origin(b), v.pixel(c))
+}
+
+// box draws a rectangle with round corners. The widths of the lines are in
+// whole pixels of the display where possible, so that they stay sharp.
+func box(c *guigui.Context, dst *ebiten.Image, r image.Rectangle, fill, edge color.Color, radius int, width float64) {
+	if fill != nil {
+		basicwidgetdraw.DrawRoundedRect(c, dst, r, fill, radius)
+	}
+	basicwidgetdraw.DrawRoundedRectBorder(c, dst, r, edge, edge, radius, float32(width), basicwidgetdraw.RoundedRectBorderTypeRegular)
+}
+
+// drawRemote draws the outline, its keys and the card.
+func (v *screen) drawRemote(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	at, pixel, line := b.Bounds().Min, v.pixel(c), margin(c)/4
+	box(c, dst, v.remote.Add(at), theme.chrome, theme.edge, v.doc.Outline().Radius*pixel, 1.5*c.DeviceScale())
+	box(c, dst, v.glass(c, b).Inset(-5*pixel), theme.bar, theme.edge, 4*pixel, float64(line))
+
+	var selected image.Rectangle
+	for i, k := range v.keys[:v.placed] {
+		r, fill := k.bounds.Add(at), theme.raised
+		switch {
+		case k.List == v.doc.List:
+			fill, selected = theme.selection.wash, r
+		case i == v.over:
+			fill = theme.hover
+		}
+		box(c, dst, r, fill, theme.edge, 5*pixel, float64(line))
+		size := min(r.Dx(), r.Dy(), 22*pixel) * 62 / 100
+		drawIcon(c, dst, k.sign, r.Min.Add(r.Size().Sub(image.Pt(size, size)).Div(2)), size, theme.ink)
+		if k.Actions > 0 {
+			x, y := float32(r.Max.X)-4.5*float32(pixel), float32(r.Min.Y)+4.5*float32(pixel)
+			radius := float32(math.Max(2.2*float64(pixel), 3*float64(line)))
+			vector.FillCircle(dst, x, y, radius+float32(line), theme.raised, true)
+			vector.FillCircle(dst, x, y, radius, theme.accent.fill, true)
+		}
+	}
+	if !selected.Empty() { // It comes last, because it can reach the next key.
+		box(c, dst, selected.Inset(-3*line), nil, theme.selection.fill, 5*pixel+3*line, float64(2*line))
+	}
+	if v.placed == len(v.keys) {
+		return
+	}
+
+	u, rows := bw.UnitSize(c), v.card.rows.Add(at)
+	box(c, dst, v.card.bounds.Add(at), theme.chrome, theme.line, u/3, float64(line))
+	basicwidgetdraw.DrawRoundedRect(c, dst, rows, theme.paper, 2*u/9)
+	for i, k := range v.keys[v.placed:] {
+		r := k.bounds.Add(at)
+		switch {
+		case k.List == v.doc.List:
+			basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.selection.wash, 2*u/9)
+		case v.placed+i == v.over:
+			basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.rowHover, 2*u/9)
+		}
+		r.Min.X += 4 * u / 27
+		r.Max.X = r.Min.X + 2*u/3
+		drawIconIn(c, dst, "key", r, theme.ink)
+	}
+	box(c, dst, rows, nil, theme.edge, 2*u/9, float64(line))
+}

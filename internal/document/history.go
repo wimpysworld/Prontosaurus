@@ -33,7 +33,7 @@ func (d *Document) edited(from, to Selection, undo changes) {
 	d.last++
 	d.history = append(d.history[:d.done:d.done], edit{undo, from, to, d.last})
 	d.done++
-	d.moving = ID{}
+	d.moving, d.waits = drag{}, false
 	d.refresh()
 }
 
@@ -46,8 +46,18 @@ func (d *Document) refresh() {
 	d.Changed = d.Edits != d.saved
 	d.diagnostics = d.format.validate()
 	d.Rows = d.format.rows()
-	d.Controls = d.format.place(d.Panel)
+	d.placeShown()
 	d.draw()
+}
+
+// takeBack removes the step of a gesture, and brings back the steps that were
+// undone before it.
+func (d *Document) takeBack(to Selection) {
+	d.done--
+	d.history[d.done].undo.back()
+	d.history = d.moving.history
+	d.Selection, d.moving, d.Message = to, drag{}, ""
+	d.refresh()
 }
 
 // CanUndo reports whether the history has an edit to undo.
@@ -64,8 +74,9 @@ func (d *Document) Undo() {
 	d.done--
 	e := d.history[d.done]
 	e.undo.back()
-	d.Selection, d.moving = e.from, ID{}
+	d.Selection, d.moving, d.waits = e.from, drag{}, false
 	d.refresh()
+	d.Message = "Undid the last change"
 }
 
 // Redo makes the edit of the last undo again.
@@ -78,6 +89,7 @@ func (d *Document) Redo() {
 	for _, change := range e.undo {
 		change()
 	}
-	d.Selection, d.moving = e.to, ID{}
+	d.Selection, d.moving, d.waits = e.to, drag{}, false
 	d.refresh()
+	d.Message = "Made the change again"
 }

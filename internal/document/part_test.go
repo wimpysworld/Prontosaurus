@@ -109,7 +109,7 @@ func TestEditCopiedButton(t *testing.T) {
 		name    string
 		size    [2]uint16
 		pixels  [4][]uint8
-		actions []string
+		actions []StepText
 	}
 	read := func(f *ccf.File, c ccf.Child) content {
 		b := c.Button
@@ -212,7 +212,7 @@ func TestCopyIntoFullFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(data, filepath.Join(t.TempDir(), "full.pcf")); err != nil {
+	if err := Save(data, filepath.Join(t.TempDir(), "full.pcf"), nil); err != nil {
 		t.Error(err)
 	}
 }

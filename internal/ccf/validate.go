@@ -42,6 +42,14 @@ type Diagnostic struct {
 	Object  any
 	Path    string // The names that lead to Object.
 	Message string
+
+	// The window shows these. Path and Message are the technical detail.
+	Text   string // The problem in plain words.
+	Fix    string // What the person can do.
+	Place  string // For example "TV › Main › Play".
+	Key    int    // The number of a hard key of a Classic device, from 1, or 0.
+	Action int    // The number of the action, from 1, or 0.
+	Within any    // What to select when Object has no place of its own, or nil.
 }
 
 func (d Diagnostic) String() string { return d.Path + ": " + d.Message }
@@ -85,22 +93,48 @@ func onlyFaults(diagnostics []Diagnostic) []Diagnostic {
 	return faults
 }
 
+// WholeFile is the place of a problem that no item has.
+const WholeFile = "The file"
+
+// NoFix is the correction of a problem that a save keeps as it is.
+const NoFix = "No correction is needed."
+
+// PlaceIn adds an item to the place that contains it. An item without a name
+// has its kind and its number.
+func PlaceIn(parent, kind string, number int, name string) string {
+	const longest = 64 // A damaged file can have a very long name.
+	text := []rune(strings.TrimSpace(strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(name)))
+	label := string(text[:min(len(text), longest)])
+	if label == "" {
+		label = fmt.Sprintf("%s%s %d", strings.ToUpper(kind[:1]), kind[1:], number)
+	}
+	if parent != "" {
+		label = parent + " › " + label
+	}
+	return label
+}
+
 // owner is the control that a diagnostic names.
 type owner struct {
 	object any
 	path   string
+	place  string  // The same in plain words.
 	device *Device // The device that contains the control, if any.
+	key    int     // As in Diagnostic, and action too.
+	action int
 }
 
-func (o owner) child(object any, kind string, name *String) owner {
-	label := kind
+// child uses the number when the control has no name.
+func (o owner) child(object any, kind string, number int, name *String) owner {
+	label, text := kind, ""
 	if name != nil && len(name.Raw) > 0 {
-		label = fmt.Sprintf("%s %q", kind, name.Text())
+		text = name.Text()
+		label = fmt.Sprintf("%s %q", kind, text)
 	}
 	if o.path != "" {
 		label = o.path + " > " + label
 	}
-	return owner{object, label, o.device}
+	return owner{object: object, path: label, place: PlaceIn(o.place, kind, number, text), device: o.device}
 }
 
 type ownedActions struct {
@@ -120,28 +154,39 @@ type checker struct {
 	actions []ownedActions
 }
 
-func (c *checker) report(s Severity, o owner, format string, args ...any) {
-	c.diagnostics = append(c.diagnostics, Diagnostic{s, o.object, o.path, fmt.Sprintf(format, args...)})
+// report takes the problem and the correction in plain words, and then the
+// technical detail.
+func (c *checker) report(s Severity, o owner, text, fix, format string, args ...any) {
+	place := o.place
+	if o.action > 0 {
+		place = fmt.Sprintf("%s, action %d", place, o.action)
+	}
+	c.diagnostics = append(c.diagnostics, Diagnostic{
+		Severity: s, Object: o.object, Path: o.path, Message: fmt.Sprintf(format, args...),
+		Text: text, Fix: fix, Place: place, Key: o.key, Action: o.action,
+	})
 }
 
 // check returns the diagnostics, and the encoded file when it has no fault.
 func (f *File) check() ([]Diagnostic, []byte) {
 	c := &checker{file: f, placed: map[any]bool{}, home: map[any]*Device{}}
-	file := owner{path: "file"}
+	file := owner{path: "file", place: WholeFile}
 	if f.StoredCRC != f.ComputeCRC() {
-		c.report(Fault, file, "The checksum does not match, so the file is damaged. Open a good copy.")
+		c.report(Fault, file, "The file does not match its own check value, so it is damaged.", "Open a good copy of the file.",
+			"The checksum does not match, so the file is damaged. Open a good copy.")
 	}
 	if f.Header.Capability != ru940Capability && !f.HasColor() {
-		c.report(Fault, file, "The header has the model code 0x%08x, not 0x%08x or 0x%08x. Open a file for an RU940, an RU970 or a TSU6000.", f.Header.Capability, ru940Capability, colorCapability)
+		c.report(Fault, file, "The file is for a remote that Prontosaurus does not know.", "Open a file for a TS1000, RU890, RU940, RU970 or TSU6000.",
+			"The header has the model code 0x%08x, not 0x%08x or 0x%08x. Open a file for an RU940, an RU970 or a TSU6000.", f.Header.Capability, ru940Capability, colorCapability)
 	}
 	c.name(file, "version", f.Header.Version)
 	c.devices("home", f.Header.FirstHome)
 	c.devices("device", f.Header.FirstDevice)
 	c.devices("macro group", f.Header.FirstMacro)
-	c.panels(owner{path: "macro editor"}, f.Header.MacroPanel)
-	for t := f.Header.FirstTimer; t != nil && !c.placed[t]; t = t.Next {
+	c.panels(owner{path: "macro editor", place: "Macro editor"}, f.Header.MacroPanel)
+	for t, n := f.Header.FirstTimer, 1; t != nil && !c.placed[t]; t, n = t.Next, n+1 {
 		c.placed[t] = true
-		c.actions = append(c.actions, ownedActions{owner{object: t, path: "timer"}, []Action{t.StartAction, t.EndAction}})
+		c.actions = append(c.actions, ownedActions{owner{}.child(t, "timer", n, nil), []Action{t.StartAction, t.EndAction}})
 	}
 	// An action can point to a control that the walk finds later.
 	for _, owned := range c.actions {
@@ -152,23 +197,29 @@ func (f *File) check() ([]Diagnostic, []byte) {
 	}
 
 	data, err := f.encode()
+	needs := fmt.Sprintf("The file needs %d KiB", (len(data)+1023)/1024)
+	const smaller = "Remove images or controls."
 	switch size, color := len(data), f.HasColor(); {
 	case err != nil:
-		c.report(Fault, file, "%v. Open the file again, and change only positions and sizes.", err)
+		c.report(Fault, file, "This edit moves data that Prontosaurus does not know.", "Open the file again, and change only positions and sizes.",
+			"%v. Open the file again, and change only positions and sizes.", err)
 	case !color && size > RU940Memory:
-		c.report(Fault, file, "The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", size, RU940Memory)
+		c.report(Fault, file, fmt.Sprintf("%s, and an RU940 holds %d KiB.", needs, RU940Memory/1024), smaller,
+			"The configuration needs %d bytes, and an RU940 holds %d. Remove images or controls.", size, RU940Memory)
 	case color && size > TSU6000Memory:
-		c.report(Fault, file, "The configuration needs %d bytes, and a TSU6000 holds %d. Remove images or controls.", size, TSU6000Memory)
+		c.report(Fault, file, fmt.Sprintf("%s, and a TSU6000 holds %d KiB.", needs, TSU6000Memory/1024), smaller,
+			"The configuration needs %d bytes, and a TSU6000 holds %d. Remove images or controls.", size, TSU6000Memory)
 	case color && size > RU970Memory:
-		c.report(Warning, file, "The configuration needs %d bytes, and an RU970 holds %d. It fits only a TSU6000. For an RU970, remove images or controls.", size, RU970Memory)
+		c.report(Warning, file, "The file fits a TSU6000, but it is too large for an RU970.", "For an RU970, remove images or controls.",
+			"The configuration needs %d bytes, and an RU970 holds %d. It fits only a TSU6000. For an RU970, remove images or controls.", size, RU970Memory)
 	}
 	return c.diagnostics, data
 }
 
 func (c *checker) devices(kind string, d *Device) {
-	for ; d != nil && !c.placed[d]; d = d.Next {
+	for n := 1; d != nil && !c.placed[d]; d, n = d.Next, n+1 {
 		c.placed[d] = true
-		o := owner{device: d}.child(d, kind, d.Name)
+		o := owner{device: d}.child(d, kind, n, d.Name)
 		c.name(o, "name", d.Name)
 		c.name(o, "left key name", d.LeftKeyName)
 		c.name(o, "right key name", d.RightKeyName)
@@ -178,17 +229,21 @@ func (c *checker) devices(kind string, d *Device) {
 		c.icon(o, d.IconSelected)
 		c.list(o, d.Actions)
 		for i, name := range c.file.KeyNames() {
-			c.list(owner{d, o.path + " > " + name + " key", d}, d.Keys[i])
+			key := o
+			key.path += " > " + name + " key"
+			key.place += " › " + strings.ToUpper(name[:1]) + name[1:] + " key"
+			key.key = i + 1
+			c.list(key, d.Keys[i])
 		}
 		c.panels(o, d.FirstPanel)
 	}
 }
 
 func (c *checker) panels(parent owner, p *Panel) {
-	for ; p != nil && !c.placed[p]; p = p.Next {
+	for n := 1; p != nil && !c.placed[p]; p, n = p.Next, n+1 {
 		c.placed[p] = true
 		c.home[p] = parent.device
-		o := parent.child(p, "panel", p.Name)
+		o := parent.child(p, "panel", n, p.Name)
 		c.name(o, "name", p.Name)
 		c.children(o, p.Children, PanelWidth, PanelHeight)
 	}
@@ -196,30 +251,34 @@ func (c *checker) panels(parent owner, p *Panel) {
 
 func (c *checker) children(parent owner, children []Child, width, height int) {
 	if len(children) > maxCount {
-		c.report(Fault, parent, "It has %d controls, and the limit is %d. Remove some controls.", len(children), maxCount)
+		c.report(Fault, parent, fmt.Sprintf("It has %d controls, and the limit is %d.", len(children), maxCount), "Remove some controls.",
+			"It has %d controls, and the limit is %d. Remove some controls.", len(children), maxCount)
 	}
 	for i := range children {
 		child := &children[i]
 		var o owner
 		var w, h uint16
 		if (child.Frame != nil && child.Type != ChildFrame) || (child.Button != nil && child.Type != ChildButton) {
-			c.report(Fault, parent, "Control %d has the wrong type, so a save loses it. Open the file again.", i+1)
+			c.report(Fault, parent, "A control has the wrong type, so a save loses it.", "Open the file again.",
+				"Control %d has the wrong type, so a save loses it. Open the file again.", i+1)
 		}
 		switch {
 		case child.Frame != nil:
-			o = parent.child(child.Frame, "frame", child.Frame.Name)
+			o = parent.child(child.Frame, "frame", i+1, child.Frame.Name)
 			w, h = child.Frame.Width, child.Frame.Height
 			c.frame(o, child.Frame)
 		case child.Button != nil:
-			o = parent.child(child.Button, "button", child.Button.Name)
+			o = parent.child(child.Button, "button", i+1, child.Button.Name)
 			w, h = child.Button.Width, child.Button.Height
 			c.button(o, child.Button)
 		default:
-			c.report(Warning, parent, "Control %d is empty.", i+1)
+			c.report(Warning, parent, fmt.Sprintf("Control %d is empty.", i+1), "Prontosaurus cannot change an empty control.",
+				"Control %d is empty.", i+1)
 			continue
 		}
 		if x, y := int(child.X), int(child.Y); x < 0 || y < 0 || x+int(w) > width || y+int(h) > height {
-			c.report(Warning, o, "It extends outside its %dx%d container. Move it or make it smaller.", width, height)
+			c.report(Warning, o, "It crosses the edge of the panel or frame that contains it.", "Move it, or make it smaller.",
+				"It extends outside its %dx%d container. Move it or make it smaller.", width, height)
 		}
 	}
 }
@@ -252,7 +311,8 @@ func (c *checker) button(o owner, b *Button) {
 
 func (c *checker) name(o owner, field string, s *String) {
 	if s != nil && len(s.Raw) > maxCount {
-		c.report(Fault, o, "The %s has %d characters, and the limit is %d. Shorten it.", field, len(s.Raw), maxCount)
+		c.report(Fault, o, fmt.Sprintf("The %s has %d characters, and the limit is %d.", plain(field), len(s.Raw), maxCount), "Shorten it.",
+			"The %s has %d characters, and the limit is %d. Shorten it.", field, len(s.Raw), maxCount)
 	}
 }
 
@@ -261,10 +321,12 @@ func (c *checker) icon(o owner, i *Icon) {
 		return
 	}
 	if !i.Supported() || i.HasColor() && !c.file.HasColor() {
-		c.report(Warning, o, "An image has the type 0x%04x, which Prontosaurus cannot show. It is saved unchanged.", i.Type)
+		c.report(Warning, o, "Prontosaurus cannot show an image of this item.", NoFix+" A save keeps the image.",
+			"An image has the type 0x%04x, which Prontosaurus cannot show. It is saved unchanged.", i.Type)
 	}
 	if fixedSizes[kindIcon]+len(i.Data) > maxSize {
-		c.report(Fault, o, "An image needs %d bytes, and the limit is %d. Use a smaller image.", len(i.Data), maxSize-fixedSizes[kindIcon])
+		c.report(Fault, o, "An image is too large for the file.", "Use a smaller image.",
+			"An image needs %d bytes, and the limit is %d. Use a smaller image.", len(i.Data), maxSize-fixedSizes[kindIcon])
 	}
 }
 
@@ -273,21 +335,38 @@ func (c *checker) list(o owner, l *ActionList) {
 		return
 	}
 	if len(l.Actions) > maxCount {
-		c.report(Fault, o, "It has %d actions, and the limit is %d. Remove some actions.", len(l.Actions), maxCount)
+		c.report(Fault, o, fmt.Sprintf("It has %d actions, and the limit is %d.", len(l.Actions), maxCount), "Remove some actions.",
+			"It has %d actions, and the limit is %d. Remove some actions.", len(l.Actions), maxCount)
 	}
 	c.actions = append(c.actions, ownedActions{o, l.Actions})
 }
 
+// plain returns the words of the window for a target or a field.
+func plain(name string) string {
+	switch name {
+	case "key":
+		return "hard key"
+	case "IR code":
+		return "infrared code"
+	case "IR code name":
+		return "name of the infrared code"
+	}
+	return name
+}
+
 func (c *checker) checkActions(owned ownedActions) {
 	for i := range owned.actions {
-		a := &owned.actions[i]
+		a, o := &owned.actions[i], owned.owner
+		o.action = i + 1
 		missing := func(target string) {
-			c.report(Fault, owned.owner, "Action %d points to a %s that does not exist. Choose another %s or remove the action.", i+1, target, target)
+			c.report(Fault, o, fmt.Sprintf("The %s of action %d is not in the file.", plain(target), i+1), fmt.Sprintf("Choose another %s, or delete the action.", plain(target)),
+				"Action %d points to a %s that does not exist. Choose another %s or remove the action.", i+1, target, target)
 		}
 		// Tonto replaces the device of such an action when it saves.
 		checkDevice := func(target string, home *Device) {
 			if home != a.Device {
-				c.report(Warning, owned.owner, "Action %d names a device that does not contain its %s. Choose the %s again.", i+1, target, target)
+				c.report(Warning, o, fmt.Sprintf("Action %d names the wrong device for its %s.", i+1, target), fmt.Sprintf("Choose the %s again.", target),
+					"Action %d names a device that does not contain its %s. Choose the %s again.", i+1, target, target)
 			}
 		}
 		switch a.Type {
@@ -296,9 +375,10 @@ func (c *checker) checkActions(owned ownedActions) {
 				missing("IR code")
 				continue
 			}
-			c.name(owned.owner, "IR code name", a.IRCode.Name)
+			c.name(o, "IR code name", a.IRCode.Name)
 			if fixedSizes[kindIRCode]+len(a.IRCode.stored(c.file.HasColor())) > maxIR {
-				c.report(Fault, owned.owner, "The IR code of action %d is too long. Shorten it.", i+1)
+				c.report(Fault, o, fmt.Sprintf("The infrared code of action %d is too long.", i+1), "Use a shorter code.",
+					"The IR code of action %d is too long. Shorten it.", i+1)
 			}
 		case ActionTimer:
 			if !c.placed[a.Timer] {
@@ -329,7 +409,8 @@ func (c *checker) checkActions(owned ownedActions) {
 			}
 		case ActionDelay, ActionBeep:
 		default:
-			c.report(Warning, owned.owner, "Action %d has the unknown type %d. It is saved unchanged.", i+1, a.Type)
+			c.report(Warning, o, fmt.Sprintf("Prontosaurus does not know what action %d does.", i+1), NoFix+" A save keeps the action.",
+				"Action %d has the unknown type %d. It is saved unchanged.", i+1, a.Type)
 		}
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
 // maxFrames is the limit for frames inside frames. Real files have none.
@@ -54,7 +56,7 @@ func Decode(data []byte) (*File, error) {
 	}
 	source := members[xmlName]
 	if source == nil {
-		return nil, errors.New("pcf: the archive has no ConfigEdit.xml")
+		return nil, fmt.Errorf("%w: pcf: the archive has no ConfigEdit.xml", ccf.ErrOtherFile)
 	}
 	if source.err != nil {
 		return nil, fmt.Errorf("pcf: ConfigEdit.xml is damaged: %w", source.err)

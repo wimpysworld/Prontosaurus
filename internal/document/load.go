@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
@@ -24,6 +24,7 @@ const (
 type Configuration struct {
 	format      format
 	path        string
+	disk        []byte // The content of the file at path.
 	diagnostics []ccf.Diagnostic
 }
 
@@ -33,35 +34,34 @@ func Load(path string) (Configuration, error) {
 	if err != nil {
 		return Configuration{}, err
 	}
-	return decode(data, path)
+	c, err := decode(data, path)
+	c.disk = data
+	return c, err
 }
+
+// The kinds of Classic file. Any other kind in models is the type of a Pronto NG
+// variant.
+const (
+	greyCCF  = "grey"
+	colorCCF = "colour"
+)
 
 // models holds the remotes that New makes a file for. Remotes that share a kind
 // of Classic file have the same starting configuration.
-var models = []struct {
-	name  string
-	start func() ([]byte, error)
-}{
+var models = []struct{ name, kind string }{
 	{"TS1000", greyCCF},
 	{"RU890", greyCCF},
 	{"RU940", greyCCF},
 	{"TSU6000", colorCCF},
 	{"RU970", colorCCF},
-	{"TSU3000", startNG("003")},
-	{"RU950", startNG("005")},
-	{"TSU3500", startNG("011")},
-	{"RU960", startNG("012")},
-	{"TSU7000", startNG("007")},
-	{"RU980", startNG("008")},
-	{"TSU7500", startNG("013")},
-	{"RU990", startNG("014")},
-}
-
-func greyCCF() ([]byte, error)  { return ccf.New(false) }
-func colorCCF() ([]byte, error) { return ccf.New(true) }
-
-func startNG(typ string) func() ([]byte, error) {
-	return func() ([]byte, error) { return pcf.New(typ) }
+	{"TSU3000", "003"},
+	{"RU950", "005"},
+	{"TSU3500", "011"},
+	{"RU960", "012"},
+	{"TSU7000", "007"},
+	{"RU980", "008"},
+	{"TSU7500", "013"},
+	{"RU990", "014"},
 }
 
 // Models returns the names of the remotes that New makes a file for.
@@ -76,58 +76,112 @@ func Models() []string {
 // New returns a starting configuration for a model, by its index in Models. It
 // has no path.
 func New(model int) (Configuration, error) {
-	data, err := models[model].start()
-	if err != nil {
-		return Configuration{}, err
+	var data []byte
+	var err error
+	switch kind := models[model].kind; kind {
+	case greyCCF, colorCCF:
+		data, err = ccf.New(kind == colorCCF)
+	default:
+		data, err = pcf.New(kind)
 	}
-	return decode(data, "")
+	if err != nil {
+		return Configuration{}, fmt.Errorf("%w: %w", errStart, err)
+	}
+	return start(data)
+}
+
+// start opens a configuration that Prontosaurus made.
+func start(data []byte) (Configuration, error) {
+	c, err := decode(data, "")
+	if err != nil {
+		return c, fmt.Errorf("%w: %w", errStart, err)
+	}
+	return c, nil
+}
+
+// Model names each remote that the file can be for, and tells when the file is
+// read-only.
+func (d *Document) Model() string {
+	text := d.remotes()
+	if d.ReadOnly() != "" {
+		text += " · read-only"
+	}
+	return text
+}
+
+func (d *Document) remotes() string {
+	kind := ""
+	switch f := d.format.(type) {
+	case *classic:
+		kind = greyCCF
+		if f.file.HasColor() {
+			kind = colorCCF
+		}
+	case *ng:
+		kind = f.file.Variant.Type
+	}
+	text := ""
+	for _, m := range models {
+		if m.kind == kind {
+			text += ", " + m.name
+		}
+	}
+	text = strings.TrimPrefix(text, ", ")
+	if i := strings.LastIndex(text, ", "); i >= 0 {
+		text = text[:i] + " or " + text[i+2:]
+	}
+	return text
+}
+
+// damaged marks an error of a decoder that has no other kind.
+func damaged(err error) error {
+	if errors.Is(err, ccf.ErrOtherFile) || errors.Is(err, ccf.ErrUnsupported) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", errDamaged, err)
 }
 
 func decode(data []byte, path string) (Configuration, error) {
 	if isNG(data) {
 		file, err := pcf.Decode(data)
 		if err != nil {
-			return Configuration{}, err
+			return Configuration{}, damaged(err)
 		}
 		return Configuration{format: &ng{file: file, locked: file.ReadOnly()}, path: path, diagnostics: file.Validate()}, nil
 	}
 	file, err := ccf.Decode(data)
 	if err != nil {
-		return Configuration{}, err
+		return Configuration{}, damaged(err)
 	}
 	found, err := survey(file)
 	if err != nil {
-		return Configuration{}, err
+		return Configuration{}, fmt.Errorf("%w: %w", ccf.ErrUnsupported, err)
 	}
 	return Configuration{format: &classic{file, found}, path: path, diagnostics: file.Validate()}, nil
 }
 
 // Save writes the data from Encode to a file. It can run on any goroutine.
-func Save(data []byte, path string) error {
+// When known is not nil, the file must still have that content, or be gone.
+func Save(data []byte, path string, known []byte) error {
 	if isNG(data) {
 		file, err := pcf.Decode(data)
 		if err != nil {
 			return err
 		}
-		return reason(file.Save(path))
+		return reason(file.Save(path, known))
 	}
 	file, err := ccf.Decode(data)
 	if err != nil {
 		return err
 	}
-	return reason(file.Save(path))
+	return reason(file.Save(path, known))
 }
 
 // isNG reports whether the data is a ZIP archive, as a Pronto NG file is.
 func isNG(data []byte) bool { return bytes.HasPrefix(data, []byte("PK\x03\x04")) }
 
 func read(path string) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // The person chose the path.
-	if err != nil {
-		return nil, reason(err)
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxNG+1))
+	data, err := ccf.ReadRegular(path, maxNG+1)
 	if err != nil {
 		return nil, reason(err)
 	}
@@ -136,13 +190,16 @@ func read(path string) ([]byte, error) {
 		limit = maxNG
 	}
 	if len(data) > limit {
-		return nil, fmt.Errorf("it is larger than %d MiB", limit>>20)
+		return nil, tooLargeError(limit)
 	}
 	return data, nil
 }
 
 // reason drops the path, which the message already names.
 func reason(err error) error {
+	if errors.Is(err, ccf.ErrCopy) { // It can contain an error with a path.
+		return err
+	}
 	var p *fs.PathError
 	if errors.As(err, &p) {
 		return p.Err

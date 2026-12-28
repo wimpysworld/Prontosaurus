@@ -1,9 +1,11 @@
 package desktop
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"image"
-	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,28 +17,36 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
-// field is a text entry for one value of a control. It commits with Enter and
-// when it loses the focus.
+// field is a text entry for one value of the selection. It commits with Enter
+// and when it loses the focus.
 type field struct {
-	label, problem bw.Text
-	input          bw.TextInput
-	owner          any    // What the entry belongs to.
-	value          string // The value in the document when the entry last agreed with it.
-	failure        string // Why the last commit changed nothing.
-	turn           func(again bool)
+	input   entry
+	problem *bw.Text // Shows failure, or nil.
+	name    string   // For the message about a wrong entry.
+	owner   any      // What the entry belongs to.
+	value   string   // The value in the document when the entry last agreed with it.
+	failure string   // Why the last commit changed nothing.
+	stale   bool     // The next build loads the kept value.
+	turn    func(again bool)
+	leave   func()                    // Runs when Esc has nothing to restore.
+	nudge   func(text string, by int) // Counts a number up or down, or nil.
+	end     func(keep bool)           // Enter or Esc ends the entry, or nil when it stays.
 }
 
 // build shows value. It keeps an unfinished or a wrong entry until it gets
 // another owner or another value. set puts a new entry in the document.
-func (f *field) build(a *guigui.ChildAdder, label string, owner any, value string, set func(text string) error) {
-	a.AddWidget(&f.label)
+func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string, set func(text string) error) {
 	a.AddWidget(&f.input)
-	setText(&f.label, label, theme.ink, 1, false)
-	if f.owner != owner || f.value != value {
-		f.owner, f.value, f.failure = owner, value, ""
+	f.name = name
+	if f.owner != owner || f.value != value || f.stale {
 		// Unlike ForceSetValue, this also clears the undo history, which can
 		// hold the entry for another owner. No handler is present yet.
-		_, _ = f.input.ReadValueFrom(strings.NewReader(value))
+		if f.owner == owner {
+			f.input.reload(value)
+		} else {
+			f.input.load(value)
+		}
+		f.owner, f.value, f.failure, f.stale = owner, value, "", false
 	}
 	f.input.OnValueChanged(func(_ *guigui.Context, text string, committed bool) {
 		if !committed {
@@ -48,9 +58,12 @@ func (f *field) build(a *guigui.ChildAdder, label string, owner any, value strin
 		}
 		if err := set(text); err != nil {
 			f.failure = document.Capital(err.Error()) + "."
-		} else {
-			f.value = text
+			return
 		}
+		// Guigui joins what the person types before and after a commit in one
+		// step of the undo history. Without a new history, that step would go
+		// back to a text from before the commit.
+		f.value, f.stale = text, true
 	})
 	f.input.OnHandleButtonInput(func(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
 		// Guigui takes these keys even when the entry has nothing to undo.
@@ -66,486 +79,605 @@ func (f *field) build(a *guigui.ChildAdder, label string, owner any, value strin
 			}
 			return guigui.HandleInputByWidget(&f.input)
 		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+			if f.end != nil {
+				f.end(false)
+				return guigui.HandleInputByWidget(&f.input)
+			}
+			if f.failure == "" && f.input.Value() == f.value {
+				f.leave()
+			}
+			f.failure, f.stale = "", true
+			return guigui.HandleInputByWidget(&f.input)
+		}
+		if by := numberStep(); by != 0 && f.nudge != nil {
+			f.nudge(f.input.Value(), by)
+			return guigui.HandleInputByWidget(&f.input)
+		}
 		enter := inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)
 		if !enter || ebiten.IsKeyPressed(ebiten.KeyShift) {
 			return guigui.HandleInputResult{}
 		}
 		f.input.CommitWithCurrentInputValue()
+		if f.end != nil {
+			f.end(true)
+		}
 		return guigui.HandleInputByWidget(&f.input)
 	})
 	f.input.SetVerticalAlign(bw.VerticalAlignMiddle)
 	f.input.SetError(f.failure != "")
-	if f.failure != "" {
-		a.AddWidget(&f.problem)
-		setNote(&f.problem, f.failure)
-		setText(&f.problem, f.failure, theme.failure.text, 1, false)
+}
+
+// numberStep returns 1 for the Up key, -1 for Down, and 0 for all others.
+func numberStep() int {
+	for _, key := range []ebiten.Key{ebiten.KeyShift, ebiten.KeyAlt, ebiten.KeyControl, ebiten.KeyMeta} {
+		if ebiten.IsKeyPressed(key) {
+			return 0
+		}
 	}
+	switch {
+	case repeats(ebiten.KeyUp):
+		return 1
+	case repeats(ebiten.KeyDown):
+		return -1
+	}
+	return 0
 }
 
-// artwork shows one image of a button.
-type artwork struct {
-	label          bw.Text
-	choose, remove control
+// axes are the numbers of the place of a control, in the order of
+// document.Axis. The unit is beside the entry.
+var axes = [...]struct{ unit, name, inText string }{
+	{"X", "X", "X"}, {"Y", "Y", "Y"}, {"W", "Width", "the width"}, {"H", "Height", "the height"},
 }
 
-// form edits what is selected: a control, a panel or a device. Its bounds
-// include the room for the focus rings at the sides.
+// artwork has the controls for one image of a button.
+type artwork struct{ choose, remove control }
+
+// form shows the selection in groups, and edits what can change. It is as wide
+// as the pane.
 type form struct {
 	guigui.DefaultWidget
 	doc    *document.Document
 	choose func(button document.ID, pressed bool)
 	turn   func(again bool) // Undoes the last edit, or does it again.
 	change func(act func() error)
-	remove func()    // Deletes the selection, and can ask first.
-	scroll *bw.Panel // The panel that contains the form.
+	hide   func()                // Hides the selection on the remote, or shows it.
+	aim    func(w guigui.Widget) // Gives a widget the focus at the next tick.
+	scroll *scroller             // The view that contains the form.
 
-	ring bool
+	rows
+	groups pool[*group]
+	closed map[groupKey]bool // For the session.
+	head   title
+	bottom rule
 
-	name, x, y, width, height field
-	add, move                 picker
-	copy, delete, hide        control
-	list                      picker // The action list of a device.
-	extender                  picker // Only for a colour file.
-	route                     bw.Text
-	steps                     steps
-	size, problems, detail    bw.Text
-	images                    [2]artwork    // Normal and pressed.
-	focused                   guigui.Widget // The last stop that scroll brought into view.
-	seen                      image.Rectangle
-	bounds                    map[guigui.Widget]image.Rectangle // From the corner of the form.
+	name           field
+	numbers        [len(axes)]field
+	move, extender picker
+	hidden         check
+	images         [2]artwork // Normal and pressed.
+	steps          steps
+	keys           lines
+	key            int // The row of keys that the arrow keys are on, or -1.
+	tip            tip
+	focused        guigui.Widget // The last stop that scroll brought into view.
+	seen           image.Rectangle
+	bounds         map[guigui.Widget]image.Rectangle // From the corner of the form.
+	corner         image.Point                       // In the window.
 }
+
+// groupKey names a group. Each kind of selection has its own groups.
+type groupKey struct {
+	kind    document.NodeKind
+	several bool
+	title   string
+}
+
+func (v *form) groupKey(title string) groupKey {
+	s := v.doc.Subject()
+	return groupKey{s.Kind, s.Count > 1, title}
+}
+
+// titles returns the first group of the selection, which has the name, and the
+// group with its actions.
+func (v *form) titles() (first, actions string) {
+	d := v.doc
+	_, key := d.Key()
+	switch {
+	case len(d.SelectedControls()) > 0:
+		return "Content", "Actions"
+	case !d.Panel.IsZero():
+		return document.Capital(d.Traits().PanelWord), ""
+	case key:
+		return "Key", "Actions"
+	case d.Device.IsZero():
+		return "Model", ""
+	}
+	return "Device", "When the device is chosen"
+}
+
+// unfold opens a group.
+func (v *form) unfold(title string) { delete(v.closed, v.groupKey(title)) }
 
 func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteUint64(v.doc.Revision)
-	for _, f := range v.fields() {
+	for _, f := range v.fields {
 		k.WriteString(f.failure)
 	}
 }
 
-func (v *form) fields() []*field {
-	var fields []*field
-	rights := v.doc.Rights()
-	if rights.Rename {
-		fields = append(fields, &v.name)
-	}
-	if rights.Place {
-		fields = append(fields, &v.x, &v.y, &v.width, &v.height)
-	}
-	return append(fields, v.steps.fields()...)
+// pickers returns every picker, also those that the selection does not show.
+func (v *form) pickers() []*picker {
+	s := &v.steps
+	return []*picker{&v.move, &v.extender, &s.kind, &s.device, &s.panel, &s.target}
 }
 
-func (v *form) controls() []*control {
-	return []*control{
-		&v.copy, &v.delete, &v.hide,
-		&v.images[0].choose, &v.images[0].remove, &v.images[1].choose, &v.images[1].remove,
+// entries returns the entries in view, also those that cannot change.
+func (v *form) entries() []*entry {
+	var entries []*entry
+	for _, f := range v.fields {
+		entries = append(entries, &f.input)
 	}
+	for i := range v.facts.used {
+		entries = append(entries, v.facts.all.At(i))
+	}
+	return entries
 }
 
-// partPickers and partControls return what changes the structure of the file.
-func (v *form) partPickers() []*picker {
-	var pickers []*picker
-	if kinds, _ := v.doc.Adds(); len(kinds) > 0 {
-		pickers = append(pickers, &v.add)
-	}
-	if v.doc.Rights().Move {
-		pickers = append(pickers, &v.move)
-	}
-	return pickers
-}
-
-func (v *form) partControls() []*control {
-	var controls []*control
-	rights := v.doc.Rights()
-	if rights.Copy {
-		controls = append(controls, &v.copy)
-	}
-	if rights.Delete {
-		controls = append(controls, &v.delete)
-	}
-	if rights.Hide {
-		controls = append(controls, &v.hide)
-	}
-	return controls
-}
-
-// stops returns the widgets in the order that Tab visits them.
-func (v *form) stops() []guigui.Widget {
-	var stops []guigui.Widget
-	rights := v.doc.Rights()
-	if rights.Rename {
-		stops = append(stops, &v.name.input)
-	}
-	if rights.Place {
-		stops = append(stops, &v.x.input, &v.y.input, &v.width.input, &v.height.input)
-	}
-	for _, w := range v.partPickers() {
-		stops = append(stops, w)
-	}
-	for _, w := range v.partControls() {
-		stops = append(stops, w)
-	}
-	if !v.doc.ShownDevice().IsZero() {
-		if v.doc.Traits().HasExtender {
-			stops = append(stops, &v.extender)
+// group adds a group. fill adds its rows while it is open.
+func (v *form) group(title, count string, fill func()) {
+	key, w := v.groupKey(title), v.groups.next()
+	v.a.AddWidget(w)
+	v.stops = append(v.stops, w)
+	w.title, w.count, w.ring, w.open = title, count, v.ring, !v.closed[key]
+	w.turn = func() {
+		if !v.doc.Settled() { // A closed group must not hold a wrong entry.
+			return
 		}
-		stops = append(stops, &v.list)
-	}
-	if !v.doc.Actions().IsZero() {
-		stops = append(stops, v.steps.stops()...)
-	}
-	button := v.doc.Button()
-	if button.IsZero() || !v.doc.Traits().HasImages {
-		return stops
-	}
-	for i := range v.images {
-		stops = append(stops, &v.images[i].choose)
-		if v.doc.HasImage(button, i == 1) {
-			stops = append(stops, &v.images[i].remove)
+		if v.closed == nil {
+			v.closed = map[groupKey]bool{}
 		}
+		v.closed[key] = !v.closed[key]
 	}
-	return stops
+	v.place(func(p *column) {
+		side := p.px(27) / 2
+		height := w.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.left+2*side)).Y
+		p.gap = 0
+		top := p.take(height)
+		p.put(w, image.Rect(p.left-side, top, p.right+side, top+height))
+		p.gap = 0
+	})
+	if w.open {
+		fill()
+		v.end()
+	}
+}
+
+// end adds the space under the rows of a group.
+func (v *form) end() {
+	v.place(func(p *column) { p.y, p.gap = p.y+p.px(27)/2, 0 })
 }
 
 func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	v.steps.doc = v.doc
-	if v.doc.Actions().IsZero() {
-		v.steps.at = stepPosition{}
-	} else {
-		v.steps.build(c, a, v.ring)
+	d := v.doc
+	v.begin(c, a)
+	v.groups.used = 0
+	v.head.set(d.Subject())
+	a.AddWidget(&v.head)
+	v.place(func(p *column) {
+		side := p.px(27) / 2
+		height := v.head.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.left+2*side)).Y
+		p.put(&v.head, image.Rect(p.left-side, p.y, p.right+side, p.y+height))
+		p.y += height
+	})
+	part, several := d.Part(), len(d.SelectedControls()) > 1
+	if list, fault := d.ProblemsOf(part.Record()); list != "" && !several {
+		icon, clr := "warn", theme.warning.text
+		if fault {
+			icon, clr = "error", theme.failure.text
+		}
+		v.remark(icon, list, clr, clr)
+		v.end()
 	}
-	for _, f := range v.fields() {
-		f.turn = v.turn
-	}
-	for _, w := range v.controls() {
-		w.ring = v.ring
-	}
-	part := v.doc.Part()
-	rights := v.doc.Rights()
-	if rights.Rename {
-		record := part.Record()
-		v.name.input.SetMultiline(true) // Shift and Enter start a line of the label.
-		v.name.build(a, "Label", record, v.doc.Name(record), func(text string) error { return v.doc.Rename(record, text) })
-	}
-	if rights.Place {
-		v.buildPlace(a, part.Control)
-	}
-	v.buildProblems(a, part.Record())
-	v.buildParts(a, part)
 
-	if device := v.doc.ShownDevice(); !device.IsZero() {
-		a.AddWidget(&v.list)
-		v.list.ring = v.ring
-		v.list.set("Actions of", v.doc.Lists(device), v.doc.List, v.doc.SelectList)
-		if v.doc.Traits().HasExtender {
-			v.buildExtender(a, device)
-		}
-		route := v.doc.Route(device)
-		setNote(&v.route, route)
-		if route != "" {
-			a.AddWidget(&v.route)
-		}
-		return nil
+	first, actions := v.titles()
+	device, button := d.ShownDevice(), d.Button()
+	_, key := d.Key()
+	if !several {
+		v.group(first, "", func() { v.buildFirst(part, key) })
 	}
-	if button := v.doc.Button(); !button.IsZero() && v.doc.Traits().HasImages {
-		v.buildImages(c, a, button)
+	if several && d.Rights().Place || !part.Control.IsZero() {
+		v.group("Position and size", "", func() { v.buildPlace(part, several) })
 	}
-	a.AddWidget(&v.detail)
-	if part.Control.IsZero() {
-		setNote(&v.detail, v.doc.Traits().SelectHint)
-	} else {
-		setNote(&v.detail, v.doc.Describe())
-		setText(&v.detail, v.detail.Value(), theme.ink, 1, false)
+	if !part.Control.IsZero() {
+		v.group("Appearance", "", func() {
+			v.factsOf(d, document.InLook)
+			if !button.IsZero() && d.Traits().HasImages {
+				v.buildImages(button)
+			}
+		})
+	}
+	if sends := hasFacts(d, document.InSending) || d.Traits().HasExtender; sends && !device.IsZero() && !key {
+		v.group("Sending", "", func() { v.buildSending(device) })
+	}
+	v.steps.shown = false
+	if list := d.ShownActions(); !button.IsZero() || !device.IsZero() && !list.IsZero() {
+		v.group(actions, strconv.Itoa(len(d.Steps(list))), func() { v.steps.build(&v.rows) })
+	}
+	if !v.steps.shown {
+		v.steps.at = stepPosition{}
+	}
+	if keys := d.HardKeys(); !device.IsZero() && !key && len(keys) > 0 {
+		v.group("Hard keys", strconv.Itoa(len(keys)), func() { v.buildKeys(keys) })
+	}
+	a.AddWidget(&v.bottom)
+	v.place(func(p *column) {
+		side, line := p.px(27)/2, lineWidth(p.c)
+		p.put(&v.bottom, image.Rect(p.left-side, p.y, p.right+side, p.y+line))
+		p.y += line + side
+	})
+	if d.ReadOnly() != "" {
+		v.remark("lock", "You can read and copy every value. The fields come back when Prontosaurus can save this kind of file.", theme.subtle, theme.subtle)
+		v.end()
+	}
+	for _, f := range v.fields {
+		f.turn, f.leave, f.input.command = v.turn, v.steps.drop, v.command
+	}
+	if v.tip.shown() {
+		a.AddWidget(&v.tip)
 	}
 	return nil
 }
 
-// buildParts shows what changes the structure of the file.
-func (v *form) buildParts(a *guigui.ChildAdder, part document.Part) {
-	for _, w := range v.partPickers() {
-		a.AddWidget(w)
-		w.ring = v.ring
+func hasFacts(d *document.Document, in document.Group) bool {
+	return slices.ContainsFunc(d.Facts(), func(f document.Fact) bool { return f.In == in })
+}
+
+// buildFirst shows the name of the selection and what belongs to it.
+func (v *form) buildFirst(part document.Part, key bool) {
+	d := v.doc
+	control := !part.Control.IsZero()
+	if key { // The name is under the key that has it.
+		v.factsOf(d, document.InFirst)
 	}
-	for _, w := range v.partControls() {
-		a.AddWidget(w)
+	v.buildName(part)
+	if !key {
+		v.factsOf(d, document.InFirst)
 	}
-	kinds, names := v.doc.Adds()
-	v.add.set("Add", names, -1, func(i int) {
-		v.change(func() error { return v.doc.AddPart(kinds[i]) })
-	})
-	if v.doc.Rights().Move {
-		slots, names := v.doc.Slots()
-		v.move.set("Move to", names, -1, func(i int) {
-			v.change(func() error { return v.doc.MovePart(part, slots[i]) })
+	if d.Rights().Hide {
+		v.a.AddWidget(&v.hidden)
+		v.stops = append(v.stops, &v.hidden)
+		v.hidden.text, v.hidden.on, v.hidden.ring, v.hidden.act = "Hide on the remote", d.Hidden(), v.ring, v.hide
+		v.row("", nil, func(p *column, box image.Rectangle) {
+			box.Min.X -= ringRoom(p.c)
+			box.Max.X = min(box.Max.X, box.Min.X+v.hidden.Measure(p.c, guigui.Constraints{}).X)
+			p.put(&v.hidden, box)
 		})
 	}
-	v.copy.text, v.delete.text, v.hide.text = "Copy", "Delete", "Hide"
-	v.copy.act = func() {
-		v.change(func() error { return v.doc.CopyPart(part, document.Slot{}) })
-	}
-	v.delete.act = v.remove
-	hidden := v.doc.Hidden()
-	if hidden {
-		v.hide.text = "Show"
-	}
-	v.hide.act = func() {
-		v.change(func() error {
-			v.doc.SetHidden(part, !hidden)
-			return nil
-		})
+	if !control {
+		v.buildMove(part)
 	}
 }
 
-// buildExtender shows the stored values, because no source from Philips says
-// which extender each one selects.
-func (v *form) buildExtender(a *guigui.ChildAdder, device document.ID) {
-	const highest = 16
-	names := []string{"0, no extender"}
-	for i := 1; i <= highest; i++ {
-		names = append(names, strconv.Itoa(i))
+func (v *form) buildName(part document.Part) {
+	d, label := v.doc, "Name"
+	control := !part.Control.IsZero()
+	if control {
+		label = "Label"
 	}
-	current := int(v.doc.Extender(device))
-	if current > highest {
-		names, current = append(names, strconv.Itoa(current)), len(names)
-	}
-	a.AddWidget(&v.extender)
-	v.extender.ring = v.ring
-	v.extender.set("RF extender, stored value", names, current, func(i int) {
-		v.doc.SetExtender(device, uint8(i)) //nolint:gosec // The list is short.
-	})
-}
-
-func (v *form) buildProblems(a *guigui.ChildAdder, object document.ID) {
-	list, fault := v.doc.ProblemsOf(object)
-	setNote(&v.problems, list)
-	if list != "" {
-		a.AddWidget(&v.problems)
-		clr := theme.warning.text
-		if fault {
-			clr = theme.failure.text
+	name := d.SelectionName()
+	if !d.CanRename() {
+		// Facts has the name, but not the one that a read-only file could change.
+		selected, key := d.Key()
+		if d.ReadOnly() != "" && part != (document.Part{}) && (!key || selected.Nameable) {
+			v.fact(label, cmp.Or(name, "None"), true)
 		}
-		setText(&v.problems, list, clr, 1, false)
+		return
 	}
+	// Without the lines, an entry would change a name that has some.
+	v.name.input.SetMultiline(control || strings.Contains(name, "\n"))
+	type owner struct {
+		part document.Part
+		list int
+	}
+	v.name.build(v.a, label, owner{part, d.List}, name, d.RenameSelection)
+	v.field(label, &v.name, 1, 4)
+	if control {
+		v.note("Press Shift+Enter for a second line.", theme.subtle)
+	}
+}
+
+func (v *form) buildMove(part document.Part) {
+	if !v.doc.Rights().Move {
+		return
+	}
+	slots, names := v.doc.Slots()
+	v.move.set(names, -1, func(i int) {
+		v.change(func() error { return v.doc.MovePart(part, slots[i]) })
+	})
+	v.picker("Move to", &v.move)
+}
+
+// buildPlace shows the position and the size of the selected controls.
+func (v *form) buildPlace(part document.Part, several bool) {
+	d := v.doc
+	if d.Rights().Place {
+		// The indexes tell one selection of several controls from another.
+		type owner struct {
+			part     document.Part
+			controls string
+		}
+		of := owner{part, fmt.Sprint(d.Roots())}
+		for i := range v.numbers {
+			v.buildNumber(document.Axis(i), of)
+		}
+		v.numberRow("Position", document.AxisX)
+		size := v.numberRow("Size", document.AxisWidth)
+		if locked := d.SizeLocked(); locked != "" {
+			v.note(locked, theme.subtle)
+		}
+		// Several controls have no single part to ask about.
+		note := ""
+		if !several {
+			note = d.SizeNote(part.Control)
+		}
+		if note != "" {
+			first, rest, more := strings.Cut(strings.ReplaceAll(note, "\n", " "), ". ")
+			if more {
+				v.tips = append(v.tips, labelTip{size, strings.ReplaceAll(first+". "+rest, ". ", ".\n")})
+				first += "."
+			}
+			v.note(first, theme.subtle)
+		}
+	} else if d.ReadOnly() != "" {
+		at, size := d.Bounds(part.Control)
+		v.fact("Position", fmt.Sprintf("X %d   Y %d", at.X, at.Y), true)
+		v.fact("Size", fmt.Sprintf("%d × %d", size.X, size.Y), true)
+	}
+	v.factsOf(d, document.InPlace)
+	if !several {
+		v.buildMove(part)
+	}
+}
+
+func (v *form) buildNumber(axis document.Axis, owner any) {
+	d, f := v.doc, &v.numbers[axis]
+	value := ""
+	f.input.hint = "Mixed"
+	if n, same := d.Shared(axis); same {
+		value, f.input.hint = strconv.Itoa(n), ""
+	}
+	f.build(v.a, axes[axis].name, owner, value, func(text string) error {
+		n, ok := wholeNumber(text)
+		if !ok {
+			return errors.New(axes[axis].inText + " must be a whole number")
+		}
+		return d.SetShared(axis, n)
+	})
+	f.nudge = func(text string, by int) {
+		// At the end of the range, the document refuses the step and the value stays.
+		if n, ok := wholeNumber(text); ok && d.StepShared(axis, n+by) == nil {
+			f.stale = true
+		}
+	}
+	f.input.SetEditable(axis < document.AxisWidth || d.SizeLocked() == "")
+}
+
+// wholeNumber reads a number. One that is far too large is still a number, and
+// the document names the range.
+func wholeNumber(text string) (int, bool) {
+	n, err := strconv.ParseInt(strings.TrimSpace(text), 10, 32)
+	return int(n), err == nil || errors.Is(err, strconv.ErrRange)
+}
+
+// numberRow adds the entries for an axis and the one after it.
+func (v *form) numberRow(name string, axis document.Axis) *bw.Text {
+	fields := []*field{&v.numbers[axis], &v.numbers[axis+1]}
+	units := make([]*bw.Text, len(fields))
+	for i, f := range fields {
+		units[i] = v.text(axes[int(axis)+i].unit, theme.subtle, 1, false)
+		v.fields, v.stops = append(v.fields, f), append(v.stops, &f.input)
+	}
+	label := v.row(name, nil, func(p *column, box image.Rectangle) {
+		gap := p.px(8)
+		width := (box.Dx() - gap) / len(fields)
+		for i, f := range fields {
+			cell := box
+			cell.Min.X += i * (width + gap)
+			cell.Max.X = cell.Min.X + width
+			p.put(units[i], cell)
+			cell.Min.X += p.px(20)
+			p.put(&f.input, cell)
+		}
+	})
+	for _, f := range fields {
+		v.failure(f)
+	}
+	return label
 }
 
 // buildImages shows the two images of a button.
-func (v *form) buildImages(c *guigui.Context, a *guigui.ChildAdder, button document.ID) {
+func (v *form) buildImages(button document.ID) {
 	for i, state := range []string{"Normal", "Pressed"} {
-		image, pressed := &v.images[i], i == 1
-		a.AddWidget(&image.label)
-		setNote(&image.label, state+" image: "+v.doc.ImageText(button, pressed))
-		setText(&image.label, image.label.Value(), theme.ink, 1, false)
-		a.AddWidget(&image.choose)
-		image.choose.text = "Import"
-		image.choose.act = func() { v.choose(button, pressed) }
-		image.remove.text = "Remove"
-		image.remove.act = func() {
-			c.SetFocused(&image.choose, true) // Remove goes away.
-			v.doc.RemoveImage(button, pressed)
+		w, pressed := &v.images[i], i == 1
+		v.a.AddWidget(&w.choose)
+		v.stops = append(v.stops, &w.choose)
+		w.choose.text, w.choose.ring = "Import", v.ring
+		w.choose.act = func() { v.choose(button, pressed) }
+		has := v.doc.HasImage(button, pressed)
+		if has {
+			v.a.AddWidget(&w.remove)
+			v.stops = append(v.stops, &w.remove)
 		}
-		if v.doc.HasImage(button, pressed) {
-			a.AddWidget(&image.remove)
-		}
-	}
-}
-
-// buildPlace shows the position and the size of a control.
-func (v *form) buildPlace(a *guigui.ChildAdder, control document.ID) {
-	at, size := v.doc.Bounds(control)
-	number := func(low, high int, set func(n int)) func(string) error {
-		return func(text string) error {
-			n, err := wholeNumber(text, low, high)
-			if err == nil {
-				set(n)
+		w.remove.icon, w.remove.flat, w.remove.ring = "trash", true, v.ring
+		w.remove.hint = "Remove the " + strings.ToLower(state) + " image"
+		w.remove.act = func() {
+			if v.doc.Settled() {
+				v.aim(&w.choose) // Remove goes away.
+				v.doc.RemoveImage(button, pressed)
 			}
-			return err
 		}
-	}
-	move := func(f *field, name string, n int, set func(n int)) {
-		f.build(a, name, control, strconv.Itoa(n), number(math.MinInt16, math.MaxInt16, set))
-	}
-	resize := func(f *field, name string, n int, set func(n int)) {
-		f.build(a, name, control, strconv.Itoa(n), number(1, v.doc.Traits().MaxSize, set))
-	}
-	// Two entries can change before the next build, so each one reads the other
-	// value again.
-	now := func() (at, size image.Point) { return v.doc.Bounds(control) }
-	move(&v.x, "X", at.X, func(n int) { at, _ := now(); v.doc.MoveTo(control, image.Pt(n, at.Y)) })
-	move(&v.y, "Y", at.Y, func(n int) { at, _ := now(); v.doc.MoveTo(control, image.Pt(at.X, n)) })
-	resize(&v.width, "Width", size.X, func(n int) { _, size := now(); v.doc.Resize(control, image.Pt(n, size.Y)) })
-	resize(&v.height, "Height", size.Y, func(n int) { _, size := now(); v.doc.Resize(control, image.Pt(size.X, n)) })
-
-	for _, f := range []*field{&v.width, &v.height} {
-		f.input.SetEditable(!v.doc.SizeFixed(control))
-	}
-	note := v.doc.SizeNote(control)
-	setNote(&v.size, note)
-	if note != "" {
-		a.AddWidget(&v.size)
+		text := v.text(v.doc.ImageText(button, pressed), theme.ink, 1, true)
+		// controls returns where the text ends, and the bounds of the controls.
+		controls := func(p *column, right int) (end int, choose, remove image.Rectangle) {
+			room, u := ringRoom(p.c), p.px(27)
+			remove = image.Rect(right-u, 0, right, u)
+			if !has {
+				remove.Min.X = right + p.px(6)
+			}
+			_, _, _, width := w.choose.place(p.c, image.Rectangle{})
+			choose = image.Rect(remove.Min.X-p.px(6)-width, 0, remove.Min.X-p.px(6), u)
+			return choose.Min.X - p.px(8), choose.Inset(-room), remove.Inset(-room)
+		}
+		// The text is as high as the entries, so that one line is in the middle.
+		slack := func(p *column) int { return p.px(27) - bw.LineHeight(p.c) }
+		v.row(state+" image", func(p *column) int {
+			end, _, _ := controls(p, p.right)
+			return p.height(text, end-p.value()-p.px(8)) + slack(p)
+		}, func(p *column, box image.Rectangle) {
+			end, choose, remove := controls(p, box.Max.X)
+			p.put(text, image.Rect(box.Min.X+p.px(8), box.Min.Y+slack(p)/2, end, box.Max.Y))
+			p.put(&w.choose, choose.Add(image.Pt(0, box.Min.Y)))
+			if has {
+				p.put(&w.remove, remove.Add(image.Pt(0, box.Min.Y)))
+			}
+		})
 	}
 }
 
-func wholeNumber(text string, low, high int) (int, error) {
-	n, err := strconv.ParseInt(strings.TrimSpace(text), 10, 32)
-	if err != nil || int(n) < low || int(n) > high {
-		return 0, fmt.Errorf("enter a whole number from %d to %d", low, high)
+// buildSending shows the number of the extender in the file, because no source from
+// Philips says which extender each one selects.
+func (v *form) buildSending(device document.ID) {
+	if v.doc.Traits().HasExtender {
+		const highest = 16
+		names := []string{"None"}
+		for i := 1; i <= highest; i++ {
+			names = append(names, strconv.Itoa(i))
+		}
+		current := int(v.doc.Extender(device))
+		if current > highest {
+			names, current = append(names, strconv.Itoa(current)), len(names)
+		}
+		v.extender.set(names, current, func(i int) {
+			if v.doc.Settled() {
+				v.doc.SetExtender(device, uint8(i)) //nolint:gosec // The list is short.
+			}
+		})
+		label := v.picker("Extender", &v.extender)
+		v.tips = append(v.tips, labelTip{label, "No source says which extender each number selects.\nNone sends infrared without an extender."})
+		v.note("The number is the one in the file.", theme.subtle)
 	}
-	return int(n), nil
+	v.factsOf(v.doc, document.InSending)
 }
 
-// column places the widgets of the form from the top down.
-type column struct {
-	c              *guigui.Context
-	put            func(w guigui.Widget, r image.Rectangle)
-	width, room, y int // The room is for the focus rings at the sides.
+// buildKeys shows the hard keys of a device. A click or Enter selects one.
+func (v *form) buildKeys(keys []document.HardKey) {
+	w := &v.keys
+	w.rows = nil
+	for _, k := range keys {
+		row := line{icon: "key", text: k.Name, note: "No actions"}
+		if k.Label != "" {
+			row.text += " \u201c" + strings.ReplaceAll(k.Label, "\n", " ") + "\u201d"
+			row.faded = [2]int{len(k.Name), len(row.text)}
+		}
+		switch {
+		case k.Actions == 1:
+			row.note = "1 action"
+		case k.Actions > 1:
+			row.note = fmt.Sprintf("%d actions", k.Actions)
+		}
+		w.rows = append(w.rows, row)
+	}
+	w.at, w.ring = min(v.key, len(keys)-1), v.ring
+	w.pick = func(i int) { v.key = i }
+	w.open = func(i int) {
+		v.change(func() error { // This also shows the line of the key in the tree.
+			v.doc.SelectList(keys[i].List)
+			v.aim(v.stops[0]) // This list goes away.
+			return nil
+		})
+	}
+	v.list(w)
 }
 
-func (p *column) text(t *bw.Text) {
-	height := t.Measure(p.c, guigui.FixedWidthConstraints(p.width-2*p.room)).Y
-	p.put(t, image.Rect(p.room, p.y, p.width-p.room, p.y+height))
-	p.y += height
+// list adds a list without a foot.
+func (r *rows) list(w *lines) {
+	r.a.AddWidget(w)
+	r.stops = append(r.stops, w)
+	r.place(func(p *column) {
+		height := w.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.left)).Y
+		top := p.take(height)
+		p.put(w, image.Rect(p.left, top, p.right, top+height))
+	})
 }
 
-func (p *column) row(height int, fields ...*field) {
-	u := bw.UnitSize(p.c)
-	step := (p.width - 2*p.room + u/2) / len(fields)
-	label := fields[0].label.Measure(p.c, guigui.Constraints{}).Y
-	for i, f := range fields {
-		x := p.room + i*step
-		p.put(&f.label, image.Rect(x, p.y, x+step-u/2, p.y+label))
-		p.put(&f.input, image.Rect(x, p.y+label, x+step-u/2, p.y+label+height))
+// arrange gives put the bounds of each widget and returns the height.
+func (v *form) arrange(c *guigui.Context, width int, put func(w guigui.Widget, r image.Rectangle)) int {
+	side := bw.UnitSize(c) / 2
+	p := &column{c: c, put: put, left: side, right: width - side}
+	for _, place := range v.places {
+		place(p)
 	}
-	p.y += label + height + p.room // The room is for the focus ring too.
-	for _, f := range fields {
-		if f.failure != "" {
-			p.text(&f.problem)
-		}
-	}
-	p.y += u / 4
-}
-
-// full places a widget with its own room for a focus ring.
-func (p *column) full(w guigui.Widget) {
-	height := w.Measure(p.c, guigui.FixedWidthConstraints(p.width)).Y
-	p.put(w, image.Rect(0, p.y, p.width, p.y+height))
-	p.y += height
-}
-
-// pair places two controls beside each other. The second one can be nil.
-func (p *column) pair(a, b *control) {
-	height := a.Measure(p.c, guigui.Constraints{}).Y
-	p.put(a, image.Rect(0, p.y, p.width/2, p.y+height))
-	if b != nil {
-		p.put(b, image.Rect(p.width/2, p.y, p.width, p.y+height))
-	}
-	p.y += height
-}
-
-// place gives put the bounds of each widget and returns the height.
-func (v *form) place(c *guigui.Context, width int, put func(w guigui.Widget, r image.Rectangle)) int {
-	u := bw.UnitSize(c)
-	p := &column{c: c, put: put, width: width, room: ringRoom(c)}
-	rights := v.doc.Rights()
-	if rights.Rename {
-		p.row(2*u, &v.name)
-	}
-	if rights.Place {
-		p.row(u, &v.x, &v.y)
-		p.row(u, &v.width, &v.height)
-		if v.size.Value() != "" {
-			p.text(&v.size)
-			p.y += u / 2
-		}
-	}
-	if v.problems.Value() != "" {
-		p.text(&v.problems)
-		p.y += u / 2
-	}
-	for _, w := range v.partPickers() {
-		p.full(w)
-	}
-	parts := append(v.partControls(), nil)
-	for i := 0; i+1 < len(parts); i += 2 {
-		p.pair(parts[i], parts[i+1])
-	}
-	if len(parts) > 1 {
-		p.y += u / 2
-	}
-	device := v.doc.ShownDevice()
-	if !device.IsZero() {
-		if v.doc.Traits().HasExtender {
-			p.full(&v.extender)
-		}
-		if v.route.Value() != "" {
-			p.text(&v.route)
-			p.y += u / 2
-		}
-		p.full(&v.list)
-	}
-	if !v.doc.Actions().IsZero() {
-		v.steps.place(p)
-		p.y += u / 2
-	}
-	if !device.IsZero() {
-		return p.y
-	}
-	button := v.doc.Button()
-	for i := range v.images {
-		if button.IsZero() || !v.doc.Traits().HasImages {
-			break
-		}
-		w := &v.images[i]
-		p.text(&w.label)
-		var remove *control
-		if v.doc.HasImage(button, i == 1) {
-			remove = &w.remove
-		}
-		p.pair(&w.choose, remove)
-		p.y += u / 4
-	}
-	p.text(&v.detail)
 	return p.y
 }
 
 func (v *form) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
 	width, _ := constraints.FixedWidth()
-	return image.Pt(width, v.place(c, width, func(guigui.Widget, image.Rectangle) {}))
+	return image.Pt(width, v.arrange(c, width, func(guigui.Widget, image.Rectangle) {}))
 }
 
 func (v *form) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	v.bounds = map[guigui.Widget]image.Rectangle{}
-	v.place(c, b.Bounds().Dx(), func(w guigui.Widget, r image.Rectangle) {
+	v.bounds, v.corner = map[guigui.Widget]image.Rectangle{}, b.Bounds().Min
+	v.arrange(c, b.Bounds().Dx(), func(w guigui.Widget, r image.Rectangle) {
 		v.bounds[w] = r
-		l.LayoutWidget(w, r.Add(b.Bounds().Min))
+		l.LayoutWidget(w, r.Add(v.corner))
 	})
+	l.LayoutWidget(&v.tip, b.Bounds())
 }
+
+// reset forgets what the last selection had in view.
+func (v *form) reset() { v.focused, v.key = nil, -1 }
 
 // Tick scrolls to a widget that gets the focus, because Tab can reach one that
 // is out of view. It does so again when that widget moves or gets an error.
-func (v *form) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
-	if v.doc.Actions() != v.steps.at.list {
-		return nil // The window opened another file in this tick.
-	}
+func (v *form) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
+	v.showTip(b)
 	var focused guigui.Widget
-	for _, w := range v.stops() {
+	for _, w := range v.stops {
 		if c.IsFocusedOrHasFocusedDescendant(w) {
 			focused = w
 		}
 	}
 	r := v.bounds[focused]
-	if focused == &v.steps.list {
-		r = v.steps.list.row(c, r.Dx(), v.doc.Step).Add(r.Min)
+	for _, w := range []*lines{&v.steps.list, &v.keys} {
+		if focused == w && w.at >= 0 {
+			r = w.row(c, w.at).Add(r.Min)
+		}
 	}
-	for _, f := range v.fields() {
-		if focused == &f.input && f.failure != "" {
-			r = r.Union(v.bounds[&f.problem])
+	for _, f := range v.fields {
+		if focused == &f.input && f.problem != nil {
+			r = r.Union(v.bounds[f.problem])
 		}
 	}
 	if focused != v.focused || r != v.seen {
 		v.focused, v.seen = focused, r
 		if focused != nil {
-			r.Min.Y -= bw.UnitSize(c) // The label.
-			v.scroll.EnsureRectangleVisible(r)
+			v.scroll.show(r, bw.UnitSize(c)/3)
 		}
+	} else if add := &v.steps.add; v.steps.asks && focused == add {
+		add.act() // The control is in view now, so the menu can open beside it.
 	}
 	return nil
+}
+
+// showTip shows the tooltip of the label under the pointer.
+func (v *form) showTip(b *guigui.WidgetBounds) {
+	at := image.Pt(ebiten.CursorPosition())
+	for _, t := range v.tips {
+		if r := v.bounds[t.label].Add(v.corner); at.In(r.Intersect(b.VisibleBounds())) && b.IsHitAtCursor() {
+			v.tip.over(true, t.text, "", r)
+			return
+		}
+	}
+	v.tip.over(false, "", "", image.Rectangle{})
 }

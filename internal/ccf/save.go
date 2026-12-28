@@ -5,19 +5,33 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
+)
+
+// After each of these errors, WriteChecked has changed nothing.
+var (
+	// ErrCopy tells that the disk did not keep a correct copy.
+	ErrCopy = errors.New("the saved copy is not valid")
+	// ErrChanged tells that the file does not have the known content.
+	ErrChanged  = errors.New("another program changed the file")
+	ErrReadOnly = errors.New("the file is read-only")
+	// ErrNotRegular tells that the path names a pipe or a device, for example.
+	ErrNotRegular = errors.New("it is not an ordinary file")
 )
 
 // Save writes the configuration to path. It replaces an existing file only
 // after it has read back and checked a complete copy in the same directory.
-func (f *File) Save(path string) error {
+// When known is not nil, the existing file must still have that content.
+func (f *File) Save(path string, known []byte) error {
 	data, err := f.Encode()
 	if err != nil {
 		return err
 	}
-	return WriteChecked(path, data, func(data []byte) error {
+	return WriteChecked(path, data, known, func(data []byte) error {
 		saved, err := Decode(data)
 		if err != nil {
 			return err
@@ -29,7 +43,7 @@ func (f *File) Save(path string) error {
 
 // WriteChecked is the part of Save that every file format shares. The check
 // gets the data of the copy before the copy replaces the file.
-func WriteChecked(path string, data []byte, check func([]byte) error) (err error) {
+func WriteChecked(path string, data, known []byte, check func([]byte) error) (err error) {
 	// A rename over a symbolic link replaces the link and not its target.
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
@@ -42,9 +56,12 @@ func WriteChecked(path string, data []byte, check func([]byte) error) (err error
 		mode = 0o666
 	} else if err != nil {
 		return err
+	} else if err := replaceable(path, existing.Mode()); err != nil {
+		return err
 	}
 
-	name := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+rand.Text())
+	// Without the name of the file, because that can have the largest length.
+	name := filepath.Join(filepath.Dir(path), "."+rand.Text())
 	temp, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // The person chose the path.
 	if err != nil {
 		return err
@@ -65,7 +82,16 @@ func WriteChecked(path string, data []byte, check func([]byte) error) (err error
 		return err
 	}
 	if err := checkCopy(temp.Name(), data, check); err != nil {
-		return fmt.Errorf("the saved copy is not valid, so %s is unchanged: %w", path, err)
+		return fmt.Errorf("%w, so %s is unchanged: %w", ErrCopy, path, err)
+	}
+	if known != nil { // As late as possible, because the write takes time.
+		now, err := ReadRegular(path, int64(len(known))+1)
+		if err == nil && !bytes.Equal(now, known) {
+			err = ErrChanged
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	if existing != nil {
 		if err := os.Chmod(temp.Name(), existing.Mode().Perm()); err != nil {
@@ -73,6 +99,42 @@ func WriteChecked(path string, data []byte, check func([]byte) error) (err error
 		}
 	}
 	return os.Rename(temp.Name(), path)
+}
+
+// replaceable refuses a file that the person cannot write. A rename needs only
+// the permission to write in the directory.
+func replaceable(path string, mode fs.FileMode) error {
+	if !mode.IsRegular() {
+		return fmt.Errorf("%w: its mode is %v", ErrNotRegular, mode)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0) //nolint:gosec // The person chose the path.
+	if err == nil {
+		err = f.Close()
+	}
+	if errors.Is(err, fs.ErrPermission) || mode&0o222 == 0 { // An administrator can write any file.
+		return fmt.Errorf("%w: its mode is %v", ErrReadOnly, mode)
+	}
+	return err
+}
+
+// ReadRegular reads at most limit bytes of a file. A pipe or a device is an
+// error, because a read of it can wait for ever.
+func ReadRegular(path string, limit int64) ([]byte, error) {
+	info, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return nil, err
+	case info.IsDir():
+		return nil, syscall.EISDIR
+	case !info.Mode().IsRegular():
+		return nil, fmt.Errorf("%w: its mode is %v", ErrNotRegular, info.Mode())
+	}
+	f, err := os.Open(path) //nolint:gosec // The person chose the path.
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, limit))
 }
 
 func checkCopy(path string, want []byte, check func([]byte) error) error {

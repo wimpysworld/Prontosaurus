@@ -3,10 +3,8 @@
 package document
 
 import (
-	"errors"
 	"fmt"
 	"image"
-	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,9 +14,9 @@ import (
 )
 
 const (
-	// A real file has a few hundred rows. A hostile one can share a long list
+	// The largest real file has about 11,000 rows. A hostile one can share a long list
 	// of panels between thousands of devices.
-	maxRows = 10000
+	maxRows = 50000
 	// A real file nests about five deep. The names of all the parents are in
 	// each path that Validate reports.
 	maxNesting = 32
@@ -40,7 +38,7 @@ func idOf[T any](p *T) ID {
 }
 
 // format is what differs between the kinds of configuration file. The methods
-// name, bounds, keys, steps and setStep accept an ID that is zero or from another
+// name, bounds, hardKeys, steps and setStep accept an ID that is zero or from another
 // file, because a widget can hold one until its next build. A setter returns what
 // undoes it, or nothing when it changed nothing.
 type format interface {
@@ -48,6 +46,7 @@ type format interface {
 	rows() []Row
 	place(p ID) []panel.Control
 	draw(p ID, controls []panel.Control, pressed bool) *image.RGBA
+	outline() *panel.Outline
 
 	// Labels, position and size.
 	name(record ID) string
@@ -55,9 +54,9 @@ type format interface {
 	bounds(control ID) (at, size image.Point)
 	placeOf(button, device ID) (place, bool)
 	rename(record ID, name string) (changes, error)
-	move(control ID, to image.Point) changes
-	resize(control ID, size image.Point) changes // Nothing when sizeFixed.
+	put(control ID, at, size image.Point) changes // It keeps both values for the undo.
 	sizeFixed(control ID) bool
+	imageSized(control ID) bool // An image sets the size on the screen.
 
 	// Images. An image is an ID too, and zero means none.
 	image(button ID, pressed bool) ID
@@ -73,6 +72,17 @@ type format interface {
 	copyPart(p Part, to Slot) (Part, changes, error)
 	movePart(p Part, to Slot) (Part, changes, error)
 	setHidden(p Part, hidden bool) changes
+
+	// Several controls of one panel. The part names only the panel, and no control
+	// is inside another one. The new controls have the order of the old ones.
+	remove(p Part, controls []ID) (undo changes, uses []string) // As deletePart.
+	copyControls(p Part, controls []ID, by image.Point) ([]ID, changes, error)
+	order(p Part, controls []ID, o Order) ([]ID, changes, error)
+	// clip returns copies that no edit changes. paste puts copies of them in a
+	// panel or a frame, and returns how many actions have no target in the file.
+	clip(controls []ID) any
+	paste(content any, to Part, at []image.Point) (controls []ID, left int, undo changes, err error)
+
 	// deletePart also removes each action that needs the part, and names each one.
 	// It does not change what validate and rows keep, because Uses takes it back.
 	deletePart(p Part) (undo changes, uses []string)
@@ -81,13 +91,14 @@ type format interface {
 	// list, or a key plus 1.
 	list(owner ID, index int) ID
 	hasSystemFunction(owner ID, index int) bool
-	keys(device ID) (ids []int, names []string)
+	hardKeys(device ID) []HardKey
+	renameKey(device ID, list int, name string) (changes, error)
 	keyList(device ID, object any) int // The index of the list of a key, or 0.
 	// kinds returns what the action at an index can become.
 	kinds(list ID, i int) (kinds []Kind, names []string)
 	stepNote(list ID) string
 	steps(list ID) []Step
-	stepTexts(list ID) []string
+	stepTexts(list ID) []StepText
 	// These return the index that the action gets, which can differ from the
 	// wanted one. An edit that the format does not allow changes nothing.
 	insertStep(list ID, i int, s Step) (at int, undo changes)
@@ -96,14 +107,14 @@ type format interface {
 	removeStep(list ID, i int) changes
 	setCommand(list ID, i int, s Step, hex string) (changes, error)
 
-	// Extender and route.
+	// Extender.
 	extender(device ID) uint8
 	setExtender(device ID, value uint8) changes
-	route(device ID) string // Empty when the form shows none.
 
 	// Text for the window.
 	traits() Traits
-	describe(c *panel.Control, device ID) string // c is nil for a device.
+	facts(p Part) []Fact // What only this format knows about a control or a device.
+	kindWord(control ID) string
 	sizeNote(control ID) string
 
 	// Validation and saving.
@@ -115,15 +126,15 @@ type format interface {
 // Traits holds the fixed facts of a format that the window shows.
 type Traits struct {
 	PanelWord   string // The name of a screen: "panel" or "page".
-	SelectHint  string // The note when nothing is selected.
 	MaxSize     int    // The largest width or height of a button.
 	HasImages   bool   // The images of a button can change.
 	HasExtender bool   // Each device has a radio setting.
 }
 
-// Row is a line of the navigation. A row without a panel and a device is a
+// Row is a heading, a device or a panel in the tree. A row without a panel and a device is a
 // heading.
 type Row struct {
+	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup or NodePanel.
 	Text          string
 	Device, Panel ID
 	Hidden        bool
@@ -140,11 +151,36 @@ type place struct {
 
 // Selection is what the window shows and edits.
 type Selection struct {
-	Device  ID  // Zero for the panels of the macro editor.
-	Panel   ID  // A panel or a page. Zero when the selection is the device itself.
-	List    int // The action list of the device: 0 for its own, or a key plus 1.
-	Step    int // An index in the action list of the selection.
-	Control int // An index in Controls, or -1. It names one placed control.
+	Device  ID    // Zero for the panels of the macro editor.
+	Panel   ID    // A panel or a page. Zero when the selection is the device or one of its hard keys.
+	Shown   ID    // The panel on the canvas: Panel, or a panel of Device. Zero when the device has none.
+	List    int   // The action list of the device: 0 for its own, or the List of a HardKey.
+	Step    int   // An index in the action list of the selection.
+	Control int   // An index in Controls, or -1. It names one placed control.
+	Others  []int // More selected controls of Panel, in the order of choice. Nobody changes the content of the slice.
+}
+
+// HardKey is a physical key of a device.
+type HardKey struct {
+	ID      int    // The number that an action uses. It also finds the key in Outline.
+	List    int    // Its value for Selection.List. Always more than 0.
+	Name    string // For example "Volume up" or "Firm key 1".
+	Label   string // The name that the person gave it, or empty.
+	Actions int
+	// Nameable tells that the remote shows a name for this key.
+	Nameable bool
+}
+
+// Text returns the name for a sentence, for example `Left key "Guide"`.
+func (k HardKey) Text() string {
+	text := k.Name
+	if !strings.Contains(text, "key") {
+		text += " key"
+	}
+	if k.Label != "" {
+		text += fmt.Sprintf(" %q", k.Label)
+	}
+	return text
 }
 
 // Document is the open configuration and the selection. The widgets hold no
@@ -155,9 +191,14 @@ type Document struct {
 	Changed  bool
 	Edits    uint64 // The number of the present state. Undo and redo bring an old one back.
 	Revision uint64 // Grows with each change that a widget can show.
+	Message  string // What the last edit did, for example "Moved Play".
 
 	Selection
 	Pressed bool
+
+	// Settle puts the open entries of the window in the document. It returns
+	// false when one is not valid, and the selection then stays. It can be nil.
+	Settle func() bool
 
 	// The rest follows from the fields above.
 	Rows     []Row
@@ -168,15 +209,20 @@ type Document struct {
 	diagnostics []ccf.Diagnostic
 
 	history []edit
-	done    int    // How many steps of the history are not undone.
-	last    uint64 // The highest number that a state got.
-	saved   uint64 // The number of the state on the disk.
-	moving  ID     // The control that the last step moves, while the gesture lasts.
+	done    int        // How many steps of the history are not undone.
+	last    uint64     // The highest number that a state got.
+	saved   uint64     // The number of the state on the disk.
+	disk    []byte     // The content of the file at Path, when Prontosaurus last read or wrote it.
+	moving  drag       // What the last step moves, while the gesture lasts.
+	chosen  ID         // The part of the last choice in the tree, until another choice.
+	waits   bool       // The last step added an action that still waits for its target.
+	clip    *clipboard // Nil before the first copy.
+	step    *Step      // The copied action, or nil.
 }
 
 // Open replaces the document and shows its first panel.
 func (d *Document) Open(c Configuration) {
-	*d = Document{format: c.format, Path: c.path, diagnostics: c.diagnostics, Rows: c.format.rows(), Revision: d.Revision}
+	*d = Document{format: c.format, Path: c.path, disk: c.disk, diagnostics: c.diagnostics, Rows: c.format.rows(), Revision: d.Revision}
 	first := firstPanel(d.Rows)
 	d.Show(first.Device, first.Panel)
 }
@@ -219,19 +265,37 @@ func (d *Document) Encode() ([]byte, error) {
 	return d.format.encode()
 }
 
-// Saved takes the path of the file on the disk and the value of Edits that it
-// holds. The document stays changed when its state is another one.
-func (d *Document) Saved(path string, edits uint64) {
-	d.Path, d.saved, d.Changed = path, edits, d.Edits != edits
+// Disk returns the content of the file at Path, when Prontosaurus last read or
+// wrote it. It is nil for a new file.
+func (d *Document) Disk() []byte { return d.disk }
+
+// Saved takes the path and the content of the file on the disk, and the value
+// of Edits that it holds. The document stays changed when its state is another
+// one.
+func (d *Document) Saved(path string, edits uint64, data []byte) {
+	d.Path, d.disk = path, data
+	d.saved, d.Changed = edits, d.Edits != edits
 	d.Revision++
 }
 
-// Show selects a panel, or the device itself when p is zero.
+// Show selects a panel, or the device itself when p is zero. The canvas then
+// shows the first panel of the device.
 func (d *Document) Show(device, p ID) {
-	d.Device, d.Panel, d.Control = device, p, -1
-	d.List, d.Step = 0, 0
-	d.Controls = d.format.place(p)
+	d.Selection = Selection{Device: device, Panel: p, Control: -1}
+	d.placeShown()
 	d.draw()
+}
+
+// placeShown brings Shown and Controls up to date with the rest of the selection.
+func (d *Document) placeShown() {
+	if !d.Panel.IsZero() {
+		d.Shown = d.Panel
+	} else if panels, _ := d.Panels(d.Device); len(panels) == 0 || d.Device.IsZero() { // Without a device, they are of the macro editor.
+		d.Shown = ID{}
+	} else if !slices.Contains(panels, d.Shown) {
+		d.Shown = panels[0]
+	}
+	d.Controls = d.format.place(d.Shown)
 }
 
 // SetPressed shows the buttons as pressed or not.
@@ -241,34 +305,63 @@ func (d *Document) SetPressed(pressed bool) {
 }
 
 func (d *Document) draw() {
-	d.Screen = d.format.draw(d.Panel, d.Controls, d.Pressed)
+	d.Screen = d.format.draw(d.Shown, d.Controls, d.Pressed)
 	d.Revision++
 }
 
-// SelectControl selects a control by its index in Controls, or none with -1.
-func (d *Document) SelectControl(i int) {
+// Settled reports whether the selection and the document can change now. Each
+// method that selects something for the person asks it first.
+func (d *Document) Settled() bool { return d.Settle == nil || d.Settle() }
+
+// SelectControl selects a control by its index in Controls, or the shown panel
+// with -1. Without a shown panel, it selects the device. It reports whether the
+// selection could change.
+func (d *Document) SelectControl(i int) bool {
+	if !d.Settled() {
+		return false
+	}
+	d.selectControl(i)
+	return true
+}
+
+func (d *Document) selectControl(i int) {
 	d.EndDrag()
-	if i != d.Control {
-		d.Control, d.Step = i, 0
+	d.chosen = ID{}
+	if i != d.Control || len(d.Others) > 0 || d.List != 0 || d.Panel != d.Shown {
+		d.Panel, d.List, d.Control, d.Others, d.Step = d.Shown, 0, i, nil, 0
 	}
 	d.Revision++
 }
 
-// SelectList selects an action list of the device.
+// SelectList selects a hard key by its List, or the device itself with 0. The
+// canvas stays on the same panel.
 func (d *Document) SelectList(i int) {
-	d.List, d.Step = i, 0
+	if !d.Settled() {
+		return
+	}
+	d.selectList(i)
+}
+
+func (d *Document) selectList(i int) {
+	d.EndDrag()
+	d.chosen = ID{}
+	d.Panel, d.List, d.Control, d.Others, d.Step = ID{}, i, -1, nil, 0
 	d.Revision++
 }
 
 // SelectStep selects an action of the list.
 func (d *Document) SelectStep(i int) {
+	if !d.Settled() {
+		return
+	}
 	d.Step = i
 	d.Revision++
 }
 
-// placed returns the control that is selected, or nil.
+// placed returns the control that is selected, or nil. With several, there is no
+// single one to edit.
 func (d *Document) placed() *panel.Control {
-	if d.Control < 0 || d.Control >= len(d.Controls) {
+	if len(d.Others) > 0 || d.Control < 0 || d.Control >= len(d.Controls) {
 		return nil
 	}
 	return &d.Controls[d.Control]
@@ -299,8 +392,8 @@ func (d *Document) Button() ID {
 	return d.format.button(control)
 }
 
-// ShownDevice returns the device that the selection shows in place of a panel,
-// or zero.
+// ShownDevice returns the device when the selection is the device or one of its
+// hard keys, or zero.
 func (d *Document) ShownDevice() ID {
 	if !d.Panel.IsZero() {
 		return ID{}
@@ -323,7 +416,15 @@ func (d *Document) Bounds(control ID) (at, size image.Point) { return d.format.b
 
 // SizeNote returns what else the size of a control depends on or changes, or an
 // empty string.
-func (d *Document) SizeNote(control ID) string { return d.format.sizeNote(control) }
+func (d *Document) SizeNote(control ID) string {
+	note := d.format.sizeNote(control)
+	if c := d.placed(); c != nil && recordOf(*c) == control {
+		if at, _ := d.Bounds(control); at != c.Bounds.Min {
+			note += fmt.Sprintf("\nOn the screen it is at %d, %d.", c.Bounds.Min.X, c.Bounds.Min.Y)
+		}
+	}
+	return strings.TrimPrefix(note, "\n")
+}
 
 // Rename changes the name of a control, a device or a panel.
 func (d *Document) Rename(record ID, name string) error {
@@ -335,47 +436,12 @@ func (d *Document) Rename(record ID, name string) error {
 		return err
 	}
 	d.edited(d.Selection, d.Selection, undo)
+	d.Message = d.saidSelected("Renamed")
 	return nil
-}
-
-// MoveTo places a control in its container, as one step of the history.
-func (d *Document) MoveTo(control ID, to image.Point) {
-	d.EndDrag()
-	d.Drag(control, to)
-	d.EndDrag()
-}
-
-// EndDrag makes the next Drag a new step.
-func (d *Document) EndDrag() { d.moving = ID{} }
-
-// Drag places a control in its container. The calls until EndDrag are one step of
-// the history. The position can be too far away to store.
-func (d *Document) Drag(control ID, to image.Point) {
-	limit := func(n int) int { return max(math.MinInt16, min(n, math.MaxInt16)) }
-	to = image.Pt(limit(to.X), limit(to.Y))
-	if at, _ := d.Bounds(control); at == to {
-		return
-	}
-	undo := d.format.move(control, to)
-	if d.moving == control { // The last step has the first position.
-		d.last++
-		d.history[d.done-1].number = d.last
-		d.refresh()
-		return
-	}
-	d.edited(d.Selection, d.Selection, undo)
-	d.moving = control
 }
 
 // SizeFixed reports whether the image of a control sets its stored size.
 func (d *Document) SizeFixed(control ID) bool { return d.format.sizeFixed(control) }
-
-// Resize changes the stored size of a control. The form limits it to MaxSize.
-func (d *Document) Resize(control ID, size image.Point) {
-	if _, old := d.Bounds(control); old != size && !d.SizeFixed(control) {
-		d.edited(d.Selection, d.Selection, d.format.resize(control, size))
-	}
-}
 
 // HasImage reports whether a button shows an image now.
 func (d *Document) HasImage(button ID, pressed bool) bool {
@@ -409,11 +475,13 @@ func (d *Document) ImportImage(button ID, pressed bool) func(path string) (func(
 // RemoveImage removes the image that a button shows now.
 func (d *Document) RemoveImage(button ID, pressed bool) {
 	d.setImage(d.Selection, button, pressed, ID{})
+	d.Message = d.said("Removed the image of", Part{Control: button})
 }
 
 func (d *Document) setImage(at Selection, button ID, pressed bool, image ID) {
 	if d.format.image(button, pressed) != image {
 		d.edited(at, at, d.format.setImage(button, pressed, image))
+		d.Message = d.said("Changed the image of", Part{Control: button})
 	}
 }
 
@@ -429,8 +497,17 @@ func (d *Document) owner() (owner ID, index int) {
 // Actions returns the action list of the selection, or zero when the selection
 // cannot have one that changes.
 func (d *Document) Actions() ID {
+	if d.ReadOnly() != "" {
+		return ID{}
+	}
+	return d.ShownActions()
+}
+
+// ShownActions returns the action list of the selection, also in a file that
+// cannot change.
+func (d *Document) ShownActions() ID {
 	owner, index := d.owner()
-	if owner.IsZero() || d.ReadOnly() != "" {
+	if owner.IsZero() {
 		return ID{}
 	}
 	return d.format.list(owner, index)
@@ -443,7 +520,7 @@ func (d *Document) HasSystemFunction() bool { return d.format.hasSystemFunction(
 func (d *Document) Steps(list ID) []Step { return d.format.steps(list) }
 
 // StepTexts returns the actions of a list in words.
-func (d *Document) StepTexts(list ID) []string { return d.format.stepTexts(list) }
+func (d *Document) StepTexts(list ID) []StepText { return d.format.stepTexts(list) }
 
 // StepNote returns a limit that the format sets on the present actions of a
 // list, or an empty string.
@@ -453,15 +530,32 @@ func (d *Document) StepNote(list ID) string { return d.format.stepNote(list) }
 // Classic file, the action goes before a jump.
 func (d *Document) InsertStep(list ID, i int, s Step) {
 	d.stepped(d.format.insertStep(list, i, s))
+	d.Message = "Added an action"
 }
+
+// AwaitTarget joins the next change of an action with the InsertStep before it,
+// as one step of the history. Another edit, Undo or StopWaiting ends this.
+func (d *Document) AwaitTarget() { d.waits = true }
+
+// StopWaiting keeps the new action as it is.
+func (d *Document) StopWaiting() { d.waits = false }
 
 // stepped selects the action that an edit changed.
 func (d *Document) stepped(at int, undo changes) {
 	if len(undo) > 0 {
 		from := d.Selection
 		d.Step = at
-		d.edited(from, d.Selection, undo)
+		d.editedStep(from, undo)
 	}
+}
+
+func (d *Document) editedStep(from Selection, undo changes) {
+	if d.waits {
+		d.done--
+		added := d.history[d.done]
+		from, undo = added.from, slices.Concat(added.undo, undo)
+	}
+	d.edited(from, d.Selection, undo)
 }
 
 // RemoveStep removes an action, and selects the one that takes its place.
@@ -469,22 +563,33 @@ func (d *Document) RemoveStep(list ID, i int) {
 	from, undo := d.Selection, d.format.removeStep(list, i)
 	d.Step = max(0, min(i, len(d.Steps(list))-1))
 	d.edited(from, d.Selection, undo)
+	d.Message = "Removed an action"
 }
 
 // MoveStep gives an action another index, and selects it. In a Classic file, it
 // stops at a jump.
-func (d *Document) MoveStep(list ID, from, to int) { d.stepped(d.format.moveStep(list, from, to)) }
+func (d *Document) MoveStep(list ID, from, to int) {
+	d.stepped(d.format.moveStep(list, from, to))
+	d.Message = "Moved an action"
+}
 
 // SetStep replaces an action, and selects it. In a Classic file, an action that
 // becomes a jump goes to the end.
-func (d *Document) SetStep(list ID, i int, s Step) { d.stepped(d.format.setStep(list, i, s)) }
+func (d *Document) SetStep(list ID, i int, s Step) {
+	if s != d.Steps(list)[i] { // The same action again could drop data that Step does not have.
+		d.stepped(d.format.setStep(list, i, s))
+		d.Message = "Changed an action"
+	}
+	d.StopWaiting() // It is complete, also when nothing changed.
+}
 
 // SetCommand makes an action send a command in Pronto Hex, with the name of the
 // IR code in s.
 func (d *Document) SetCommand(list ID, i int, s Step, hex string) error {
 	undo, err := d.format.setCommand(list, i, s, hex)
 	if len(undo) > 0 {
-		d.edited(d.Selection, d.Selection, undo)
+		d.editedStep(d.Selection, undo)
+		d.Message = "Changed an action"
 	}
 	return err
 }
@@ -547,19 +652,40 @@ func (d *Document) PanelOf(button, device ID) ID {
 
 // Keys returns the numbers that an action uses for the keys of a device, and
 // their names.
-func (d *Document) Keys(device ID) (ids []int, names []string) { return d.format.keys(device) }
+func (d *Document) Keys(device ID) (ids []int, names []string) {
+	for _, k := range d.format.hardKeys(device) {
+		ids, names = append(ids, k.ID), append(names, k.Text())
+	}
+	return ids, names
+}
 
-// Lists returns the names of the action lists of a device, in the order of
-// Document.List.
-func (d *Document) Lists(device ID) []string {
-	_, keys := d.Keys(device)
-	names := append([]string{"The device itself"}, keys...)
-	for i := range names {
-		if n := len(d.Steps(d.format.list(device, i))); n > 0 {
-			names[i] += ", " + count(n, "action")
+// HardKeys returns the keys of the device of the selection. The macro editor has
+// none.
+func (d *Document) HardKeys() []HardKey {
+	if d.format == nil {
+		return nil
+	}
+	return d.format.hardKeys(d.Device)
+}
+
+// Key returns the selected hard key.
+func (d *Document) Key() (HardKey, bool) {
+	if d.List > 0 {
+		for _, k := range d.HardKeys() {
+			if k.List == d.List {
+				return k, true
+			}
 		}
 	}
-	return names
+	return HardKey{}, false
+}
+
+// Outline returns the drawing of the remote, or nil when no file is open.
+func (d *Document) Outline() *panel.Outline {
+	if d.format == nil {
+		return nil
+	}
+	return d.format.outline()
 }
 
 // Extender returns the stored radio setting of a device.
@@ -569,104 +695,6 @@ func (d *Document) Extender(device ID) uint8 { return d.format.extender(device) 
 func (d *Document) SetExtender(device ID, value uint8) {
 	if d.Extender(device) != value {
 		d.edited(d.Selection, d.Selection, d.format.setExtender(device, value))
+		d.Message = d.said("Changed the RF extender of", Part{Device: device})
 	}
-}
-
-// Route describes the stored radio settings of a device. It is empty when there
-// is nothing to show.
-func (d *Document) Route(device ID) string { return d.format.route(device) }
-
-// Describe returns the properties of the selected control, or of the selected
-// device in a Pronto NG file. The form shows the name, the position, the stored
-// size and the actions of a control that can change.
-func (d *Document) Describe() string { return d.format.describe(d.placed(), d.Device) }
-
-// HasProblems reports whether Validate found something.
-func (d *Document) HasProblems() bool { return len(d.diagnostics) > 0 }
-
-// Problems returns a heading and a list of what Validate found.
-func (d *Document) Problems() (heading, list string) {
-	if len(d.diagnostics) == 0 {
-		return "No problems found", ""
-	}
-	const shown = 100
-	var b strings.Builder
-	faults := 0
-	for i, p := range d.diagnostics {
-		kind := "Warning"
-		if p.Severity == ccf.Fault {
-			kind = "Fault"
-			faults++
-		}
-		if i < shown {
-			fmt.Fprintf(&b, "%s: %s\n\n", kind, p)
-		}
-	}
-	if more := len(d.diagnostics) - shown; more > 0 {
-		fmt.Fprintf(&b, "And %d more.", more)
-	}
-	return count(faults, "fault") + ", " + count(len(d.diagnostics)-faults, "warning"), b.String()
-}
-
-// ProblemsOf returns what Validate found in one control, panel or device, and
-// whether a fault is there.
-func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
-	if c, ok := object.record.(*ccf.Child); ok {
-		if object = idOf(c.Button); c.Frame != nil {
-			object = idOf(c.Frame)
-		}
-	}
-	var lines []string
-	for _, p := range d.diagnostics {
-		if p.Object == object.record {
-			lines = append(lines, p.Message)
-			fault = fault || p.Severity == ccf.Fault
-		}
-	}
-	return strings.Join(lines, "\n"), fault
-}
-
-// ShowFault selects the control with the first fault that Encode found. It
-// returns the row of the navigation that shows it, or -1, and the message.
-func (d *Document) ShowFault(err error) (row int, message string) {
-	var invalid *ccf.ValidationError
-	if !errors.As(err, &invalid) {
-		return -1, Capital(err.Error())
-	}
-	fault := invalid.Faults[0]
-	if fault.Object == nil {
-		return -1, Capital(fault.Message)
-	}
-	return d.reveal(fault.Object), "Correct this first: " + fault.String()
-}
-
-// reveal selects the device, key, panel or control that a diagnostic names.
-// It returns the row of the navigation that shows it, or -1.
-func (d *Document) reveal(object any) int {
-	for i, r := range d.Rows {
-		if r.Panel.IsZero() {
-			if object == r.Device.record {
-				d.Show(r.Device, ID{})
-				return i
-			}
-			if list := d.format.keyList(r.Device, object); list > 0 {
-				d.Show(r.Device, ID{})
-				d.SelectList(list)
-				return i
-			}
-			continue
-		}
-		if object == r.Panel.record {
-			d.Show(r.Device, r.Panel)
-			return i
-		}
-		for j, c := range d.format.place(r.Panel) {
-			if c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == c.Item {
-				d.Show(r.Device, r.Panel)
-				d.SelectControl(j)
-				return i
-			}
-		}
-	}
-	return -1
 }

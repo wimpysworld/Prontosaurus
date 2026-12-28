@@ -74,7 +74,7 @@ func panelLink(to Slot) **ccf.Panel {
 
 func (f *classic) rights(p Part) Rights {
 	if !p.Control.IsZero() {
-		return Rights{Rename: true, Place: true, Copy: true, Move: true, Delete: true}
+		return Rights{Rename: true, Place: true, Copy: true, Move: true, Delete: true, Order: true}
 	}
 	d, ok := p.Device.record.(*ccf.Device)
 	if !ok {
@@ -303,21 +303,20 @@ func (f *classic) copyPart(p Part, to Slot) (Part, changes, error) {
 		if to != (Slot{}) && !to.Inside {
 			return Part{}, nil, errors.ErrUnsupported
 		}
-		on, child := p.Panel.record.(*ccf.Panel), p.Control.record.(*ccf.Child)
-		screen := boundsOn(on, child)
-		var r room
-		var i int
-		if to.Inside {
-			r = roomIn(to.At)
-			i = len(*r.children)
-		} else {
-			const beside = 10 // The person can then see that there are two.
-			children, at := container(&on.Children, child, map[*ccf.Frame]bool{})
-			r, i, made = roomOf(on, children), at+1, p
-			screen = screen.Add(image.Pt(beside, beside))
+		one := []ID{p.Control}
+		if !to.Inside {
+			copied, undo, err := f.copyControls(p, one, beside(f, f.place(p.Panel), one, panel.Bounds))
+			p.Control = copied[0]
+			return p, undo, err
 		}
-		copied := c.children([]ccf.Child{*child})[0]
-		made.Control, undo = r.put(i, copied, screen.Min.Sub(r.bounds.Min), screen.Size())
+		r, screen := roomIn(to.At), boundsOn(p.Panel.record.(*ccf.Panel), p.Control.record.(*ccf.Child))
+		at := fit(screen.Min.Sub(r.bounds.Min), screen.Size(), r.bounds.Size())
+		copied, left, undo, err := f.paste(f.clip(one), to.At, []image.Point{at})
+		if err == nil && left > 0 {
+			err = errors.New("one of its actions has no target")
+		}
+		made.Control = copied[0]
+		return made, undo, err
 	case !p.Panel.IsZero():
 		old := p.Panel.record.(*ccf.Panel)
 		link := &old.Next
@@ -384,9 +383,7 @@ func (f *classic) movePart(p Part, to Slot) (Part, changes, error) {
 func (f *classic) deletePart(p Part) (undo changes, uses []string) {
 	switch {
 	case !p.Control.IsZero():
-		from, i := container(&p.Panel.record.(*ccf.Panel).Children, p.Control.record.(*ccf.Child), map[*ccf.Frame]bool{})
-		undo = changes{keep(from)}
-		*from = slices.Delete(slices.Clone(*from), i, i+1)
+		return f.remove(p, []ID{p.Control})
 	case !p.Panel.IsZero():
 		undo = takeOut(panelLink(Slot{At: p}), nextPanel)
 	default:
@@ -394,6 +391,170 @@ func (f *classic) deletePart(p Part) (undo changes, uses []string) {
 	}
 	undo, uses, _ = f.settle(undo) // Fewer frames cannot nest deeper.
 	return undo, uses
+}
+
+// held is a container with the indexes of some of its controls.
+type held struct {
+	children *[]ccf.Child
+	at       []int
+}
+
+// holding finds the containers of controls. An edit of a container gives its
+// controls other IDs, so this looks at all of them first.
+func holding(p Part, controls []ID) []held {
+	var all []held
+	for _, control := range controls {
+		children, i := container(&p.Panel.record.(*ccf.Panel).Children, control.record.(*ccf.Child), map[*ccf.Frame]bool{})
+		n := slices.IndexFunc(all, func(h held) bool { return h.children == children })
+		if n < 0 {
+			n, all = len(all), append(all, held{children: children})
+		}
+		all[n].at = append(all[n].at, i)
+	}
+	return all
+}
+
+func (f *classic) remove(p Part, controls []ID) (undo changes, uses []string) {
+	for _, h := range holding(p, controls) {
+		undo = append(undo, keep(h.children))
+		var rest []ccf.Child
+		for i, c := range *h.children {
+			if !slices.Contains(h.at, i) {
+				rest = append(rest, c)
+			}
+		}
+		*h.children = rest
+	}
+	undo, uses, _ = f.settle(undo) // Fewer frames cannot nest deeper.
+	return undo, uses
+}
+
+func (f *classic) copyControls(p Part, controls []ID, by image.Point) ([]ID, changes, error) {
+	c := &copier{made: map[any]any{}}
+	made := map[ID]ID{}
+	var undo changes
+	for _, h := range holding(p, controls) {
+		undo = append(undo, keep(h.children))
+		old := *h.children
+		children := make([]ccf.Child, 0, len(old)+len(h.at)) // The IDs need slices that do not grow.
+		for i := range old {
+			children = append(children, old[i])
+			if slices.Contains(h.at, i) {
+				x := c.children(old[i : i+1])[0]
+				x.X, x.Y = x.X+int16(by.X), x.Y+int16(by.Y) //nolint:gosec // limitShift limits it.
+				children = append(children, x)
+				made[idOf(&old[i])] = idOf(&children[len(children)-1])
+			}
+		}
+		*h.children = children
+	}
+	c.link()
+	undo, _, err := f.settle(undo)
+	return mapped(controls, made), undo, err
+}
+
+func mapped(controls []ID, made map[ID]ID) []ID {
+	out := slices.Clone(controls)
+	for n, control := range controls {
+		if to, ok := made[control]; ok {
+			out[n] = to
+		}
+	}
+	return out
+}
+
+func (f *classic) order(p Part, controls []ID, o Order) ([]ID, changes, error) {
+	made := map[ID]ID{}
+	var undo changes
+	for _, h := range holding(p, controls) {
+		old := *h.children
+		at := o.apply(len(old), func(i int) bool { return slices.Contains(h.at, i) })
+		if slices.IsSorted(at) {
+			continue
+		}
+		undo = append(undo, keep(h.children))
+		children := make([]ccf.Child, len(old))
+		for i, from := range at {
+			children[i] = old[from]
+			made[idOf(&old[from])] = idOf(&children[i])
+		}
+		*h.children = children
+	}
+	return mapped(controls, made), undo, nil
+}
+
+func (f *classic) clip(controls []ID) any {
+	c := &copier{made: map[any]any{}}
+	var children []ccf.Child
+	for _, control := range controls {
+		children = append(children, *control.record.(*ccf.Child))
+	}
+	children = c.children(children)
+	c.link()
+	return children
+}
+
+func (f *classic) paste(content any, to Part, at []image.Point) ([]ID, int, changes, error) {
+	c := &copier{made: map[any]any{}}
+	added := c.children(content.([]ccf.Child))
+	left := 0
+	for _, l := range c.lists {
+		n := len(l.Actions)
+		l.Actions = slices.DeleteFunc(l.Actions, func(a ccf.Action) bool { return f.lost(&a, c, to.Device) })
+		for i := range l.Actions {
+			// The encoder would write a device that is gone again.
+			if a := &l.Actions[i]; a.IsSpecialJump() && !f.has(a.Device) {
+				a.Device, a.P1 = nil, 0
+			}
+		}
+		if left += n - len(l.Actions); n > 0 && len(l.Actions) == 0 { // As setActions stores it.
+			for _, x := range c.made {
+				if b, ok := x.(*ccf.Button); ok && b.Actions == l {
+					b.Actions = nil
+				}
+			}
+		}
+	}
+	c.link()
+
+	children := roomIn(to).children
+	undo := changes{keep(children)}
+	first := len(*children)
+	*children = slices.Concat(*children, added)
+	controls := make([]ID, len(added))
+	for n := range added {
+		x := &(*children)[first+n]
+		x.X, x.Y = int16(at[n].X), int16(at[n].Y) //nolint:gosec // The caller limits them.
+		controls[n] = idOf(x)
+	}
+	undo, _, err := f.settle(undo)
+	return controls, left, undo, err
+}
+
+// has reports whether a device, a panel or a button is in the file.
+func (f *classic) has(record any) bool {
+	_, ok := f.uses.home[record]
+	return ok
+}
+
+// lost reports whether the target of a copied action is not in the file and not
+// in the copy. No action can name a control of the macro editor, which has no
+// device.
+func (f *classic) lost(a *ccf.Action, c *copier, device ID) bool {
+	switch {
+	case a.IsSpecialJump():
+		return false
+	case a.Type == ccf.ActionButtonAlias:
+		if _, ok := c.made[a.Button]; ok { // settle gives it the new device.
+			return device.IsZero()
+		}
+		return !f.has(a.Button) || !f.has(a.Device)
+	case a.Type == ccf.ActionJump, a.Type == ccf.ActionMarantzJump:
+		return !f.has(a.Panel) || !f.has(a.Device)
+	case a.Type == ccf.ActionKeyAlias, a.Type == ccf.ActionDeviceAlias:
+		return !f.has(a.Device)
+	}
+	return false
 }
 
 func (f *classic) setHidden(p Part, hidden bool) changes {
@@ -419,7 +580,7 @@ func (f *classic) settle(undo changes) (changes, []string, error) {
 		follow := func(a ccf.Action) (ccf.Action, bool) {
 			to, ok := f.follow(a, now)
 			if !ok {
-				lines = append(lines, f.ownerText(o)+": "+f.actionText(&a))
+				lines = append(lines, f.ownerText(o)+": "+f.actionText(&a).String())
 			}
 			return to, ok
 		}

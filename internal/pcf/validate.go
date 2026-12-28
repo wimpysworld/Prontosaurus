@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
@@ -21,6 +22,9 @@ func (f *File) Validate() []ccf.Diagnostic {
 type owner struct {
 	object any
 	path   string
+	place  string // The same in plain words.
+	page   *Page  // The page that contains the control, if any.
+	action int    // The number of the action, from 1, or 0.
 }
 
 // maxLabel keeps a path short when a damaged file has a very long name.
@@ -29,14 +33,15 @@ const maxLabel = 64
 // child uses the id when the control has no name, because many buttons show
 // only an image.
 func (o owner) child(object any, kind string, name Ref[String], id int) owner {
-	label := fmt.Sprintf("%s %d", kind, id)
+	label, text := fmt.Sprintf("%s %d", kind, id), ""
 	if name.Target != nil && len(name.Target.Raw.Value) > 0 {
-		label = fmt.Sprintf("%s %.*q", kind, maxLabel, name.Target.Text())
+		text = name.Target.Text()
+		label = fmt.Sprintf("%s %.*q", kind, maxLabel, text)
 	}
 	if o.path != "" {
 		label = o.path + " > " + label
 	}
-	return owner{object, label}
+	return owner{object: object, path: label, place: ccf.PlaceIn(o.place, plain(kind), id, text), page: o.page}
 }
 
 type checker struct {
@@ -48,8 +53,39 @@ type checker struct {
 	use func(o owner, n int, a *Action)
 }
 
-func (c *checker) report(s ccf.Severity, o owner, format string, args ...any) {
-	c.diagnostics = append(c.diagnostics, ccf.Diagnostic{Severity: s, Object: o.object, Path: o.path, Message: fmt.Sprintf(format, args...)})
+const goodCopy = "Open a good copy of the file."
+
+// report takes the problem and the correction in plain words, and then the
+// technical detail.
+func (c *checker) report(s ccf.Severity, o owner, text, fix, format string, args ...any) {
+	d := ccf.Diagnostic{
+		Severity: s, Object: o.object, Path: o.path, Message: fmt.Sprintf(format, args...),
+		Text: text, Fix: fix, Place: o.place, Action: o.action,
+	}
+	if o.action > 0 {
+		d.Place = fmt.Sprintf("%s, action %d", o.place, o.action)
+	}
+	if o.page != nil { // A nil page in Within would not be nil.
+		d.Within = o.page
+	}
+	c.diagnostics = append(c.diagnostics, d)
+}
+
+// plain returns the words of the window for a kind of record.
+func plain(kind string) string {
+	switch kind {
+	case "string":
+		return "name"
+	case "bitmap":
+		return "image"
+	case "item":
+		return "control"
+	case "key":
+		return "hard key"
+	case "IR code":
+		return "infrared code"
+	}
+	return kind
 }
 
 // first reports whether this is the first visit to the record.
@@ -61,24 +97,36 @@ func (c *checker) first(record any) bool {
 
 func link[T any](c *checker, o owner, target string, r Ref[T]) {
 	if r.Element != nil && r.Target == nil {
-		c.report(ccf.Fault, o, "It refers to %s %d, which does not exist. Choose another %s.", target, r.ID, target)
+		word, article := plain(target), "a"
+		if strings.ContainsAny(word[:1], "aiou") {
+			article = "an"
+		}
+		text, fix := fmt.Sprintf("It uses %s %s that is not in the file.", article, word), "Delete this item, or open a good copy of the file."
+		switch o.object.(type) {
+		case nil:
+			text, fix = fmt.Sprintf("The file uses %s %s that is not there.", article, word), goodCopy
+		case *Key, *Timer: // Nobody can delete them.
+			fix = goodCopy
+		}
+		c.report(ccf.Fault, o, text, fix, "It refers to %s %d, which does not exist. Choose another %s.", target, r.ID, target)
 	}
 }
 
 func (c *checker) file(f *File) {
-	file := owner{path: "file"}
+	file := owner{path: "file", place: ccf.WholeFile}
 	for _, root := range []struct {
 		name string
 		ref  Ref[Device]
 	}{{"system device", f.SystemDevice}, {"home device", f.Home}, {"first device", f.FirstDevice}} {
 		if root.ref.Target == nil {
-			c.report(ccf.Fault, file, "The %s does not exist. Open a good copy.", root.name)
+			c.report(ccf.Fault, file, "The file has no "+root.name+".", goodCopy, "The %s does not exist. Open a good copy.", root.name)
 		}
 	}
 	link(c, file, "template device", f.TemplateDevice)
 	link(c, file, "timer", f.FirstTimer)
 	if f.CFReadOnly.Value {
-		c.report(ccf.Warning, file, "It has a read-only mark (CFReadOnly). You can edit it here, and a save keeps the mark.")
+		c.report(ccf.Warning, file, "The file has a read-only mark.", ccf.NoFix+" You can edit the file here, and a save keeps the mark.",
+			"It has a read-only mark (CFReadOnly). You can edit it here, and a save keeps the mark.")
 	}
 
 	for _, d := range f.Devices {
@@ -102,25 +150,25 @@ func (c *checker) file(f *File) {
 	}
 	for _, l := range f.ActionLists {
 		if !c.placed[l] {
-			c.list(owner{l, fmt.Sprintf("action list %d", l.ID)}, Ref[ActionList]{Target: l})
+			c.list(owner{}.child(l, "action list", Ref[String]{}, l.ID), Ref[ActionList]{Target: l})
 		}
 	}
 	for _, a := range f.Actions {
 		if !c.placed[a] {
-			c.action(owner{a, fmt.Sprintf("action %d", a.ID)}, 1, a)
+			c.action(owner{}.child(a, "action", Ref[String]{}, a.ID), a.ID, a)
 		}
 	}
 	used := map[*Member]bool{}
 	for _, b := range f.Bitmaps {
 		used[b.Member] = true
 		if !c.placed[b] {
-			c.bitmap(owner{b, fmt.Sprintf("bitmap %d", b.ID)}, Ref[Bitmap]{Target: b})
+			c.bitmap(owner{}.child(b, "bitmap", Ref[String]{}, b.ID), Ref[Bitmap]{Target: b})
 		}
 	}
 	slices.SortFunc(f.damaged, func(a, b *Member) int { return cmp.Compare(a.Name, b.Name) })
 	for _, m := range f.damaged {
 		if !used[m] {
-			c.report(ccf.Fault, file, "The archive member %q is damaged: %v.", m.Name, m.err)
+			c.report(ccf.Fault, file, "A part of the file is damaged.", goodCopy, "The archive member %q is damaged: %v.", m.Name, m.err)
 		}
 	}
 }
@@ -131,7 +179,8 @@ func (c *checker) device(d *Device) {
 	link(c, o, "device", d.Next)
 	if d.Settings.Element != nil && d.Settings.Target == nil {
 		// A vendor editor wrote a file with this problem.
-		c.report(ccf.Warning, o, "It refers to device settings %d, which do not exist.", d.Settings.ID)
+		c.report(ccf.Warning, o, "The settings of this device are not in the file.", ccf.NoFix+" A save keeps the device as it is.",
+			"It refers to device settings %d, which do not exist.", d.Settings.ID)
 	}
 	c.list(o, d.ActionList)
 	for _, k := range d.Keys {
@@ -167,6 +216,7 @@ func (c *checker) page(parent owner, p *Page) {
 		return
 	}
 	o := parent.child(p, "page", p.Name, p.ID)
+	o.page = p
 	link(c, o, "string", p.Name)
 	link(c, o, "page", p.Next)
 	c.items(o, p.Items)
@@ -198,7 +248,7 @@ func (c *checker) item(parent owner, i *Item) {
 	}
 	o := parent.child(i, kind, i.Label, i.ID)
 	if i.Kind == "" {
-		c.report(ccf.Warning, o, "Its kind is unknown.")
+		c.report(ccf.Warning, o, "Prontosaurus does not know the kind of this control.", ccf.NoFix+" A save keeps the control.", "Its kind is unknown.")
 	}
 	link(c, o, "string", i.Label)
 	c.bitmap(o, i.BitmapNormal)
@@ -223,7 +273,8 @@ func (c *checker) bitmap(o owner, r Ref[Bitmap]) {
 		b.checked = true
 	}
 	if b.problem != nil {
-		c.report(ccf.Fault, o, "Bitmap %d: %v. Choose another image.", b.ID, b.problem)
+		c.report(ccf.Fault, o, "An image of this item is missing or damaged.", "Delete this item, or open a good copy of the file.",
+			"Bitmap %d: %v. Choose another image.", b.ID, b.problem)
 	}
 }
 
@@ -241,16 +292,21 @@ func (c *checker) list(o owner, r Ref[ActionList]) {
 		return
 	}
 	for n, a := range r.Target.Actions {
-		link(c, o, "action", a)
+		at := o
+		at.action = n + 1
+		link(c, at, "action", a)
 		if a.Target != nil && c.first(a.Target) {
-			c.action(o, n+1, a.Target)
+			c.action(at, n+1, a.Target)
 		}
 	}
 }
 
 func (c *checker) action(o owner, n int, a *Action) {
+	number := cmp.Or(o.action, a.ID) // No list holds an action without a number.
 	missing := func(target string) {
-		c.report(ccf.Fault, o, "Action %d points to a %s that does not exist. Choose another %s or remove the action.", n, target, target)
+		word := plain(target)
+		c.report(ccf.Fault, o, fmt.Sprintf("The %s of action %d is not in the file.", word, number), fmt.Sprintf("Choose another %s, or delete the action.", word),
+			"Action %d points to a %s that does not exist. Choose another %s or remove the action.", n, target, target)
 	}
 	link(c, o, "string", a.Name)
 	switch a.Kind {
@@ -276,6 +332,7 @@ func (c *checker) action(o owner, n int, a *Action) {
 			missing("key")
 		}
 	case "":
-		c.report(ccf.Warning, o, "Action %d has an unknown kind.", n)
+		c.report(ccf.Warning, o, fmt.Sprintf("Prontosaurus does not know what action %d does.", number), ccf.NoFix+" A save keeps the action.",
+			"Action %d has an unknown kind.", n)
 	}
 }

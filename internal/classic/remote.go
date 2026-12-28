@@ -128,7 +128,7 @@ func (r *Remote) Backup(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("classic: the backup failed, so %s is unchanged: %w", path, err)
 	}
-	return ccf.WriteChecked(path, data, checkComplete)
+	return ccf.WriteChecked(path, data, nil, checkComplete)
 }
 
 // checkComplete accepts a configuration that ccf.File.Validate rejects, because

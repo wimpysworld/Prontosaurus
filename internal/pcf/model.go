@@ -214,7 +214,6 @@ const (
 )
 
 // Key is a physical key of one device. A firm key has a label on the screen.
-// No source says which physical key a KeyID is.
 type Key struct {
 	Record
 	Kind       string

@@ -2,6 +2,7 @@ package document
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -16,20 +17,23 @@ import (
 // none.
 func readImage(path string, background uint8, inColor bool) (*ccf.Icon, error) {
 	data, err := read(path)
+	if large := tooLargeError(0); errors.As(err, &large) || errors.Is(err, ccf.ErrNotRegular) {
+		return nil, fmt.Errorf("%w: %w", errNotPNG, err)
+	}
 	if err != nil {
 		return nil, err
 	}
 	// A small file can hold a huge image, so check the size first.
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("it is not a valid PNG image (%w)", err)
+		return nil, fmt.Errorf("%w: %w", errNotPNG, err)
 	}
 	if config.Width > ccf.PanelWidth || config.Height > ccf.PanelHeight {
-		return nil, fmt.Errorf("it has %d x %d pixels, and the screen of the remote has %d x %d", config.Width, config.Height, ccf.PanelWidth, ccf.PanelHeight)
+		return nil, fmt.Errorf("it has %d × %d pixels, and the screen has %d × %d. Use a smaller image", config.Width, config.Height, ccf.PanelWidth, ccf.PanelHeight)
 	}
 	source, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("it is not a valid PNG image (%w)", err)
+		return nil, fmt.Errorf("%w: %w", errNotPNG, err)
 	}
 	size, palette := image.Rect(0, 0, config.Width, config.Height), panel.Palette(inColor)
 	newIcon := ccf.NewIcon

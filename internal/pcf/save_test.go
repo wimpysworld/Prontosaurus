@@ -30,7 +30,7 @@ func TestSaveRenamedControl(t *testing.T) {
 		}
 	}
 	path := filepath.Join(t.TempDir(), "copy.pcf")
-	if err := f.Save(path); err != nil {
+	if err := f.Save(path, nil); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := os.ReadFile(path)

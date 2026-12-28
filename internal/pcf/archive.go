@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"golang.org/x/image/bmp"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
 // The largest real layout has 352 members and expands to 6 MB, with 5 MB of XML
@@ -39,11 +41,11 @@ var types = []string{"003", "005", "007", "008", "011", "012", "013", "014"}
 // parseComment accepts the variants that real files have.
 func parseComment(comment string) (Variant, error) {
 	if comment == "" {
-		return Variant{}, errors.New("pcf: the archive has no comment, so its variant is unknown")
+		return Variant{}, fmt.Errorf("%w: pcf: the archive has no comment, so its variant is unknown", ccf.ErrOtherFile)
 	}
 	match := commentForm.FindStringSubmatch(comment)
 	if match == nil {
-		return Variant{}, fmt.Errorf("pcf: the archive comment %q is not a Pronto NG variant", comment)
+		return Variant{}, fmt.Errorf("%w: pcf: the archive comment %q is not a Pronto NG variant", ccf.ErrOtherFile, comment)
 	}
 	v := Variant{Type: match[1], Version: match[2]}
 	switch v.Version {
@@ -56,7 +58,7 @@ func parseComment(comment string) (Variant, error) {
 			return v, nil
 		}
 	}
-	return Variant{}, fmt.Errorf("pcf: the variant in the archive comment %q is not supported", comment)
+	return Variant{}, fmt.Errorf("%w: pcf: the variant in the archive comment %q is not supported", ccf.ErrUnsupported, comment)
 }
 
 // memberKey ignores case because the vendor editors run on Windows.
@@ -84,7 +86,7 @@ func readArchive(data []byte) (string, map[string]*Member, error) {
 			return "", nil, fmt.Errorf("pcf: the archive has two members with the name %q", name)
 		}
 		if stored.Flags&1 != 0 {
-			return "", nil, fmt.Errorf("pcf: the member %q is encrypted", name)
+			return "", nil, fmt.Errorf("%w: pcf: the member %q is encrypted", ccf.ErrUnsupported, name)
 		}
 		limit := maxMemberSize
 		if key == xmlName {
