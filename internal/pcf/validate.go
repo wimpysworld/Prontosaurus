@@ -350,6 +350,9 @@ func (c *checker) action(o owner, n int, a *Action) {
 			return
 		}
 		switch {
+		case a.Kind == ActionButtonAlias && a.Button.Target != nil && a.Button.Target.Kind == "":
+			c.report(ccf.Warning, o, fmt.Sprintf("Prontosaurus does not know what action %d presses.", number), ccf.NoFix+" A save keeps the action.",
+				"Action %d points to a control of an unknown kind.", n)
 		case a.Kind == ActionButtonAlias && (a.Button.Target == nil || a.Button.Target.Kind != ItemButton):
 			missing("button")
 		case a.Kind == ActionJump && a.Page.Target == nil:

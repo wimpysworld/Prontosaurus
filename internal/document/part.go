@@ -242,7 +242,7 @@ func (d *Document) alterControls(change func() (Part, []ID, changes, error)) err
 	if len(undo) == 0 {
 		return nil
 	}
-	if f, ok := d.format.(*professional); ok {
+	if f, ok := d.format.(interface{ full() error }); ok {
 		if err := f.full(); err != nil {
 			undo.back()
 			return err

@@ -113,7 +113,10 @@ func (w *writer) encodeNEO() ([]byte, error) {
 		}
 	}
 	// A record can refer to a later one, so all ids come before the texts.
-	end := f.lineStart(f.Root.Child("SegHeaders"))
+	end := f.Root.Content.Offset + f.Root.Content.Length
+	if e := f.Root.Child("SegHeaders"); e != nil { // A file without it is read-only.
+		end = f.lineStart(e)
+	}
 	w.each(line, end, w.number)
 	w.each(line, end, w.write)
 
@@ -152,14 +155,16 @@ func (f *File) lineStart(e *Element) int {
 // between returns the text of a range that is outside the children of an element,
 // without white space. It can be a comment.
 func (f *File) between(e *Element, s Span) string {
-	text, at, end := "", s.Offset, s.Offset+s.Length
+	at, end := s.Offset, s.Offset+s.Length
+	var text strings.Builder
 	for _, c := range e.Children {
 		if c.Offset >= at && c.Offset < end {
-			text += string(f.source[at:c.Offset])
+			text.Write(f.source[at:c.Offset])
 			at = c.Offset + c.Length
 		}
 	}
-	return squeeze(text + string(f.source[at:end]))
+	text.Write(f.source[at:end])
+	return squeeze(text.String())
 }
 
 // each visits every record once, and each one after the records that it owns.

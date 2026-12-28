@@ -47,6 +47,15 @@ var iprontoKeyNames = map[int]string{8: "Volume up", 9: "Volume down", 10: "Chan
 func (f *ng) neo() bool     { return f.file.Variant.Family() == pcf.NEO || f.ipronto() }
 func (f *ng) ipronto() bool { return f.file.Variant.Family() == pcf.IPronto }
 
+// full says why a ProntoNEO file cannot hold the last edit, or returns nil. After a
+// deletion, an action can still name a button that is not on a page.
+func (f *ng) full() error {
+	if !f.neo() {
+		return nil
+	}
+	return f.file.Full()
+}
+
 // area returns the screen, and greys the number of its greys, or 0 for colour.
 func (f *ng) area() image.Rectangle {
 	size := f.file.PageSize()
