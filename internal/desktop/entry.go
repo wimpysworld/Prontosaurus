@@ -3,6 +3,7 @@ package desktop
 import (
 	"image"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -22,7 +23,7 @@ type entry struct {
 	mono bool   // The text has the font for Pronto Hex.
 	bare bool   // An entry that cannot change has no lock, as in a read-only file.
 	// plain is for a large text. The owner draws its ground and its border, and the
-	// keyboard does not select all of it.
+	// keyboard does not select all of it. Page Up and Page Down move its caret.
 	plain bool
 	// command runs a command of the window, and reports whether it did. The text
 	// comes after it, because Guigui also takes keys such as Ctrl+Shift+A.
@@ -42,11 +43,40 @@ func (v *entry) OnValueChanged(f func(c *guigui.Context, text string, committed 
 
 func (v *entry) OnHandleButtonInput(f func(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult) {
 	v.view.text.OnHandleButtonInput(func(c *guigui.Context, b *guigui.WidgetBounds) guigui.HandleInputResult {
-		if v.command(c) {
+		if v.command(c) || v.plain && v.turnPage(c) {
 			return guigui.HandleInputByWidget(v)
 		}
 		return f(c, b)
 	})
+}
+
+// turnPage moves the caret by the lines in view for Page Up and Page Down, and
+// reports whether one of the keys is down. The widget scrolls to the caret.
+func (v *entry) turnPage(c *guigui.Context) bool {
+	down, up := repeats(ebiten.KeyPageDown), repeats(ebiten.KeyPageUp)
+	if !down && !up || modified() {
+		return false
+	}
+	by := max(v.view.room.Dy()/bw.LineHeight(c), 1)
+	if up {
+		by = -by
+	}
+	t := &v.view.text
+	line, column := caretOf(v)
+	line = min(max(line+by, 0), t.LineCount()-1)
+	at, end := t.LineStartInBytes(line), len(v.Value())
+	if line+1 < t.LineCount() {
+		end = t.LineStartInBytes(line + 1)
+	}
+	var text strings.Builder
+	_, _ = t.WriteValueRangeTo(&text, at, end)
+	rest := strings.TrimRight(text.String(), "\r\n")
+	for range column { // A shorter line gets the caret at its end.
+		_, size := utf8.DecodeRuneInString(rest)
+		at, rest = at+size, rest[size:]
+	}
+	t.SetSelection(at, at)
+	return true
 }
 
 func (v *entry) Value() string                { return v.view.text.Value() }

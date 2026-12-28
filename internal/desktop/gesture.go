@@ -638,3 +638,8 @@ func repeats(key ebiten.Key) bool {
 	d := inpututil.KeyPressDuration(key)
 	return d == 1 || d >= 24 && d%3 == 0
 }
+
+// modified reports whether a modifier key is down.
+func modified() bool {
+	return slices.ContainsFunc([]ebiten.Key{ebiten.KeyShift, ebiten.KeyAlt, ebiten.KeyControl, ebiten.KeyMeta}, ebiten.IsKeyPressed)
+}

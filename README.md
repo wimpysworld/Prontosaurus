@@ -350,6 +350,7 @@ On macOS, <kbd>⌘</kbd> is Command, <kbd>⌥</kbd> is Option, <kbd>⇧</kbd> is
 | Put back the old entry | <kbd>Esc</kbd> | <kbd>Esc</kbd> |
 | New line in a label | <kbd>Shift</kbd>+<kbd>Enter</kbd> | <kbd>⇧</kbd>+<kbd>Return</kbd> |
 | Leave the text of a script | <kbd>F6</kbd> or <kbd>Shift</kbd>+<kbd>Tab</kbd> | <kbd>F6</kbd> or <kbd>⇧</kbd>+<kbd>Tab</kbd> |
+| Next, previous page of a script | <kbd>Page Down</kbd>, <kbd>Page Up</kbd> | <kbd>Page Down</kbd>, <kbd>Page Up</kbd> |
 | One more, one less in a number field | <kbd>Up</kbd>, <kbd>Down</kbd> | <kbd>↑</kbd>, <kbd>↓</kbd> |
 | Insert the selected gallery item | <kbd>Enter</kbd> | <kbd>Return</kbd> |
 

@@ -518,6 +518,7 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		{"Put back the old entry", "Esc"},
 		{"New line in a label", "Shift+Enter"},
 		{"Leave the text of a script", "F6 or Shift+Tab"},
+		{"Next, previous page of a script", "Page Down, Page Up"},
 		{"One more, one less in a number field", "Up, Down"},
 		{"Move an action", "Drag its row"},
 		{"Insert the selected gallery item", "Enter"},
