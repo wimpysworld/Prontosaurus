@@ -232,8 +232,10 @@ func (v *tree) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Child
 		} else {
 			r.Min.X = v.text(n)
 		}
-		if n.Hidden {
-			r.Max.X -= v.px(14 + 5)
+		for _, on := range []bool{n.Script, n.Hidden} {
+			if on {
+				r.Max.X -= v.px(14 + 5)
+			}
 		}
 		l.LayoutWidget(t, r)
 	}
@@ -517,8 +519,13 @@ func (v *tree) Draw(c *guigui.Context, _ *guigui.WidgetBounds, dst *ebiten.Image
 			v.drawIcon(c, dst, name, at, mark)
 		}
 		v.drawIcon(c, dst, nodeIcons[n.Kind], at.Add(image.Pt(v.px(14+5), 0)), ink)
+		right := r.Max.X - v.px(8) - size
+		if n.Script {
+			v.drawIcon(c, dst, "script", image.Pt(right, at.Y), mark)
+			right -= size + v.px(5)
+		}
 		if n.Hidden {
-			v.drawIcon(c, dst, "eyeoff", image.Pt(r.Max.X-v.px(8)-size, at.Y), mark)
+			v.drawIcon(c, dst, "eyeoff", image.Pt(right, at.Y), mark)
 		}
 	}
 	if len(v.nodes) > v.visible {

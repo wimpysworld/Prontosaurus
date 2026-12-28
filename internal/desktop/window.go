@@ -73,6 +73,8 @@ type window struct {
 	tools      toolbar
 	structure  structure
 	canvas     canvas
+	script     scriptView // In place of canvas when inScript is set.
+	inScript   bool
 	properties properties
 	status     statusbar
 	banner     banner // Shows notice.
@@ -115,6 +117,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.away)
 	k.WriteBool(w.unfinished()) // The Save tool comes before the entries.
 	k.WriteBool(w.leftOff)
+	k.WriteBool(w.inScript)
 	k.WriteBool(w.rightOff)
 	k.WriteInt(w.left)
 	k.WriteInt(w.right)
@@ -131,9 +134,12 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	if left {
 		a.AddWidget(&w.structure)
 	}
-	if w.doc.File().IsZero() {
+	switch {
+	case w.doc.File().IsZero():
 		a.AddWidget(&w.start)
-	} else {
+	case w.inScript:
+		a.AddWidget(&w.script)
+	default:
 		a.AddWidget(&w.canvas)
 	}
 	if right {
@@ -152,6 +158,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 
 	w.doc.Settle = w.settle
 	w.structure.doc, w.canvas.doc, w.properties.doc = &w.doc, &w.doc, &w.doc
+	w.buildScript() // The status line shows the place of its caret.
 	w.buildBars(c)
 	w.buildSplitters(c)
 	w.structure.tree.ring, w.structure.tree.idle = w.ring, w.away
@@ -201,12 +208,12 @@ func (w *window) sides() (left, right bool) {
 func (w *window) buildBars(c *guigui.Context) {
 	open := !w.doc.File().IsZero()
 	w.bar.actions, w.bar.back, w.bar.recent = &w.actions, w.back, w.recentItems()
-	w.bar.file, w.bar.state, w.bar.changed = "", "Saved", w.doc.Changed
+	w.bar.file, w.bar.state, w.bar.changed = "", "Saved", w.doc.Changed || open && w.unfinished()
 	switch {
 	case !open:
 	case w.doc.ReadOnly() != "":
 		w.bar.state = "Read-only"
-	case w.doc.Changed:
+	case w.bar.changed:
 		w.bar.state = "Changed"
 	case w.doc.Path == "":
 		w.bar.state = "New"
@@ -218,6 +225,9 @@ func (w *window) buildBars(c *guigui.Context) {
 
 	s := &w.status
 	s.open, s.message = open, w.message
+	if w.inScript && w.message == "" {
+		s.message = "Prontosaurus does not run scripts"
+	}
 	s.list = func() { w.run(c, cmdProblems) }
 	s.choose = nil
 	if !w.state(c, cmdRemote).off {
@@ -239,7 +249,9 @@ func (w *window) buildBars(c *guigui.Context) {
 	if faults > 0 {
 		s.level = 2
 	}
-	if n := len(w.doc.SelectedControls()); n > 1 {
+	if w.inScript {
+		s.selection = w.script.caretText()
+	} else if n := len(w.doc.SelectedControls()); n > 1 {
 		s.selection = fmt.Sprintf("%d controls", n)
 	} else if control := w.doc.Selected(); !control.IsZero() {
 		at, size := w.doc.Bounds(control)
@@ -251,7 +263,7 @@ func (w *window) buildBars(c *guigui.Context) {
 		s.selection = strings.Join(strings.Fields(key.Text()+" of "+w.doc.Name(w.doc.Device)), " ")
 	}
 	s.model = w.doc.RemoteText()
-	if showsRemote(&w.doc) {
+	if w.showsCanvas() {
 		s.zoom = zoomText(w.canvas.screen.zoom)
 	}
 }
@@ -322,7 +334,10 @@ func (w *window) panes() [4][]guigui.Widget {
 	if !w.leftOff {
 		panes[0] = w.structure.stops()
 	}
-	if showsRemote(&w.doc) {
+	switch {
+	case w.inScript:
+		panes[1] = w.script.stops()
+	case w.showsCanvas():
 		panes[1] = append(w.canvas.strip.stops(), &w.canvas.screen)
 	}
 	if !w.rightOff {
@@ -348,6 +363,9 @@ func (w *window) fields() []*field {
 	var fields []*field
 	if !w.rightOff {
 		fields = append(fields, w.properties.form.fields...)
+	}
+	if w.inScript {
+		fields = append(fields, &w.script.text)
 	}
 	if !w.leftOff && w.structure.tree.renames {
 		fields = append(fields, &w.structure.tree.name)
@@ -503,8 +521,8 @@ func (w *window) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) gu
 		w.step(c, [][]guigui.Widget{w.stops()}, shift)
 	case pressed(ebiten.KeyF6):
 		panes := w.panes()
-		if showsRemote(&w.doc) {
-			slices.Reverse(panes[1]) // Go to the remote, not to the tools above it.
+		if !w.doc.File().IsZero() {
+			slices.Reverse(panes[1]) // Go to the remote or the script, not to the tools above them.
 		}
 		w.step(c, panes[:], shift)
 	case pressed(ebiten.KeyF10) && shift:
@@ -548,7 +566,7 @@ func (w *window) command(c *guigui.Context) bool {
 
 // typing reports whether an entry has the focus.
 func (w *window) typing(c *guigui.Context) bool {
-	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input), func(v *entry) bool {
+	return slices.ContainsFunc(append(w.properties.form.entries(), &w.structure.filter, &w.structure.tree.name.input, &w.script.text.input, &w.script.reader), func(v *entry) bool {
 		return c.IsFocusedOrHasFocusedDescendant(v)
 	})
 }
@@ -584,7 +602,9 @@ func focusOn(c *guigui.Context, v guigui.Widget) {
 	c.SetFocused(v, true)
 	switch v := v.(type) {
 	case *entry:
-		v.SelectAll()
+		if !v.plain {
+			v.SelectAll()
+		}
 	case *tree:
 		if len(v.nodes) > 0 {
 			v.bringIntoView(v.at()) // The ring is there.
@@ -682,7 +702,11 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return w.stepState(c, id)
 	}
 	d := &w.doc
-	file, shown := !d.File().IsZero(), showsRemote(d)
+	if id == cmdDelete && w.inLibraries() { // The key must not delete the selection.
+		remove := &w.properties.form.libraries.remove
+		return commandState{off: remove.off, why: remove.hint}
+	}
+	file, shown := !d.File().IsZero(), w.showsCanvas()
 	add := func(kind document.PartKind) commandState {
 		kinds, _ := d.Adds()
 		traits := d.Traits()
@@ -727,6 +751,10 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdMoveDown:
 		return move(true)
 
+	case cmdLayout:
+		return commandState{off: !file, checked: file && !w.inScript}
+	case cmdScript:
+		return commandState{off: !d.Traits().Scripts, checked: w.inScript, why: "This kind of file has no scripts."}
 	case cmdStructurePane:
 		return commandState{off: !file, checked: !w.leftOff}
 	case cmdPropertiesPane:
@@ -830,6 +858,10 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdDuplicate:
 		w.duplicate()
 	case cmdDelete:
+		if w.inLibraries() {
+			form.libraries.remove.act()
+			return
+		}
 		w.remove()
 	case cmdDeselect:
 		if step, _ := w.unfinishedStep(); step != nil {
@@ -849,6 +881,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdFind:
 		w.leftOff, w.focus = false, &w.structure.filter
 
+	case cmdLayout, cmdScript:
+		w.turnView(id)
 	case cmdStructurePane:
 		if !w.settle() { // As for the other pane, because of a rename.
 			return
@@ -899,6 +933,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		if w.settle() {
 			_, actions := form.titles()
 			form.unfold(actions)
+			w.inScript = false // Its right pane has no actions.
 			w.rightOff, w.focus, form.steps.asks = false, &form.steps.add, true
 		}
 
@@ -927,6 +962,7 @@ func (w *window) rename() {
 			form := &w.properties.form
 			first, _ := form.titles()
 			form.unfold(first)
+			w.inScript = false // Its right pane has no name.
 			w.rightOff, w.focus = false, &form.name.input
 			return
 		}
@@ -986,10 +1022,12 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	tools := a.tools
 	tools.Max.Y -= line
 	l.LayoutWidget(&w.tools, tools)
-	w.start.top, w.canvas.top, w.canvas.screen.cover = 0, 0, image.Rectangle{}
+	w.start.top, w.canvas.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, image.Rectangle{}
 	for _, v := range w.banners() {
 		bar := a.middle
-		if !w.doc.File().IsZero() {
+		if w.inScript {
+			bar.Min.Y += 11 * bw.UnitSize(c) / 9
+		} else if !w.doc.File().IsZero() {
 			bar.Min.Y += w.canvas.head(c)
 		}
 		closed, height := v.heights(c, bar.Dx())
@@ -997,11 +1035,12 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 		if v == &w.readOnly { // It never goes away, so it must not hide the remote.
 			w.canvas.top = closed
 		}
-		w.start.top, w.canvas.screen.cover = height, w.canvas.screen.cover.Union(bar)
+		w.start.top, w.script.top, w.canvas.screen.cover = height, max(w.script.top, height), w.canvas.screen.cover.Union(bar)
 		l.LayoutWidget(v, bar)
 	}
 	l.LayoutWidget(&w.start, a.body)
 	l.LayoutWidget(&w.canvas, a.middle)
+	l.LayoutWidget(&w.script, a.middle)
 	l.LayoutWidget(&w.problems, a.problems)
 	l.LayoutWidget(&w.status, a.status)
 	l.LayoutWidget(&w.menu, image.Rectangle{Min: a.bar.Min, Max: a.bar.Min})

@@ -10,7 +10,6 @@ import (
 	"github.com/guigui-gui/guigui/textwidget"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 // entry is a text entry with the colours of the theme. Guigui's own TextInput
@@ -22,6 +21,9 @@ type entry struct {
 	icon string // An icon before the text, or empty.
 	mono bool   // The text has the font for Pronto Hex.
 	bare bool   // An entry that cannot change has no lock, as in a read-only file.
+	// plain is for a large text. The owner draws its ground and its border, and the
+	// keyboard does not select all of it.
+	plain bool
 	// command runs a command of the window, and reports whether it did. The text
 	// comes after it, because Guigui also takes keys such as Ctrl+Shift+A.
 	command func(c *guigui.Context) bool
@@ -74,11 +76,20 @@ func (v *entry) load(text string) {
 	_, _ = v.view.text.ReadValueFrom(strings.NewReader(text))
 }
 
-// reload does the same, and keeps the caret or the selection.
+// reload does the same, and keeps the scroll position, and the caret or the
+// selection. The old text can have the CR LF line ends of a paste, which the
+// document changes to LF.
 func (v *entry) reload(text string) {
+	x, y := v.view.x, v.view.y
 	start, end := v.view.text.Selection()
-	all := end > start && end-start == len(v.Value())
+	old := v.Value()
+	all := end > start && end-start == len(old)
+	if !strings.Contains(text, "\r\n") {
+		start -= strings.Count(old[:start], "\r\n")
+		end -= strings.Count(old[:end], "\r\n")
+	}
 	v.load(text)
+	v.view.x, v.view.y = x, y // The next layout sets the limits.
 	if all {
 		v.SelectAll()
 		return
@@ -119,6 +130,9 @@ func (v *entry) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 
 // shape returns the place of the icon and the bounds of the view.
 func (v *entry) shape(c *guigui.Context, r image.Rectangle) (icon, view image.Rectangle) {
+	if v.plain {
+		return image.Rectangle{}, r
+	}
 	u := bw.UnitSize(c)
 	view = r.Inset(int(2 * c.Scale())) // The widest border.
 	if v.icon == "" && (!v.locked || v.bare) {
@@ -167,6 +181,9 @@ func (v *entry) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) g
 }
 
 func (v *entry) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
+	if v.plain {
+		return
+	}
 	r, radius := b.Bounds(), 2*bw.UnitSize(c)/9
 	edge, width := theme.edge, 1.0
 	switch {
@@ -214,17 +231,14 @@ func (v *entryView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	t := &v.text
 	t.SetSelectable(true) // Also when it cannot change.
 	t.SetKeepTailingSpace(t.WrapMode() == textwidget.WrapModeNone)
-	var style textwidget.Style
-	var family *textwidget.FontFamily // Nil gives Inter.
-	size := bw.FontSize(c)
 	if v.mono {
-		style.SetWeight(text.WeightNormal)
-		family, size = monoFamily(), size*12.5/13.5
+		setMono(c, t)
+	} else {
+		t.SetBaseStyle(&textwidget.Style{})
+		t.SetFontFamily(nil) // Inter.
+		t.SetFontSize(bw.FontSize(c))
+		t.SetLineHeight(float64(bw.LineHeight(c)))
 	}
-	t.SetBaseStyle(&style)
-	t.SetFontFamily(family)
-	t.SetFontSize(size)
-	t.SetLineHeight(float64(bw.LineHeight(c)))
 	t.SetLanguage(c.FirstLocale())
 	t.SetTextColor(theme.ink)
 	t.SetSelectionColor(theme.selection.wash)

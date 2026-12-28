@@ -21,6 +21,7 @@ type inspected struct {
 	part    document.Part
 	list    int
 	several bool
+	script  bool // It shows what belongs to the script.
 }
 
 func (v *properties) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -30,10 +31,13 @@ func (v *properties) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) 
 func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&v.header)
 	v.header.title = "Properties"
+	if v.form.script != nil {
+		v.header.title = "Script"
+	}
 	v.form.doc, v.form.steps.doc, v.form.scroll = v.doc, v.doc, &v.view
 	v.view.content = &v.form
 	a.AddWidget(&v.view)
-	shown := inspected{v.doc.Part(), v.doc.List, len(v.doc.Others) > 0}
+	shown := inspected{v.doc.Part(), v.doc.List, len(v.doc.Others) > 0, v.form.script != nil}
 	if v.doc.IsTimer() { // Both of its lists are in view.
 		shown.list = 0
 	}

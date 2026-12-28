@@ -35,6 +35,8 @@ const (
 	cmdMoveDown
 	cmdFind
 
+	cmdLayout
+	cmdScript
 	cmdStructurePane
 	cmdPropertiesPane
 	cmdProblems
@@ -125,6 +127,8 @@ var commands = [commandCount]command{
 	cmdMoveDown:  {text: "Move Down", keys: []chord{{alt: true, key: ebiten.KeyArrowDown}}},
 	cmdFind:      {text: "Find in Structure", keys: []chord{{primary: true, key: ebiten.KeyF}}},
 
+	cmdLayout:         {text: "Layout", keys: []chord{{primary: true, key: ebiten.KeyDigit1}}},
+	cmdScript:         {text: "Script", keys: []chord{{primary: true, key: ebiten.KeyDigit2}}},
 	cmdStructurePane:  {text: "Structure Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit1}}},
 	cmdPropertiesPane: {text: "Properties Pane", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit3}}},
 	cmdProblems:       {text: "Problems", keys: []chord{{primary: true, alt: true, key: ebiten.KeyDigit4}}},
@@ -209,7 +213,9 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdFind, rule: true},
 	},
 	{
-		{id: cmdStructurePane},
+		{id: cmdLayout},
+		{id: cmdScript},
+		{id: cmdStructurePane, rule: true},
 		{id: cmdPropertiesPane},
 		{id: cmdProblems},
 		{id: cmdZoomIn, rule: true},

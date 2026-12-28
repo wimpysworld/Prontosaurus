@@ -6,7 +6,7 @@ Prontosaurus is in early development. It makes a new configuration for the model
 
 Prontosaurus does not make a new iPronto file. In an iPronto file, these parts are read-only: the type, code set and brand of a device, network names, the watch device, the tools bar, the image settings of the vendor editor, learned and database codes, the functions of feature buttons, sounds and timeouts, web content, and each action or element that Prontosaurus does not know. A save keeps them. To add a device, duplicate one that is in the file.
 
-In a Pronto Professional file, Prontosaurus edits activities, pages, panels, buttons, hard keys, firm keys and actions, and the names and the extender of a device. It draws the text of a page with a substitute font, so the place and the width of the text on the remote can differ. Such a file can hold a Wi-Fi password that anyone who has the file can read. Prontosaurus warns you when you open one, and it cannot remove the password. A save needs the extension `.xcf`, because the file does not open again with another one. Prontosaurus refuses these edits:
+In a Pronto Professional file, Prontosaurus edits activities, pages, panels, buttons, hard keys, firm keys and actions, and the names and the extender of a device. It draws the text of a page with a substitute font, so the place and the width of the text on the remote can differ. View > Script shows the script of an activity, a page, a button or a hard key, and you can change it. Prontosaurus saves the text exactly as you type it, and it never runs or checks a script. The same view adds, replaces, exports and removes the script libraries of an activity. Such a file can hold a Wi-Fi password that anyone who has the file can read. Prontosaurus warns you when you open one, and it cannot remove the password. A save needs the extension `.xcf`, because the file does not open again with another one. Prontosaurus refuses these edits:
 
 - make a new file for a TSU9300 or a TSW9500
 - copy, move or delete the activities `System`, `Home` and `Macros`
@@ -15,7 +15,9 @@ In a Pronto Professional file, Prontosaurus edits activities, pages, panels, but
 - add a group or a device
 - change the actions of a button with a link to a key, or of a hard key in a file with such a button
 - change the layout of an activity for the screen of another remote
-- change scripts, libraries, functions, codes, the settings of the remote or its model
+- change the text of a library, or a protected library with the extension `.pjs`
+- add a library in a file of version 5.0
+- change functions, codes, the settings of the remote or its model
 - take a stored image out of the file, so an image that you replace stays in it
 
 ## Development

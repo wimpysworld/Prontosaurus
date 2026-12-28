@@ -27,6 +27,7 @@ type lines struct {
 	rows     []line
 	at       int  // The selected row, or -1.
 	numbered bool // A number before each row, and a grip when the rows can move.
+	tall     bool // The note is under the text. Such rows cannot move.
 	foot     int  // The height under the rows that the owner fills with an editor.
 	ring     bool
 	pick     func(i int)        // A press or a key selects a row.
@@ -58,6 +59,7 @@ func (v *lines) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	}
 	k.WriteInt(v.at)
 	k.WriteBool(v.numbered)
+	k.WriteBool(v.tall)
 	k.WriteBool(v.move != nil)
 	k.WriteInt(v.foot)
 	k.WriteBool(v.ring)
@@ -97,6 +99,7 @@ func (v *lines) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		}
 		t.SetOverrideStyles(&styles, false)
 		add(v.notes.At(i), r.note, subtle, smallText)
+		v.notes.At(i).SetEllipsisString("…")
 		if v.numbered {
 			add(v.numbers.At(i), strconv.Itoa(i+1), subtle, smallText)
 			v.numbers.At(i).SetHorizontalAlign(bw.HorizontalAlignEnd)
@@ -108,15 +111,22 @@ func (v *lines) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 // boxEdge returns the width of the border and of the line above the foot.
 func boxEdge(c *guigui.Context) int { return max(1, int(c.Scale())) }
 
+func (v *lines) rowHeight(c *guigui.Context) int {
+	if v.tall {
+		return 44 * bw.UnitSize(c) / 27
+	}
+	return bw.UnitSize(c)
+}
+
 // rowsHeight returns the height without the foot. The foot starts there.
 func (v *lines) rowsHeight(c *guigui.Context) int {
-	return len(v.rows)*bw.UnitSize(c) + 2*boxEdge(c)
+	return len(v.rows)*v.rowHeight(c) + 2*boxEdge(c)
 }
 
 // row returns the place of a row, from the corner of the widget.
 func (v *lines) row(c *guigui.Context, i int) image.Rectangle {
-	u, edge := bw.UnitSize(c), boxEdge(c)
-	return image.Rect(edge, edge+i*u, v.width-edge, edge+(i+1)*u)
+	high, edge := v.rowHeight(c), boxEdge(c)
+	return image.Rect(edge, edge+i*high, v.width-edge, edge+(i+1)*high)
 }
 
 // Measure includes the foot.
@@ -158,6 +168,14 @@ func (v *lines) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chil
 		}
 		r.Min.X = icon + 2*u/9
 		r.Max.X -= 8 * u / 27
+		if v.tall {
+			r = r.Inset(u / 9)
+			r.Min.X, r.Max.X = r.Min.X-u/9, r.Max.X+u/9
+			middle := r.Min.Y + 19*r.Dy()/36
+			l.LayoutWidget(v.texts.At(i), image.Rect(r.Min.X, r.Min.Y, r.Max.X, middle))
+			l.LayoutWidget(v.notes.At(i), image.Rect(r.Min.X, middle, r.Max.X, r.Max.Y))
+			continue
+		}
 		note := r
 		note.Min.X = max(r.Min.X, r.Max.X-v.notes.At(i).Measure(c, guigui.Constraints{}).X)
 		if note.Dx() > 0 {

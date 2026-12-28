@@ -415,7 +415,7 @@ func (f *professional) keyFacts(device ID, list int) []Fact {
 	return []Fact{{InFirst, "Script", text, noScripts}}
 }
 
-const noScripts = "Prontosaurus cannot change a script or a library yet."
+const noScripts = "View › Script shows it and changes it."
 
 // scriptText describes a script. Its text can hold a password, so it does not show.
 func scriptText(s xcf.Script) string {
