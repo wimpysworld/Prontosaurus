@@ -425,6 +425,9 @@ func (w *window) stops() []guigui.Widget {
 
 // fields returns the entries in view for what is in the document.
 func (w *window) fields() []*field {
+	if w.doc.File().IsZero() { // The form keeps the entries of the closed file.
+		return nil
+	}
 	var fields []*field
 	if !w.rightOff && !w.previews() {
 		fields = append(fields, w.properties.form.fields...)
@@ -455,7 +458,7 @@ func (w *window) commitEntries() (guigui.Widget, string) {
 // unfinishedStep returns the widget where an action waits for a target, or nil.
 func (w *window) unfinishedStep() (guigui.Widget, string) {
 	steps := &w.properties.form.steps
-	if w.rightOff || w.previews() || steps.doc == nil { // Nil before the first build.
+	if w.doc.File().IsZero() || w.rightOff || w.previews() || steps.doc == nil { // Nil before the first build.
 		return nil, ""
 	}
 	at, missing := steps.unfinished()
@@ -711,6 +714,9 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 		if steps := &w.properties.form.steps; steps.edits(w.back) && slices.Contains(stops, guigui.Widget(&steps.list)) {
 			w.focus = &steps.list
 		}
+		if w.doc.File().IsZero() {
+			w.focus = w.start.stops()[0]
+		}
 	}
 	form, tree := &w.properties.form, &w.structure.tree
 	if tree.renames && w.focus == nil && !c.IsFocusedOrHasFocusedDescendant(&tree.name.input) && tree.accept() {
@@ -841,7 +847,7 @@ func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 		return commandState{}
 	case cmdSave: // A new file is not on the disk yet.
 		return commandState{off: !file || !d.Changed && d.Path != "" && !w.unfinished(), why: w.whyNot("There are no changes to save.")}
-	case cmdSaveAs, cmdFind, cmdConfig:
+	case cmdSaveAs, cmdFind, cmdConfig, cmdClose:
 		return commandState{off: !file}
 	case cmdRemote:
 		return commandState{off: len(d.Remotes()) == 0, why: "Prontosaurus cannot change the model of this file."}
@@ -991,6 +997,10 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		if w.doc.SelectFile() {
 			w.rightOff = false
 			w.structure.tree.reveal()
+		}
+	case cmdClose:
+		if !w.busy() {
+			w.closeFile()
 		}
 	case cmdQuit:
 		if !w.busy() {

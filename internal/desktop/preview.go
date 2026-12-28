@@ -34,7 +34,7 @@ func (w *window) previews() bool { return !w.trial.file.IsZero() && w.trial.file
 // here is off, so that a new one cannot edit the file by mistake.
 func staysOn(id commandID) bool {
 	switch id {
-	case cmdNew, cmdOpen, cmdSave, cmdSaveAs, cmdQuit,
+	case cmdNew, cmdOpen, cmdSave, cmdSaveAs, cmdClose, cmdQuit,
 		cmdPreview, cmdPreviewAgain, cmdStructurePane, cmdPropertiesPane, cmdProblems,
 		cmdZoomIn, cmdZoomOut, cmdZoomFit, cmdActualSize, cmdRemoteOutline,
 		cmdThemeSystem, cmdThemeMocha, cmdThemeLatte,

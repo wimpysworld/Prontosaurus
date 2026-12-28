@@ -421,7 +421,7 @@ func (w *window) turnView(id commandID) {
 
 // pickCode selects the button or the key of a row, and its action.
 func (w *window) pickCode(i int) {
-	if !w.doc.SelectCode(w.codes.rows.shown[i]) {
+	if !w.doc.SelectAction(w.codes.rows.shown[i].ActionPlace) {
 		return
 	}
 	w.structure.tree.reveal()

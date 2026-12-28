@@ -67,6 +67,19 @@ func (w *window) use(c document.Configuration) {
 	w.remember()
 }
 
+// closeFile goes back to the start screen.
+func (w *window) closeFile() {
+	w.leave(func() {
+		w.doc.Close()
+		w.notice, w.refused = notice{}, nil
+		w.inScript, w.inCodes = false, false
+		w.message, w.heard = "", w.doc.Edits
+		// After a save, the start screen is not there yet. Tick then moves the focus
+		// away from the canvas, which is gone.
+		w.focus, w.back = w.start.stops()[0], &w.canvas.screen
+	}, w.closeFile)
+}
+
 // newFile opens a starting configuration for a model.
 func (w *window) newFile(model int) {
 	w.begin(func() (document.Configuration, error) { return document.New(model) })

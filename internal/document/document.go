@@ -237,6 +237,7 @@ type Document struct {
 	shownScript    kept[Script]
 	noCodes        kept[string]
 	shownLibraries kept[[]Library]
+	shownJumps     kept[[]ActionPlace]
 }
 
 // Open replaces the document and shows its first panel.
@@ -246,6 +247,9 @@ func (d *Document) Open(c Configuration) {
 	first := firstPanel(d.Rows)
 	d.Show(first.Device, first.Panel)
 }
+
+// Close goes back to the state without a file.
+func (d *Document) Close() { *d = Document{Revision: d.Revision} }
 
 // File returns the open file, or zero. Each load makes another one.
 func (d *Document) File() ID { return ID{d.format} }
