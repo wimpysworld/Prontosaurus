@@ -1,13 +1,13 @@
-comment "Type:9600\nVersion:006.001\nMyDb:1\nComments:Example for tests\nVersion:004.001 is only a comment here"
+comment "Type:9600\nVersion:006.001\nMyDb:1\nComments:Example for tests\nThe text Version:004.001 is only a comment here"
 type 9600 version 6.1
 image 2 ".\\Bitmaps\\Bitmap_id2.png" member 75 bytes
 image 5 ".\\Bitmaps\\Bitmap_id5.png" member 124 bytes
-extender 7 "RFX9600" 0 "Rack"
+extender 7 "Advanced" 0 "Rack"
 device 3 IR "Example" "TV" "Screen 1"
   function 1 "Power" code "0000 006D 0002 0000 0010 0020 0030 0040"
   function 4 "Louder" code "eecf0080000102030405060708090a0b" protected
 device 8 RS "Example" "Lighting" "Lamp 2" extender "Rack"
-  function 1 "Lamp on" serial Ascii "ON\\r"
+  function 9 "Lamp on" serial Ascii "ON\\r"
 activity 1 System "System" TSU9600
   page 11 System "System"
   key 12 HardKey 8 own

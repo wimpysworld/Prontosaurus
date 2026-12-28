@@ -16,8 +16,9 @@ def png(width, height, pixel):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-# The free text has two lines, and the second one looks like a field.
-COMMENT = "Type:9600\nVersion:006.001\nMyDb:1\nComments:Example for tests\nVersion:004.001 is only a comment here"
+# The free text has two lines, and the second one holds a field name. It cannot start with
+# "Version:", because the vendor editors then open the file empty.
+COMMENT = "Type:9600\nVersion:006.001\nMyDb:1\nComments:Example for tests\nThe text Version:004.001 is only a comment here"
 LIBRARY = ("example.js", b"/*!\n * @title Example library\n * @author Prontosaurus\n * @version 1.0\n */\n"
            b"function twice(n) {\r\n\treturn n * 2;\r\n}\n")
 # The line ends are LF and CRLF, and the script has the end mark of a CDATA section.
@@ -27,16 +28,17 @@ SCRIPT = "// Prontosaurus wrote this example.\nvar order = [0, 2];\r\n\tvar more
 IMAGES = {2: (6, 4, (20, 120, 220, 255)), 5: (50, 30, (240, 160, 40, 128))}
 # The colours of every control. Only a button and a firm key have the pressed one.
 COLOUR, PRESSED, TEXT = (30, 40, 50), (90, 100, 110), (250, 240, 230)
-# id: (model, ExtenderID, name)
-EXTENDERS = {7: ("RFX9600", 0, "Rack")}
+# id: (model, ExtenderID, name). The vendor editors know the models Basic and Advanced only.
+EXTENDERS = {7: ("Advanced", 0, "Rack")}
 # id: (control type, brand, device type, model, extender, port, functions)
+# The id of a function is unique in the whole file.
 # A function is ("ir", name, code, protected) or ("serial", name, command, type, repeat, delay).
 DEVICES = {
     3: ("IR", "Example", "TV", "Screen 1", None, "IrPort", {
         1: ("ir", "Power", "0000 006D 0002 0000 0010 0020 0030 0040", False),
         4: ("ir", "Louder", "eecf0080000102030405060708090a0b", True)}),
     8: ("RS", "Example", "Lighting", "Lamp 2", 7, "SerialPort", {
-        1: ("serial", "Lamp on", "ON\\r", "Ascii", False, 100)}),
+        9: ("serial", "Lamp on", "ON\\r", "Ascii", False, 100)}),
 }
 # An action list is (id, {id: action}). An action is ("function", device, function),
 # ("jump", kind, activity, page), ("delay", ms) or ("channel", channel, device, start, end, delay).
@@ -66,7 +68,7 @@ PAGES_WATCH = {24: ("Normal", "Main", False, "main", "", 5000, ITEMS_MAIN),
 # id: (kind, name, model, library, start actions, pages, keys, script name, script)
 ACTIVITIES = {
     1: ("System", "System", "TSU9600", False, None, PAGES_SYSTEM, KEYS_SYSTEM, "", ""),
-    21: ("Normal", "Watch", "TSU9600", True, (22, {23: ("function", 8, 1)}), PAGES_WATCH, KEYS_WATCH, "watch",
+    21: ("Normal", "Watch", "TSU9600", True, (22, {23: ("function", 8, 9)}), PAGES_WATCH, KEYS_WATCH, "watch",
          "var ready = true;"),
 }
 
