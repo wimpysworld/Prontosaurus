@@ -105,7 +105,7 @@ func (d *Document) Facts() []Fact {
 	case part == Part{}:
 		why := "Prontosaurus cannot change the model of a file yet."
 		if len(d.possible()) > 1 {
-			why = "Choose the remote in the status line."
+			why = "Choose the remote with File › Remote Model…"
 		}
 		add(InFirst, "Remote", cmp.Or(d.Remote(), d.remotes(), "Unknown"), why)
 		screen("Screen")

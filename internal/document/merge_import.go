@@ -44,6 +44,8 @@ type importer struct {
 	// Controls with a font of 18 points, and controls that a frame or the edge of
 	// the screen cuts off.
 	large, cut int
+	// Codes that lose the pause after their last pulse.
+	pauses int
 }
 
 type iconUse struct {
@@ -99,6 +101,7 @@ func (f *ng) importClassic(from *classic, chosen []*ccf.Device) (first Part, sum
 		{m.large, "Controls with 16 points instead of 18: %d. A Pronto NG file has no larger font."},
 		{idle, "Buttons without actions: %d. A Pronto NG remote shows such a button in grey."},
 		{m.cut, "Controls that a frame or the edge of the screen no longer cuts off: %d."},
+		{m.pauses, "Codes that lose the pause after their last pulse: %d. A Pronto NG file does not store it for a code that does not repeat."},
 	} {
 		if n.count > 0 {
 			s.Left = append(s.Left, LeftBehind{Place: "All chosen devices", Reason: fmt.Sprintf(n.format, n.count)})
@@ -141,7 +144,7 @@ func (m *importer) device(old *ccf.Device) {
 		if own := keyName(old, i); own != nil {
 			k.Label.Target.Raw.Value = pageText(textOf(*own))
 		}
-		m.list(old.Keys[i], &k.ActionList, place+" > "+Capital(name)+" key")
+		m.list(old.Keys[i], &k.ActionList, place+" › "+Capital(name)+" key")
 	}
 
 	for p := old.FirstPanel; p != nil; p = p.Next {
@@ -156,7 +159,7 @@ func (m *importer) device(old *ccf.Device) {
 		if m.pages[p] == nil {
 			m.pages[p], m.home[p] = page, old
 		}
-		m.panel(old, p, page, place+" > "+label(textOf(p.Name)))
+		m.panel(old, p, page, place+" › "+label(textOf(p.Name)))
 		if m.full() { // The caller refuses the import.
 			return
 		}
@@ -180,7 +183,7 @@ func (m *importer) control(d *ccf.Device, page *pcf.Page, c panel.Control, place
 		kind, record = pcf.ItemButton, button
 	}
 	name := m.from.name(idOf(c.Child))
-	place += " > " + label(name)
+	place += " › " + label(name)
 	if at := c.Bounds.Min; min(at.X, at.Y) < math.MinInt16 || max(at.X, at.Y, c.Bounds.Dx(), c.Bounds.Dy()) > math.MaxInt16 {
 		m.leave(place, "This control", "its position or size is out of the range of a Pronto NG file")
 		return
@@ -335,9 +338,13 @@ func (m *importer) action(old *ccf.Action) (a pcf.Action, why string) {
 	}
 	switch old.Type {
 	case ccf.ActionIRCode:
-		code, err := sif.FromHex(ccf.FormatProntoHex(old.IRCode.Data))
+		hex := ccf.FormatProntoHex(old.IRCode.Data)
+		code, err := sif.FromHex(hex)
 		if err != nil {
 			return a, err.Error()
+		}
+		if losesPause(hex, code) {
+			m.pauses++
 		}
 		a.Kind, a.Code.Value = pcf.ActionIRCode, pcf.CodeText(code)
 		if name := pageText(textOf(old.IRCode.Name)); len(name) > 0 {

@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/guigui-gui/guigui"
@@ -24,6 +25,9 @@ type menuItem struct {
 }
 
 func (v *menuItem) usable() bool { return !v.heading && !v.off }
+
+// explains reports whether the line is off and says why.
+func (v *menuItem) explains() bool { return !v.heading && v.off && v.why != "" }
 
 // items makes the lines of a menu from the command table.
 func (a *actions) items(c *guigui.Context, entries []menuEntry) []menuItem {
@@ -117,14 +121,15 @@ func (v *menu) choose(c *guigui.Context, i int) {
 	act()
 }
 
-// move puts the highlight a number of usable lines on, in the direction of step.
+// move puts the highlight a number of lines on, in the direction of step. It also
+// stops at a line that is off when that line says why.
 func (v *menu) move(step, count int) {
 	from := v.at
 	if from < 0 && step < 0 {
 		from = len(v.items)
 	}
 	for i := from + step; i >= 0 && i < len(v.items) && count > 0; i += step {
-		if v.items[i].usable() {
+		if v.items[i].usable() || v.items[i].explains() {
 			v.at = i
 			count--
 		}
@@ -188,7 +193,8 @@ func (v *menu) placeLines(c *guigui.Context) {
 	v.scrollTo(v.scroll)
 }
 
-// itemsWidth returns the width of the longest item.
+// itemsWidth returns the width of the longest item, which is not without a limit: a
+// name of a file can be very long.
 func (v *menu) itemsWidth(c *guigui.Context) int {
 	u, longest := bw.UnitSize(c), 0
 	measure := func(t *bw.Text, value string) int {
@@ -202,7 +208,7 @@ func (v *menu) itemsWidth(c *guigui.Context) int {
 		}
 		longest = max(longest, width)
 	}
-	return longest
+	return min(longest, 12*u)
 }
 
 // height is that of the whole list.
@@ -299,6 +305,9 @@ func (v *menuList) explain(i int, place image.Rectangle) {
 
 func (v *menuList) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
 	i, place := v.lineAt(c, b), b.Bounds()
+	if v.of.at >= 0 { // The keys can put the highlight on another line than the pointer.
+		i = v.of.at
+	}
 	if i >= 0 {
 		line, top := v.of.lines[i], place.Min.Y+menuPad(c)-v.of.scroll
 		place.Min.Y, place.Max.Y = top+line.start, top+line.end
@@ -408,7 +417,7 @@ func (v *menuView) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	v.rows.SetLen(end - first)
 	for i, row := range v.rows.All() {
 		row.item = m.items[first+i]
-		row.lit = first+i == m.at && row.item.usable()
+		row.lit = first+i == m.at
 		a.AddWidget(row)
 	}
 	return nil
@@ -429,6 +438,10 @@ type menuRow struct {
 	lit        bool
 	start      int // The height of the separator.
 	text, keys bw.Text
+
+	ruler bw.Text // Measures a text. It has no bounds.
+	short string  // The text of the item that fits, from the last Layout.
+	full  string  // The text that short belongs to.
 }
 
 func (v *menuRow) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -436,11 +449,16 @@ func (v *menuRow) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(v.item.rule)
 	k.WriteBool(v.item.checked)
 	k.WriteBool(v.item.off)
+	k.WriteString(v.short)
 }
 
 func (v *menuRow) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&v.text)
 	a.AddWidget(&v.keys)
+	a.AddWidget(&v.ruler)
+	if v.full != v.item.text {
+		v.full, v.short = v.item.text, v.item.text
+	}
 	ink, subtle := theme.ink, theme.subtle
 	switch {
 	case v.item.off:
@@ -451,7 +469,7 @@ func (v *menuRow) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	if v.item.heading {
 		setText(&v.text, v.item.text, theme.subtle, 0.875, true)
 	} else {
-		setText(&v.text, v.item.text, ink, 1, false)
+		setText(&v.text, v.short, ink, 1, false)
 	}
 	setText(&v.keys, v.item.keys, subtle, 0.875, false)
 	v.text.SetEllipsisString("…")
@@ -472,6 +490,26 @@ func (v *menuRow) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Ch
 	}
 	l.LayoutWidget(&v.text, text)
 	l.LayoutWidget(&v.keys, keys)
+	if !v.item.heading {
+		v.short = v.cut(c, text.Dx())
+	}
+}
+
+// cut returns the text of the item with "…" in place of its middle, when it is
+// wider than the room.
+func (v *menuRow) cut(c *guigui.Context, room int) string {
+	fits := func(s string) bool {
+		setText(&v.ruler, s, theme.ink, 1, false)
+		return v.ruler.Measure(c, guigui.Constraints{}).X <= room
+	}
+	if fits(v.full) {
+		return v.full
+	}
+	letters := []rune(v.full)
+	short := func(n int) string { // With n letters at each side.
+		return string(letters[:n]) + "…" + string(letters[len(letters)-n:])
+	}
+	return short(max(0, sort.Search(len(letters)/2, func(n int) bool { return !fits(short(n)) })-1))
 }
 
 func (v *menuRow) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {

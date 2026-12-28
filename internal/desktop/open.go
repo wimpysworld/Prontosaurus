@@ -238,6 +238,9 @@ func (w *window) finish(o loaded) {
 	case o.failed.title != "":
 		w.notice = o.failed
 		if o.unsaved {
+			if w.doc.Changed {
+				w.notice.text += " Your changes are still open here."
+			}
 			w.notice.button, w.notice.act = "Save As…", func() { w.saveFile(true, func() {}) }
 		}
 		if o.missing != "" {

@@ -29,6 +29,7 @@ type control struct {
 	primary  bool // The main action of its place.
 	wash     bool // It is on a message bar, where edge is too weak.
 	opens    bool // An arrow after the text: the control opens a menu.
+	view     bool // A tab of the toolbar: a small icon, and bold text while it is chosen.
 	ring     bool // Show the focus.
 	over     bool
 }
@@ -42,6 +43,7 @@ func (v *control) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(v.primary)
 	k.WriteBool(v.wash)
 	k.WriteBool(v.opens)
+	k.WriteBool(v.view)
 	k.WriteBool(v.ring)
 }
 
@@ -51,7 +53,7 @@ func (v *control) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&v.tip)
 	}
 	c.SetPassthrough(&v.label, true)
-	setText(&v.label, v.text, v.ink(), 1, v.selected || v.primary)
+	setText(&v.label, v.text, v.ink(), 1, v.selected || v.primary || v.view && !v.flat)
 	v.label.SetHorizontalAlign(bw.HorizontalAlignCenter)
 	v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
 	return nil
@@ -71,12 +73,14 @@ func (v *control) ink() color.RGBA {
 // width that they need with the padding.
 func (v *control) place(c *guigui.Context, box image.Rectangle) (icon, text, arrow image.Rectangle, width int) {
 	u := bw.UnitSize(c)
-	left, right := u/2, u/2
+	left, right, small := u/2, u/2, 14*u/27
 	switch {
 	case v.text == "":
 		left, right = 0, 0
 	case v.flat && v.opens:
 		left, right = 8*u/27, 2*u/9
+	case v.view:
+		left, right = 10*u/27, 10*u/27
 	}
 	parts := []struct {
 		at    *image.Rectangle
@@ -84,12 +88,15 @@ func (v *control) place(c *guigui.Context, box image.Rectangle) (icon, text, arr
 	}{{&icon, 0}, {&text, 0}, {&arrow, 0}}
 	if v.icon != "" {
 		parts[0].width = 2 * u / 3
+		if v.view {
+			parts[0].width = small
+		}
 	}
 	if v.text != "" {
 		parts[1].width = v.label.Measure(c, guigui.Constraints{}).X
 	}
 	if v.opens {
-		parts[2].width = 14 * u / 27
+		parts[2].width = small
 	}
 	gap := 0
 	for _, p := range parts {

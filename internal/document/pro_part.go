@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"slices"
-	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
@@ -210,8 +209,7 @@ func (f *professional) deletePart(p Part) (undo changes, uses []string) {
 		return f.remove(p, []ID{p.Control})
 	}
 	for _, u := range f.file.Uses(record) {
-		// The path has each name in Go quotes, so a line end is an escape there.
-		uses = append(uses, Capital(strings.ReplaceAll(u.String(), `\n`, " ")))
+		uses = append(uses, f.ownerText(u.Object)+": "+u.Message)
 	}
 	switch r := record.(type) {
 	case *xcf.Page:
@@ -220,6 +218,27 @@ func (f *professional) deletePart(p Part) (undo changes, uses []string) {
 		undo = f.file.DeleteActivity(r)
 	}
 	return undo, uses
+}
+
+// ownerText names the place of an action list, as the tree does.
+func (f *professional) ownerText(owner any) string {
+	for _, a := range f.file.Activities {
+		text := label(a.Name.Value)
+		if owner == any(a) {
+			return text
+		}
+		if i := f.keyList(idOf(a), owner); i > 0 {
+			return text + " › " + f.hardKeys(idOf(a))[i-1].Text()
+		}
+		for _, p := range a.Pages {
+			for _, c := range f.place(idOf(p)) {
+				if r := recordOf(c); r.record == owner {
+					return text + " › " + label(p.Name.Value) + " › " + label(f.name(r))
+				}
+			}
+		}
+	}
+	return "Another action list"
 }
 
 func partsOf(controls []ID) []*xcf.Item {

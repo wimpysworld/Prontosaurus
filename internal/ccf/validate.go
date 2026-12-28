@@ -128,12 +128,20 @@ type owner struct {
 	action int
 }
 
-// child uses the number when the control has no name.
+// maxPath limits the memory for a file with very deep frames, because each frame
+// has a copy of the path of its parent.
+const maxPath = 2048
+
+// child uses the number when the control has no name. A path that is too long
+// starts again at the child.
 func (o owner) child(object any, kind string, number int, name *String) owner {
 	label, text := kind, ""
 	if name != nil && len(name.Raw) > 0 {
 		text = name.Text()
 		label = fmt.Sprintf("%s %q", kind, text)
+	}
+	if len(o.path) > maxPath {
+		o.path, o.place = "", ""
 	}
 	if o.path != "" {
 		label = o.path + " > " + label

@@ -7,11 +7,37 @@
   <project_license>BlueOak-1.0.0</project_license>
   <developer id="world.wimpys"><name>Martin Wimpress</name></developer>
   <description>
-    <p>Open the configuration file of a Philips Pronto remote control and edit it on your computer. Prontosaurus opens the CCF files of the TS1000, RU890, TSU2000 and RU940, and of the RU970 and TSU6000 in colour. It also opens the PCF files of the Pronto NG.</p>
-    <p>Change the labels, positions, sizes, images and actions of buttons, and the actions of hard keys. When a save fails, the last good file stays in place.</p>
-    <p>Prontosaurus edits files only. It does not connect to a remote control.</p>
+    <p>Open the configuration file of a Philips Pronto remote control and edit it on your computer. Prontosaurus edits .ccf, .pcf, .ncf, .icf and .xcf files. It shows .mcf and .mtf files, but cannot change them.</p>
+    <ul>
+      <li>Change the labels, positions, sizes, images and actions of buttons</li>
+      <li>Change the actions of hard keys, and the names that the screen shows for them</li>
+      <li>Add, copy and delete pages and buttons</li>
+      <li>Copy devices or activities from another file for the same kind of remote</li>
+      <li>Change infrared codes and timers in .ccf and .pcf files</li>
+      <li>See what each button does in a preview, and undo each edit</li>
+    </ul>
+    <p>When a save fails, the last good file stays in place.</p>
+    <p>Prontosaurus edits files only. It does not connect to a remote control, and nobody has loaded a saved file on a real remote.</p>
   </description>
   <launchable type="desktop-id">world.wimpys.prontosaurus.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-mocha.png</image>
+      <caption>Edit a button and its actions in the dark theme</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png</image>
+      <caption>Edit the same button in the light theme</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/preview.png</image>
+      <caption>See the steps of a button press in the preview</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/script.png</image>
+      <caption>Change the script of a button in a Professional file</caption>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/wimpysworld/Prontosaurus</url>
   <url type="bugtracker">https://github.com/wimpysworld/Prontosaurus/issues</url>
   <url type="vcs-browser">https://github.com/wimpysworld/Prontosaurus</url>

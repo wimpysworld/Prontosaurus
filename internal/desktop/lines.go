@@ -11,14 +11,16 @@ import (
 	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // line is one row of lines.
 type line struct {
 	icon, text, note string // The note is at the right, in subtle ink.
-	bold, faded      [2]int // The bytes of text in bold, and in subtle ink.
+	faded            [2]int // The bytes of text in subtle ink.
+	// name and target are in bold after text. Without room for all, name shortens
+	// first, so that two targets of one device do not look the same.
+	name, target string
 }
 
 // lines is a list of rows in a box, as the design draws an action list.
@@ -34,7 +36,7 @@ type lines struct {
 	open     func(i int)        // A click or Enter opens a row. Nil when rows only select.
 	move     func(from, to int) // A drag gives a row another index. Nil when the rows cannot move.
 
-	numbers, texts, notes guigui.WidgetSlice[*bw.Text]
+	numbers, texts, names, targets, notes guigui.WidgetSlice[*bw.Text]
 
 	width int // At the last layout.
 	over  int // The row under the pointer, or -1.
@@ -52,8 +54,8 @@ func (v *lines) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 		k.WriteString(r.icon)
 		k.WriteString(r.text)
 		k.WriteString(r.note)
-		k.WriteInt(r.bold[0])
-		k.WriteInt(r.bold[1])
+		k.WriteString(r.name)
+		k.WriteString(r.target)
 		k.WriteInt(r.faded[0])
 		k.WriteInt(r.faded[1])
 	}
@@ -69,14 +71,16 @@ func (v *lines) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 }
 
 func (v *lines) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	add := func(t *bw.Text, value string, clr color.Color, scale float64) {
+	add := func(t *bw.Text, value string, clr color.Color, scale float64, bold bool) {
 		a.AddWidget(t)
 		c.SetPassthrough(t, true)
-		setText(t, value, clr, scale, false)
+		setText(t, value, clr, scale, bold)
 		t.SetVerticalAlign(bw.VerticalAlignMiddle)
 	}
 	n := len(v.rows)
 	v.texts.SetLen(n)
+	v.names.SetLen(n)
+	v.targets.SetLen(n)
 	v.notes.SetLen(n)
 	v.numbers.SetLen(0)
 	if v.numbered {
@@ -88,20 +92,22 @@ func (v *lines) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			subtle = theme.ink
 		}
 		t := v.texts.At(i)
-		add(t, r.text, theme.ink, 1)
+		add(t, r.text, theme.ink, 1, false)
 		t.SetEllipsisString("…")
+		// Bold in a part of one text would split the "…" of Guigui where it ends.
+		add(v.names.At(i), r.name, theme.ink, 1, true)
+		v.names.At(i).SetEllipsisString("…")
+		add(v.targets.At(i), r.target, theme.ink, 1, true)
+		v.targets.At(i).SetEllipsisString("…")
 		var styles bw.TextStyles
-		if r.bold[0] < r.bold[1] {
-			styles.SetWeightInRange(r.bold[0], r.bold[1], text.WeightBold)
-		}
 		if r.faded[0] < r.faded[1] {
 			styles.SetColorInRange(r.faded[0], r.faded[1], subtle)
 		}
 		t.SetOverrideStyles(&styles, false)
-		add(v.notes.At(i), r.note, subtle, smallText)
+		add(v.notes.At(i), r.note, subtle, smallText, false)
 		v.notes.At(i).SetEllipsisString("…")
 		if v.numbered {
-			add(v.numbers.At(i), strconv.Itoa(i+1), subtle, smallText)
+			add(v.numbers.At(i), strconv.Itoa(i+1), subtle, smallText, false)
 			v.numbers.At(i).SetHorizontalAlign(bw.HorizontalAlignEnd)
 		}
 	}
@@ -181,8 +187,41 @@ func (v *lines) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chil
 		if note.Dx() > 0 {
 			r.Max.X = max(r.Min.X, note.Min.X-2*u/9)
 		}
-		l.LayoutWidget(v.texts.At(i), r)
 		l.LayoutWidget(v.notes.At(i), note)
+		if v.rows[i].name == "" && v.rows[i].target == "" {
+			l.LayoutWidget(v.texts.At(i), r)
+			continue
+		}
+		v.placeParts(c, i, r, l)
+	}
+}
+
+// placeParts puts the text, the name and the target of a row one after the other.
+func (v *lines) placeParts(c *guigui.Context, i int, r image.Rectangle, l *guigui.ChildLayouter) {
+	u := bw.UnitSize(c)
+	parts := [...]*bw.Text{v.texts.At(i), v.names.At(i), v.targets.At(i)}
+	var widths [len(parts)]int
+	space := 4 * u / 27
+	over := -r.Dx()
+	for j, t := range parts {
+		if t.Value() != "" {
+			widths[j] = t.Measure(c, guigui.Constraints{}).X + space
+			over += widths[j]
+		}
+	}
+	least := 2 * u
+	if widths[0] > r.Dx()/2 {
+		least = widths[0] // Such a text says where a button without a name is.
+	}
+	// The part to shorten, and the width that it keeps.
+	for _, p := range [][2]int{{1, 2 * u}, {0, least}, {2, 0}} {
+		cut := max(0, min(over, widths[p[0]]-p[1]))
+		widths[p[0]] -= cut
+		over -= cut
+	}
+	for j, t := range parts {
+		l.LayoutWidget(t, image.Rect(r.Min.X, r.Min.Y, r.Min.X+max(0, widths[j]-space), r.Max.Y))
+		r.Min.X += widths[j]
 	}
 }
 

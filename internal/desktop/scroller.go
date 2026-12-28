@@ -18,6 +18,7 @@ type scroller struct {
 	thumb        thumb
 	y            float64 // How far the content is scrolled.
 	room, height int     // Of the view and of the content, at the last layout.
+	head         int     // A place in the content that can come to the top, with free space under a short content.
 }
 
 func (v *scroller) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) { k.WriteFloat64(v.y) }
@@ -43,8 +44,16 @@ func (v *scroller) show(r image.Rectangle, space int) {
 	v.y = min(max(v.y, float64(r.Max.Y-v.room)), float64(r.Min.Y))
 }
 
+// most returns how far the content can scroll.
+func (v *scroller) most() int {
+	if v.height <= v.room {
+		return 0
+	}
+	return max(v.height-v.room, v.head)
+}
+
 // limit keeps the content in the view.
-func (v *scroller) limit() { v.y = max(min(v.y, float64(v.height-v.room)), 0) }
+func (v *scroller) limit() { v.y = max(min(v.y, float64(v.most())), 0) }
 
 func (v *scroller) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	u, r := bw.UnitSize(c), b.Bounds()
@@ -53,9 +62,9 @@ func (v *scroller) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.C
 	at := r.Min.Sub(image.Pt(0, int(v.y)))
 	l.LayoutWidget(v.content, image.Rectangle{Min: at, Max: at.Add(image.Pt(r.Dx(), v.height))})
 	var bar image.Rectangle
-	if v.height > v.room {
-		size := max(v.room*v.room/v.height, u)
-		y := r.Min.Y + (v.room-size)*int(v.y)/(v.height-v.room)
+	if most := v.most(); most > 0 {
+		size := max(v.room*v.room/(v.room+most), u)
+		y := r.Min.Y + (v.room-size)*int(v.y)/most
 		x := r.Max.X - 2*u/27
 		bar = image.Rect(x-5*u/27, y, x, y+size)
 	}
@@ -81,6 +90,6 @@ type thumb struct{ guigui.DefaultWidget }
 
 func (v *thumb) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
 	if r := b.Bounds(); !r.Empty() {
-		basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.edge, r.Dx()/2)
+		basicwidgetdraw.DrawRoundedRect(c, dst, r, theme.edge, min(r.Dx(), r.Dy())/2)
 	}
 }

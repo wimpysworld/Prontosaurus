@@ -132,15 +132,19 @@ func (r *rows) picker(name string, w *picker) {
 }
 
 // note adds small text under a value.
-func (r *rows) note(value string, clr color.Color) *bw.Text {
+func (r *rows) note(value string, clr color.Color) {
+	r.noteAt(value, clr, (*column).value)
+}
+
+// noteAt does the same from another place at the left.
+func (r *rows) noteAt(value string, clr color.Color, left func(p *column) int) {
 	t := r.text(value, clr, smallText, true)
 	r.place(func(p *column) {
 		p.gap = p.px(3)
-		height := p.height(t, p.right-p.value())
+		height := p.height(t, p.right-left(p))
 		top := p.take(height)
-		p.put(t, image.Rect(p.value(), top, p.right, top+height))
+		p.put(t, image.Rect(left(p), top, p.right, top+height))
 	})
-	return t
 }
 
 // field adds the entry of a field, and why its last commit failed. The entry
@@ -160,7 +164,8 @@ func (r *rows) field(name string, f *field, least, most int) *bw.Text {
 func (r *rows) failure(f *field) {
 	f.problem = nil
 	if f.failure != "" {
-		f.problem = r.note(f.failure, theme.failure.text)
+		r.place(func(p *column) { p.gap = p.px(3) })
+		f.problem = r.remarkAt("error", f.failure, theme.failure.fill, theme.ink, smallText, (*column).value)
 	}
 }
 
@@ -214,28 +219,36 @@ func (r *rows) factsOf(d *document.Document, in document.Group) {
 
 // remark adds a sentence that is not about one value.
 func (r *rows) remark(icon, value string, mark, ink color.Color) {
+	r.remarkAt(icon, value, mark, ink, smallText, func(p *column) int { return p.left })
+}
+
+// remarkAt does the same in a text size, from a place at the left.
+func (r *rows) remarkAt(icon, value string, mark, ink color.Color, scale float64, left func(p *column) int) *remark {
 	w := r.remarks.next()
 	r.a.AddWidget(w)
-	w.icon, w.mark = icon, mark
+	w.icon, w.mark, w.scale = icon, mark, scale
 	setNote(&w.text, value)
-	setText(&w.text, value, ink, smallText, false)
+	setText(&w.text, value, ink, scale, false)
 	r.place(func(p *column) {
-		height := w.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.left)).Y
+		height := w.Measure(p.c, guigui.FixedWidthConstraints(p.right-left(p))).Y
 		top := p.take(height)
-		p.put(w, image.Rect(p.left, top, p.right, top+height))
+		p.put(w, image.Rect(left(p), top, p.right, top+height))
 	})
+	return w
 }
 
 // remark is an icon with a sentence.
 type remark struct {
 	guigui.DefaultWidget
-	icon string
-	mark color.Color
-	text bw.Text
+	icon  string
+	mark  color.Color
+	scale float64 // Of the text.
+	text  bw.Text
 }
 
 func (v *remark) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteString(v.icon)
+	k.WriteFloat64(v.scale)
 	r, g, b, _ := v.mark.RGBA()
 	k.WriteUint64(uint64(r)<<32 | uint64(g)<<16 | uint64(b))
 }
@@ -261,7 +274,9 @@ func (v *remark) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 
 func (v *remark) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
 	u := bw.UnitSize(c)
-	drawIcon(c, dst, v.icon, b.Bounds().Min.Add(image.Pt(0, 2*u/27)), 14*u/27, v.mark)
+	size := 14 * u / 27
+	top := (int(float64(bw.LineHeight(c))*v.scale) - size) / 2 // In the middle of the first line.
+	drawIcon(c, dst, v.icon, b.Bounds().Min.Add(image.Pt(0, top)), size, v.mark)
 }
 
 // rule is the line under the last group.

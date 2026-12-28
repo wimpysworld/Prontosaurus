@@ -2,6 +2,7 @@ package document
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -31,7 +32,7 @@ func latin1(text string) ([]byte, error) {
 	var raw []byte
 	for _, r := range text {
 		if r > 0xff {
-			return nil, fmt.Errorf("the remote has no character %q. Use another one", r)
+			return nil, fmt.Errorf("the remote has no character “%s”. Use another one", strings.Trim(strconv.QuoteRune(r), "'"))
 		}
 		raw = append(raw, byte(r)) //nolint:gosec // The check above limits r.
 	}

@@ -136,6 +136,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(w.previews())
 	k.WriteInt(w.left)
 	k.WriteInt(w.right)
+	k.WriteBool(ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)) // For divide.
 }
 
 func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
@@ -163,7 +164,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	if right {
 		a.AddWidget(w.rightPane())
 	}
-	w.buildMessages(a) // Over the canvas.
+	w.buildMessages(a)
 	a.AddWidget(&w.status)
 	// The splitters come after the panes that they cover.
 	if left {
@@ -282,11 +283,11 @@ func (w *window) buildBars(c *guigui.Context) {
 	}
 	s.list = func() { w.run(c, cmdProblems) }
 	s.choose = nil
-	if !w.state(c, cmdRemote).off {
+	if len(w.doc.Remotes()) > 1 && !w.state(c, cmdRemote).off {
 		s.choose = func() { w.run(c, cmdRemote) }
 	}
 	s.problems, s.level = "No problems", 0
-	s.selection, s.zoom, s.model = "", "", ""
+	s.name, s.selection, s.zoom, s.model = "", "", "", ""
 	if !open {
 		return
 	}
@@ -309,7 +310,7 @@ func (w *window) buildBars(c *guigui.Context) {
 		at, size := w.doc.Bounds(control)
 		s.selection = fmt.Sprintf("%d, %d · %d × %d", at.X, at.Y, size.X, size.Y)
 		if name := strings.Join(strings.Fields(w.doc.Name(control)), " "); name != "" {
-			s.selection = name + " · " + s.selection
+			s.name, s.selection = name, name+" · "+s.selection
 		}
 	} else if key, ok := w.doc.Key(); ok {
 		s.selection = strings.Join(strings.Fields(key.Text()+" of "+w.doc.Name(w.doc.Device)), " ")
@@ -351,9 +352,13 @@ func (w *window) widths(c *guigui.Context, left, right int) (l, r int) {
 
 // askModel shows the models that a new file can be for.
 func (w *window) askModel(anchor image.Rectangle) {
-	var items []menuItem
+	items, last := []menuItem{{text: "Choose the model of your remote", heading: true}}, ""
 	for i, name := range document.Models() {
-		items = append(items, menuItem{text: name, act: func() { w.newFile(i) }})
+		family, screen := document.ModelFacts(i)
+		if family != last {
+			items, last = append(items, menuItem{text: family, heading: true, rule: true}), family
+		}
+		items = append(items, menuItem{text: name, keys: screen, act: func() { w.newFile(i) }})
 	}
 	w.menu.show(items, anchor)
 }
@@ -412,7 +417,7 @@ func (w *window) panes() [4][]guigui.Widget {
 // stops returns the widgets in the order that Tab visits them.
 func (w *window) stops() []guigui.Widget {
 	panes, stops := w.panes(), w.tools.stops()
-	for _, v := range slices.Backward(w.banners()) {
+	for _, v := range w.banners() {
 		stops = append(stops, v.stops()...)
 	}
 	return slices.Concat(stops, panes[0], panes[1], panes[2], panes[3])
@@ -471,7 +476,7 @@ func (w *window) commitFields() (guigui.Widget, string) {
 func (w *window) wrongField() (guigui.Widget, string) {
 	for _, f := range w.fields() {
 		if f.failure != "" {
-			return &f.input, fmt.Sprintf("Correct the entry %q first. %s", f.name, f.failure)
+			return &f.input, fmt.Sprintf("Correct the entry “%s” first. %s", f.name, f.failure)
 		}
 	}
 	return nil, ""
@@ -623,9 +628,13 @@ func (w *window) command(c *guigui.Context) bool {
 		}
 		w.commitEntries() // As when a menu takes the focus.
 	}
-	if !w.state(c, id).off {
+	typing := w.typing(c)
+	switch s := w.state(c, id); {
+	case !s.off:
 		w.run(c, id)
 		w.ring = w.ring || w.focus != nil
+	case s.why != "" && !typing && !w.doc.File().IsZero(): // Without a file, the status line already says so.
+		w.message = s.why
 	}
 	return true
 }
@@ -776,8 +785,25 @@ func (w *window) forStep(id commandID) bool {
 	return isStepCommand(id) && w.inActions() || id == cmdPaste && w.inCodes && w.copiedStep
 }
 
-// state returns what a command is now.
+// state returns what a command is now, with its words for the open file.
 func (w *window) state(c *guigui.Context, id commandID) commandState {
+	s := w.stateOf(c, id)
+	switch {
+	case !s.off || w.previews(): // The preview has its own reason.
+	case w.doc.File().IsZero() && id != cmdExportGallery:
+		s.why = w.whyNot("")
+	case id >= cmdZoomIn && id <= cmdGridSize && (w.inCodes || w.inScript):
+		s.why = "Show the Layout view first."
+	case id >= cmdZoomIn && id <= cmdGridSize && !w.showsCanvas():
+		s.why = "Show a " + w.doc.Traits().PanelWord + " first."
+	}
+	if id.textFor(w.doc.Traits()) != commands[id].text {
+		s.text = id.textFor(w.doc.Traits())
+	}
+	return s
+}
+
+func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 	if w.previews() && !staysOn(id) {
 		return commandState{off: true, why: "Stop the preview first."}
 	}
@@ -792,16 +818,23 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	file, shown := !d.File().IsZero(), w.showsCanvas()
 	add := func(kind document.PartKind) commandState {
 		kinds, _ := d.Adds()
-		traits := d.Traits()
-		words := map[document.PartKind]string{document.PartDevice: traits.OwnerWord, document.PartPanel: traits.PanelWord, document.PartFrame: traits.FrameWord}
-		return commandState{off: !slices.Contains(kinds, kind), text: document.Capital(words[kind]), why: w.whyNot("Nothing can go in the selected item.")}
+		return commandState{off: !slices.Contains(kinds, kind), why: w.whyNot(d.CannotAdd(kind))}
 	}
 	theme := func(t settings.Theme) commandState {
 		return commandState{checked: c.PreferredColorMode() == colorModes[t]}
 	}
-	move := func(down bool) commandState {
+	move := func(down bool, why string) commandState {
 		_, ok := d.Neighbour(down)
-		return commandState{off: !ok}
+		return commandState{off: !ok, why: w.whyNot(why)}
+	}
+	forPart := func(may bool) commandState {
+		why := "The selected item does not allow this."
+		if !w.forPart() {
+			why = "Select an item first."
+		} else if len(d.Others) > 0 {
+			why = "A selected control does not allow this."
+		}
+		return commandState{off: !may || !w.forPart(), why: w.whyNot(why)}
 	}
 	switch id {
 	case cmdNew, cmdOpen, cmdQuit, cmdShortcuts, cmdOpenExample, cmdAbout:
@@ -811,7 +844,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdSaveAs, cmdFind, cmdConfig:
 		return commandState{off: !file}
 	case cmdRemote:
-		return commandState{off: len(d.Remotes()) == 0}
+		return commandState{off: len(d.Remotes()) == 0, why: "Prontosaurus cannot change the model of this file."}
 	case cmdImportCodes, cmdExportCodes:
 		return w.codeListState(id == cmdImportCodes)
 	case cmdMerge:
@@ -828,21 +861,21 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdRedo:
 		return commandState{off: !d.CanRedo(), why: "Nothing to redo."}
 	case cmdDuplicate:
-		return commandState{off: !d.Rights().Copy || !w.forPart()}
+		return forPart(d.Rights().Copy)
 	case cmdDelete:
-		return commandState{off: !d.Rights().Delete || !w.forPart()}
+		return forPart(d.Rights().Delete)
 	case cmdDeselect:
 		step, _ := w.unfinishedStep()
 		_, key := d.Key()
-		return commandState{off: len(d.Roots()) == 0 && !key && step == nil}
+		return commandState{off: len(d.Roots()) == 0 && !key && step == nil, why: "Nothing is selected."}
 	case cmdRename:
-		return commandState{off: !d.CanRename()}
+		return commandState{off: !d.CanRename(), why: w.whyNot("The selected item has no name that can change.")}
 	case cmdHide:
-		return commandState{off: !d.Rights().Hide, checked: d.Hidden()}
+		return commandState{off: !d.Rights().Hide, checked: d.Hidden(), why: w.whyNot("You cannot hide the selected item.")}
 	case cmdMoveUp:
-		return move(false)
+		return move(false, "The selected item cannot move up from here.")
 	case cmdMoveDown:
-		return move(true)
+		return move(true, "The selected item cannot move down from here.")
 
 	case cmdLayout:
 		return commandState{off: !file, checked: file && !w.inScript && !w.inCodes}
@@ -853,7 +886,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdPreview:
 		return commandState{off: !file, checked: w.previews(), why: w.whyNot("")}
 	case cmdPreviewAgain:
-		return commandState{off: !w.previews()}
+		return commandState{off: !w.previews(), why: "Start the preview first."}
 	case cmdStructurePane:
 		return commandState{off: !file, checked: !w.leftOff && !w.inGallery}
 	case cmdGallery:
@@ -897,9 +930,9 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		why := d.CannotAddTimer()
 		return commandState{off: why != "", why: why}
 	case cmdAddAction:
-		s := commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
-		if list := d.Actions(); s.off && !list.IsZero() {
-			s.why = d.StepNote(list)
+		s := commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert(), why: w.whyNot("The selected item cannot have actions.")}
+		if list := d.Actions(); s.off && !list.IsZero() && d.StepNote(list) != "" {
+			s.why = w.whyNot(d.StepNote(list))
 		}
 		return s
 	}
@@ -1108,11 +1141,11 @@ func (w *window) useTheme(c *guigui.Context, t settings.Theme) {
 	w.keep(func(s *settings.Settings) { s.Theme = t })
 }
 
-// areas are the parts of the window. The message about a file goes over the top
-// of the canvas, and the list of problems goes above the status line.
+// areas are the parts of the window from the top. The messages and the list of
+// problems take their room from the panes.
 type areas struct {
-	bar, tools, body, problems, status image.Rectangle
-	left, middle, right                image.Rectangle // The parts of body.
+	bar, tools, messages, body, problems, status image.Rectangle
+	left, middle, right                          image.Rectangle // The parts of body.
 }
 
 func lineWidth(c *guigui.Context) int { return max(1, int(c.Scale())) }
@@ -1120,16 +1153,29 @@ func lineWidth(c *guigui.Context) int { return max(1, int(c.Scale())) }
 func (w *window) divide(c *guigui.Context, r image.Rectangle) {
 	u := bw.UnitSize(c)
 	a := &w.areas
-	*a = areas{r, r, r, r, r, r, r, r}
+	messages, problems := a.messages.Dy(), a.problems.Dy()
+	// A press can close a message or change the problems, and the panes must not
+	// move under the pointer while it is down.
+	if !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+		messages, problems = 0, 0
+		for _, v := range w.banners() {
+			_, height := v.place(c, r.Dx(), func(guigui.Widget, image.Rectangle) {})
+			messages += height
+		}
+		if w.showsProblems() {
+			// The messages can leave little room, and the panes need some of it.
+			most := min(240*u/27, r.Dy()/2, r.Dy()-7*u/2-messages-200*u/27)
+			problems = max(120*u/27, min(w.problems.height(c, r.Dx()), most))
+		}
+	}
+	*a = areas{r, r, r, r, r, r, r, r, r}
 	a.bar.Max.Y = r.Min.Y + u
 	a.tools.Min.Y = a.bar.Max.Y
 	a.tools.Max.Y = a.tools.Min.Y + 3*u/2
+	a.messages.Min.Y, a.messages.Max.Y = a.tools.Max.Y, a.tools.Max.Y+messages
 	a.status.Min.Y = r.Max.Y - u
-	a.problems.Min.Y, a.problems.Max.Y = a.status.Min.Y, a.status.Min.Y
-	if w.showsProblems() {
-		a.problems.Min.Y = max(a.tools.Max.Y, a.status.Min.Y-min(240*u/27, r.Dy()/2))
-	}
-	a.body.Min.Y, a.body.Max.Y = a.tools.Max.Y, a.problems.Min.Y
+	a.problems.Min.Y, a.problems.Max.Y = a.status.Min.Y-problems, a.status.Min.Y
+	a.body.Min.Y, a.body.Max.Y = a.messages.Max.Y, a.problems.Min.Y
 	left, right := w.widths(c, w.left, w.right)
 	a.left, a.middle, a.right = a.body, a.body, a.body
 	a.left.Max.X = a.body.Min.X + left
@@ -1144,22 +1190,12 @@ func (w *window) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	tools := a.tools
 	tools.Max.Y -= line
 	l.LayoutWidget(&w.tools, tools)
-	w.start.top, w.canvas.top, w.codes.top, w.script.top, w.canvas.screen.cover = 0, 0, 0, 0, image.Rectangle{}
+	message := a.messages
 	for _, v := range w.banners() {
-		bar := a.middle
-		if w.inCodes || w.inScript {
-			bar.Min.Y += 11 * bw.UnitSize(c) / 9
-		} else if !w.doc.File().IsZero() {
-			bar.Min.Y += w.canvas.head(c)
-		}
-		closed, height := v.heights(c, bar.Dx())
-		bar.Max.Y = bar.Min.Y + height
-		if v == &w.readOnly { // It never goes away, so it must not hide the remote.
-			w.canvas.top = closed
-		}
-		w.start.top, w.codes.top, w.canvas.screen.cover = height, max(w.codes.top, height), w.canvas.screen.cover.Union(bar)
-		w.script.top = w.codes.top
-		l.LayoutWidget(v, bar)
+		_, height := v.place(c, message.Dx(), func(guigui.Widget, image.Rectangle) {})
+		message.Max.Y = message.Min.Y + height
+		l.LayoutWidget(v, message)
+		message.Min.Y = message.Max.Y
 	}
 	l.LayoutWidget(&w.start, a.body)
 	l.LayoutWidget(&w.canvas, a.middle)

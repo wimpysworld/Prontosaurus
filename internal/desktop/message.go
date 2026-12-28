@@ -65,7 +65,7 @@ func (w *window) buildMessages(a *guigui.ChildAdder) {
 	}
 }
 
-// banners returns the message bars in view. An error covers the one that stays.
+// banners returns the message bars in view, from the top.
 func (w *window) banners() []*banner {
 	var bars []*banner
 	if w.lastingNotice().title != "" {

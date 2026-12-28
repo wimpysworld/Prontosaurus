@@ -82,6 +82,23 @@ func Models() []string {
 	return names
 }
 
+// ModelFacts returns the family of a remote of Models, and the size of its screen.
+func ModelFacts(i int) (family, screen string) {
+	switch kind := models[i].kind; kind {
+	case greyCCF, tsu2000CCF:
+		return "Pronto, grey screen", "240 × 220"
+	case colorCCF:
+		return "Pronto, colour screen", "240 × 220"
+	case "000", "002":
+		return "ProntoNEO", "100 × 129"
+	case "TSU9400":
+		return "Pronto Professional", "240 × 320"
+	case "TSU9600", "TSU9800":
+		return "Pronto Professional", "640 × 480"
+	}
+	return "Pronto NG", "240 × 320"
+}
+
 // Remote is a model that the open file can be for.
 type Remote struct {
 	Name  string

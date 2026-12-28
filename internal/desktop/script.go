@@ -21,7 +21,6 @@ type scriptView struct {
 	guigui.DefaultWidget
 	doc     *document.Document
 	ring    bool
-	top     int // The room for the messages about the file.
 	turn    func(again bool)
 	command func(c *guigui.Context) bool
 
@@ -36,6 +35,7 @@ type scriptView struct {
 	gutter              gutter
 	thumb               thumb
 	note                bw.Text // In place of the text.
+	reason              bw.Text // Why the file refused the text, above it.
 }
 
 type scriptOwner struct {
@@ -114,7 +114,7 @@ func (v *scriptView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		t.SetVerticalAlign(bw.VerticalAlignMiddle)
 		t.SetEllipsisString("…")
 	}
-	owner, place, facts, ink := "Script", "", []string(nil), theme.subtle
+	owner, place, facts := "Script", "", []string(nil)
 	library, reads := v.chosen()
 	script, ok := v.doc.Script()
 	for _, w := range []*entry{&v.text.input, &v.reader} {
@@ -193,13 +193,14 @@ func (v *scriptView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.note.SetWrapMode(bw.WrapModeNormal)
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 	}
-	value := strings.Join(facts, " · ")
 	if v.failure() != "" {
-		value, ink = v.failure(), theme.failure.text
+		a.AddWidget(&v.reason)
+		setNote(&v.reason, "")
+		setText(&v.reason, v.failure(), theme.ink, 1, false)
 	}
 	setText(&v.owner, owner, theme.ink, 1, true)
 	setText(&v.place, place, theme.subtle, 1, false)
-	setText(&v.facts, value, ink, smallText, false)
+	setText(&v.facts, strings.Join(facts, " · "), theme.subtle, smallText, false)
 	return nil
 }
 
@@ -247,19 +248,32 @@ func (v *scriptView) caretText() string {
 	return fmt.Sprintf("Line %d, column %d", line+1, column+1)
 }
 
-// split returns the places of the header, and of the numbers with the text.
-func (v *scriptView) split(c *guigui.Context, r image.Rectangle) (head, body image.Rectangle) {
-	head, body = r, r
+// split returns the places of the header, of the reason for a refused text, and of
+// the numbers with the text.
+func (v *scriptView) split(c *guigui.Context, r image.Rectangle) (head, reason, body image.Rectangle) {
+	head, reason, body = r, r, r
 	head.Max.Y = r.Min.Y + 11*bw.UnitSize(c)/9
-	body.Min.Y = head.Max.Y + v.top
-	return head, body
+	reason.Min.Y = head.Max.Y
+	reason.Max.Y = reason.Min.Y
+	if v.failure() != "" {
+		reason.Max.Y += v.reason.Measure(c, guigui.FixedWidthConstraints(v.words(c, reason).Dx())).Y + 4*bw.UnitSize(c)/9
+	}
+	body.Min.Y = reason.Max.Y
+	return head, reason, body
+}
+
+// words returns the place of the text in the bar of the reason.
+func (v *scriptView) words(c *guigui.Context, bar image.Rectangle) image.Rectangle {
+	u := bw.UnitSize(c)
+	return image.Rect(bar.Min.X+u/3+u, bar.Min.Y+2*u/9, bar.Max.X-u/3, bar.Max.Y-2*u/9)
 }
 
 func (v *scriptView) edge(c *guigui.Context) int { return 2 * lineWidth(c) }
 
 func (v *scriptView) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	u := bw.UnitSize(c)
-	head, body := v.split(c, b.Bounds())
+	head, reason, body := v.split(c, b.Bounds())
+	l.LayoutWidget(&v.reason, v.words(c, reason))
 	row := head
 	row.Min.X += u
 	row.Max.X -= u / 3
@@ -311,7 +325,6 @@ func (v *scriptView) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBoun
 }
 
 func (v *scriptView) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteInt(v.top)
 	k.WriteString(v.failure())
 	if text := v.shown(); text != nil {
 		k.WriteInt(int(text.view.y))
@@ -323,7 +336,7 @@ func (v *scriptView) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) 
 
 func (v *scriptView) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
 	u, line := bw.UnitSize(c), lineWidth(c)
-	head, body := v.split(c, b.Bounds())
+	head, reason, body := v.split(c, b.Bounds())
 	fillRect(dst, head, theme.line)
 	head.Max.Y -= line
 	fillRect(dst, head, theme.chrome)
@@ -337,6 +350,10 @@ func (v *scriptView) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten
 	text := v.shown()
 	if text == nil {
 		return
+	}
+	if v.failure() != "" {
+		fillRect(dst, reason, theme.failure.wash)
+		drawIconIn(c, dst, "error", image.Rect(reason.Min.X+u/3, reason.Min.Y, reason.Min.X+u/3+2*u/3, reason.Max.Y), theme.failure.fill)
 	}
 	numbers := body
 	numbers.Max.X = body.Min.X + v.edge(c) + v.gutter.Measure(c, guigui.Constraints{}).X

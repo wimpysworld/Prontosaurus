@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 
@@ -62,9 +63,13 @@ func (w *window) arrangeState(id commandID) commandState {
 	case cmdCopy:
 		return need(1, rights.Copy)
 	case cmdPaste:
-		return commandState{off: !d.CanPaste()}
+		s := commandState{off: !d.CanPaste(), why: w.whyNot("Nothing to paste.")}
+		if d.Shown.IsZero() {
+			s.why = w.whyNot("Show a " + d.Traits().PanelWord + " first.")
+		}
+		return s
 	case cmdSelectAll:
-		return commandState{off: d.Shown.IsZero()}
+		return commandState{off: d.Shown.IsZero(), why: "Show a " + d.Traits().PanelWord + " first."}
 
 	case cmdBorders:
 		return mark(m.borders)
@@ -209,7 +214,7 @@ func (w *window) removeControls(remove func() error) {
 		act()
 		return
 	}
-	kind := "frame"
+	kind := cmp.Or(w.doc.Traits().FrameWord, "frame")
 	if !w.doc.Button().IsZero() {
 		kind = "button"
 	}

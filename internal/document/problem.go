@@ -6,7 +6,10 @@ import (
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/mcf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
 
 // Problem is something that Validate found, in the words of the window.
@@ -19,9 +22,15 @@ type Problem struct {
 func (d *Document) Problems() []Problem {
 	problems := make([]Problem, len(d.diagnostics))
 	for i, p := range d.diagnostics {
-		problems[i] = Problem{p.Severity == ccf.Fault, p.Text, p.Place, p.Fix, p.String()}
+		problems[i] = Problem{p.Severity == ccf.Fault, p.Text, p.Place, p.Fix, detailOf(p)}
 	}
 	return problems
+}
+
+// detailOf returns the technical detail of a problem, with the path as the window
+// writes it.
+func detailOf(p ccf.Diagnostic) string {
+	return strings.ReplaceAll(p.Path, " > ", " › ") + ": " + p.Message
 }
 
 // HasProblems reports whether Validate found something.
@@ -36,11 +45,7 @@ func (d *Document) CountProblems() (faults, warnings int) {
 // ProblemsOf returns what Validate found in one control, panel or device, and
 // whether a fault is there.
 func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
-	if c, ok := object.record.(*ccf.Child); ok {
-		if object = idOf(c.Button); c.Frame != nil {
-			object = idOf(c.Frame)
-		}
-	}
+	object = checked(object)
 	var lines []string
 	for _, p := range d.diagnostics {
 		if p.Object == object.record {
@@ -51,6 +56,62 @@ func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
 		}
 	}
 	return strings.Join(lines, "\n"), fault
+}
+
+// checked returns the record that Validate names for a part of the tree.
+func checked(object ID) ID {
+	if c, ok := object.record.(*ccf.Child); ok {
+		if c.Frame != nil {
+			return idOf(c.Frame)
+		}
+		return idOf(c.Button)
+	}
+	return object
+}
+
+// Marks holds the lines of the tree that have a problem.
+type Marks map[markedLine]bool // Whether a fault is there.
+
+type markedLine struct {
+	object ID
+	list   int // As in Node.
+}
+
+// Marks finds the lines with a problem. One pass here saves a search for each
+// line of the tree.
+func (d *Document) Marks() Marks {
+	marks := Marks{}
+	add := func(object ID, list int, p ccf.Diagnostic) {
+		at := markedLine{object, list}
+		marks[at] = marks[at] || p.Severity == ccf.Fault
+	}
+	for _, p := range d.diagnostics {
+		switch p.Object.(type) {
+		case *pcf.Key, *xcf.Key, *mcf.Key:
+			for _, r := range d.Rows { // The line of a key has its device and its list.
+				if !r.Panel.IsZero() {
+					continue
+				}
+				if list := d.format.keyList(r.Device, p.Object); list > 0 {
+					add(r.Device, list, p)
+				}
+			}
+		default:
+			add(ID{p.Object}, p.Key, p)
+		}
+	}
+	return marks
+}
+
+// Of reports whether a line has a problem of its own, and whether one is a fault.
+// A closed line does not tell about the lines under it.
+func (m Marks) Of(n Node) (marked, fault bool) {
+	object := checked(n.Part.Record())
+	if n.Kind == NodeHeading || n.Kind == NodeKeys || object.IsZero() && n.Kind != NodeFile {
+		return false, false
+	}
+	fault, marked = m[markedLine{object, n.List}]
+	return marked, fault
 }
 
 // SelectProblem selects the item of a problem, and reports whether it has one.

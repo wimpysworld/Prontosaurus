@@ -6,6 +6,7 @@ import (
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
+	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
@@ -21,7 +22,8 @@ type toolbar struct {
 	tools [len(toolbarTools)]control
 	boxes [len(toolbarTools)]image.Rectangle // The anchors of the menus.
 	rules [4]image.Rectangle
-	short bool // The window has no room for the tools that space controls.
+	track image.Rectangle // Behind the tabs of the views.
+	short bool            // The window has no room for the tools that space controls.
 }
 
 // The tools in their order. Add stands for all of addMenu, so its command is
@@ -46,17 +48,20 @@ var toolbarTools = [...]struct {
 	{cmdSpaceDown, "spacev"},
 	{cmdFront, "front"},
 	{cmdBack, "back"},
+	{cmdLayout, "panel"},
+	{cmdScript, "script"},
+	{cmdCodes, "signal"},
 	{cmdPreview, "play"},
 }
 
 const (
-	toolNew     = 0
-	toolUndo    = 3
-	toolAdd     = 5
-	toolAlign   = 6
-	toolSpace   = 12
-	toolFront   = 14
-	toolPreview = 16 // At the right.
+	toolNew   = 0
+	toolUndo  = 3
+	toolAdd   = 5
+	toolAlign = 6
+	toolSpace = 12
+	toolFront = 14
+	toolViews = 16 // The tabs of the views, at the right.
 )
 
 func (v *toolbar) hides(i int) bool { return v.short && i >= toolSpace && i < toolFront }
@@ -87,8 +92,11 @@ func (v *toolbar) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		if i == toolNew {
 			w.act = func() { v.create(v.boxes[i]) }
 		}
-		if i == toolPreview {
-			w.text = "Preview"
+		if i >= toolViews {
+			w.text, w.view, w.flat, w.selected = commands[t.id].text, true, !s.checked, false
+			if s.checked && t.id != cmdPreview { // A second click must not turn the view off, but it stops the preview.
+				w.act = func() {}
+			}
 		}
 	}
 	return nil
@@ -111,7 +119,7 @@ func (v *toolbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Ch
 	r := b.Bounds()
 	x, gap := r.Min.X+u/3, u/9
 	rules := v.rules[:0]
-	for i := range v.tools {
+	for i := range v.tools[:toolViews] {
 		if v.hides(i) {
 			continue
 		}
@@ -122,18 +130,27 @@ func (v *toolbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Ch
 			x += line + 2*u/9 + gap
 		}
 		size := v.tools[i].Measure(c, guigui.Constraints{})
-		if i == toolPreview {
-			x = r.Max.X - u/3 - size.X + 2*room
-		}
 		at := image.Pt(x-room, r.Min.Y+(r.Dy()-size.Y)/2)
 		bounds := image.Rectangle{Min: at, Max: at.Add(size)}
 		l.LayoutWidget(&v.tools[i], bounds)
 		v.boxes[i] = bounds.Inset(room)
 		x = v.boxes[i].Max.X + gap
 	}
+
+	pad := 2 * u / 27
+	v.track = image.Rect(0, r.Min.Y+(r.Dy()-u)/2, r.Max.X-u/3, r.Min.Y+(r.Dy()-u)/2+u)
+	x = v.track.Max.X
+	for i := len(v.tools) - 1; i >= toolViews; i-- {
+		x -= pad
+		tab := image.Rect(x-v.tools[i].Measure(c, guigui.Constraints{}).X+2*room, v.track.Min.Y+pad, x, v.track.Max.Y-pad)
+		l.LayoutWidget(&v.tools[i], tab.Inset(-room))
+		x = tab.Min.X
+	}
+	v.track.Min.X = x - pad
 }
 
-func (v *toolbar) Draw(_ *guigui.Context, _ *guigui.WidgetBounds, dst *ebiten.Image) {
+func (v *toolbar) Draw(c *guigui.Context, _ *guigui.WidgetBounds, dst *ebiten.Image) {
+	basicwidgetdraw.DrawRoundedRect(c, dst, v.track, theme.bar, 2*bw.UnitSize(c)/9)
 	for _, r := range v.rules {
 		vector.FillRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), theme.line, false)
 	}

@@ -34,6 +34,8 @@ type tree struct {
 	turns    int // Grows with each change of open.
 	nodes    []document.Node
 	from     treeSource      // What nodes shows.
+	marks    document.Marks  // The lines with a problem.
+	marked   uint64          // The value of Revision that marks belongs to.
 	area     image.Rectangle // The space for the rows.
 	unit     int             // The height of a row.
 	top      int             // The first row in view.
@@ -109,6 +111,9 @@ func (v *tree) fold(p document.Part, open bool) {
 
 func (v *tree) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.update()
+	if v.marked != v.doc.Revision {
+		v.marks, v.marked = v.doc.Marks(), v.doc.Revision
+	}
 	if len(v.nodes) == 0 {
 		a.AddWidget(&v.note)
 		setNote(&v.note, "No name contains “"+v.filter+"”")
@@ -174,6 +179,30 @@ func (v *tree) inks(n document.Node) (name, mark color.Color) {
 	return theme.ink, theme.subtle
 }
 
+// state is a mark at the right of a line.
+type state struct {
+	icon string
+	clr  color.Color
+}
+
+// states returns the marks of a line, from the right.
+func (v *tree) states(n document.Node) []state {
+	var states []state
+	if marked, fault := v.marks.Of(n); fault {
+		states = append(states, state{"error", theme.failure.fill})
+	} else if marked {
+		states = append(states, state{"warn", theme.warning.fill})
+	}
+	_, mark := v.inks(n)
+	if n.Script {
+		states = append(states, state{"script", mark})
+	}
+	if n.Hidden {
+		states = append(states, state{"eyeoff", mark})
+	}
+	return states
+}
+
 func selectable(n document.Node) bool {
 	return n.Kind != document.NodeHeading && n.Kind != document.NodeKeys
 }
@@ -234,11 +263,7 @@ func (v *tree) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Child
 		} else {
 			r.Min.X = v.text(n)
 		}
-		for _, on := range []bool{n.Script, n.Hidden} {
-			if on {
-				r.Max.X -= v.px(14 + 5)
-			}
-		}
+		r.Max.X -= len(v.states(n)) * v.px(14+5)
 		l.LayoutWidget(t, r)
 	}
 	if v.renames {
@@ -532,12 +557,9 @@ func (v *tree) Draw(c *guigui.Context, _ *guigui.WidgetBounds, dst *ebiten.Image
 		}
 		v.drawIcon(c, dst, nodeIcons[n.Kind], at.Add(image.Pt(v.px(14+5), 0)), ink)
 		right := r.Max.X - v.px(8) - size
-		if n.Script {
-			v.drawIcon(c, dst, "script", image.Pt(right, at.Y), mark)
+		for _, s := range v.states(n) {
+			v.drawIcon(c, dst, s.icon, image.Pt(right, at.Y), s.clr)
 			right -= size + v.px(5)
-		}
-		if n.Hidden {
-			v.drawIcon(c, dst, "eyeoff", image.Pt(right, at.Y), mark)
 		}
 	}
 	if len(v.nodes) > v.visible {

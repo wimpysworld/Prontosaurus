@@ -434,6 +434,10 @@ func (f *File) layout(text string) string {
 	return strings.ReplaceAll(text, "\n", f.lines)
 }
 
+// maxComment is larger than the comment of each key in a real file, with its white
+// space.
+const maxComment = 256
+
 var oneComment = regexp.MustCompile(`^\s*<!--[^<>]*-->\s*$`)
 
 // neoParts returns the text that an added part starts from. A new device has the
@@ -502,8 +506,9 @@ func (f *File) neoParts() string {
 				if c.Offset < from {
 					continue
 				}
-				if text := string(f.XML[from:c.Offset]); oneComment.MatchString(text) {
-					comment = strings.TrimSpace(text)
+				// Many references to one key would copy a long comment many times.
+				if text := f.XML[from:c.Offset]; len(text) <= maxComment && oneComment.Match(text) {
+					comment = string(bytes.TrimSpace(text))
 				}
 				break
 			}

@@ -26,6 +26,7 @@ var wrappers = map[string]string{
 type decoder struct {
 	err     error
 	variant Variant
+	records int
 
 	bitmaps  map[int]*Bitmap
 	settings map[int]*Settings
@@ -176,6 +177,10 @@ func (d *decoder) file(f *File, members map[string]*Member) {
 	d.checkCycles(f)
 }
 
+// maxRecords limits the memory for a small archive that expands to very many
+// records. The largest real file has about 31,000.
+const maxRecords = 100_000
+
 // readTable returns the records of a table in file order and by id.
 func readTable[T any, P interface {
 	*T
@@ -194,6 +199,12 @@ func readTable[T any, P interface {
 			id := d.id(e)
 			if byID[id] != nil {
 				d.fail(e, "two records have the id %d", id)
+			}
+			if d.records++; d.records > maxRecords {
+				d.fail(e, "the file has more than %d records", maxRecords)
+			}
+			if d.err != nil {
+				return nil, nil
 			}
 			r := new(T)
 			*P(r).base() = Record{ID: id, Element: e}

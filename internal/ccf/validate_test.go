@@ -2,6 +2,7 @@ package ccf
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -59,4 +60,22 @@ func TestValidateOversizedResult(t *testing.T) {
 		panel.Children = append(panel.Children, Child{Type: ChildButton, Button: b})
 	}
 	wantFault(t, f, nil, "file", "an RU940 holds 1437696")
+}
+
+// TestDeepFrames catches a small file that needs gigabytes, because each frame has
+// a copy of the path of its parent.
+func TestDeepFrames(t *testing.T) {
+	f := decodeExample(t)
+	name := &String{Raw: []byte(strings.Repeat("x", maxCount))}
+	panel := f.Header.FirstHome.FirstPanel
+	for range 1000 {
+		panel.Children = []Child{{Type: ChildFrame, Frame: &Frame{Name: name, Children: panel.Children}}}
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f.Validate()
+	runtime.ReadMemStats(&after)
+	if size := (after.TotalAlloc - before.TotalAlloc) >> 20; size > 32 {
+		t.Errorf("a check of 1000 frames needs %d MiB", size)
+	}
 }

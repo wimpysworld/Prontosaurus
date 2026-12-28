@@ -29,7 +29,12 @@ type ng struct {
 type pageList = pcf.Ref[pcf.ActionList]
 
 func (f *ng) traits() Traits {
+	frame := "panel"
+	if f.neo() && !f.ipronto() {
+		frame = "" // A ProntoNEO page has none.
+	}
 	return Traits{
+		FrameWord:          frame,
 		PanelWord:          "page",
 		MaxSize:            math.MaxInt16,
 		MaxPlace:           f.maxPlace(),

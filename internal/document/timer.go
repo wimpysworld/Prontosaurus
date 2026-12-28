@@ -41,6 +41,9 @@ type Field struct {
 	Kind    FieldKind
 	Value   FieldValue
 	Options []string
+	// Sentences has the two values of a switch, off and on, for when it cannot
+	// change. Without them, Label and "Yes" or "No" say it.
+	Sentences [2]string
 	// Reason says in one sentence why the value cannot change, or is empty. With
 	// a reason, Value.Text has the value in words for each kind.
 	Reason string
@@ -213,7 +216,13 @@ func (f Field) fixed(reason string) Field {
 	case FieldDays:
 		f.Value.Text = dayText(f.Value.Days)
 	case FieldSwitch:
-		f.Value.Text = map[bool]string{true: "Yes", false: "No"}[f.Value.On]
+		words := f.Sentences
+		if words[0] == "" {
+			words = [2]string{"No", "Yes"}
+		}
+		if f.Value.Text = words[0]; f.Value.On {
+			f.Value.Text = words[1]
+		}
 	case FieldChoice:
 		f.Value.Text = f.Options[f.Value.Chosen]
 	}

@@ -21,8 +21,7 @@ import (
 type codesView struct {
 	guigui.DefaultWidget
 	ring bool
-	top  int  // The room for the messages about the file.
-	show bool // The inspector must scroll to the action of the selected row.
+	show bool // The inspector must scroll to the actions and the selected one.
 	// locks says why the codes of this kind of file do not show, or is empty.
 	locks string
 
@@ -69,6 +68,8 @@ func (v *codesView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	}
 	if len(v.rows.shown) == 0 {
 		a.AddWidget(&v.note)
+		v.note.SetMultiline(true)
+		v.note.SetWrapMode(bw.WrapModeNormal)
 		if len(v.rows.all) == 0 {
 			setText(&v.note, cmp.Or(v.locks, "This configuration has no infrared codes."), theme.ink, 1, true)
 		} else {
@@ -103,7 +104,7 @@ func (v *codesView) split(c *guigui.Context, r image.Rectangle) (tools, heads, r
 	u := bw.UnitSize(c)
 	tools, heads, rows = r, r, r
 	tools.Max.Y = r.Min.Y + 11*u/9
-	heads.Min.Y = tools.Max.Y + v.top
+	heads.Min.Y = tools.Max.Y
 	heads.Max.Y = heads.Min.Y
 	if len(v.rows.shown) > 0 {
 		heads.Max.Y += u
@@ -112,17 +113,24 @@ func (v *codesView) split(c *guigui.Context, r image.Rectangle) (tools, heads, r
 	return tools, heads, rows
 }
 
-// columnsOf returns the places of the texts of a row.
+// columnsOf returns the places of the texts of a row. A narrow view has no room for
+// the carrier and the length. The inspector shows them for the selected row.
 func columnsOf(c *guigui.Context, r image.Rectangle) [len(codeHeads)]image.Rectangle {
 	u := bw.UnitSize(c)
 	px := func(n int) int { return n * u / 27 }
 	var columns [len(codeHeads)]image.Rectangle
 	widths := [...]int{0, 0, 0, px(88), px(68), px(58)}
 	left := r.Min.X + u/3
+	if r.Dx() < px(520) {
+		widths[4], widths[5] = 0, 0
+	}
 	rest := r.Max.X - left - widths[3] - widths[4] - widths[5]
 	widths[0], widths[1] = rest*14/42, rest*11/42
 	widths[2] = rest - widths[0] - widths[1]
 	for i, width := range widths {
+		if width == 0 {
+			continue
+		}
 		columns[i] = image.Rect(left, r.Min.Y, left+width-2*u/9, r.Max.Y)
 		left += width
 	}
@@ -160,7 +168,6 @@ func (v *codesView) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.
 }
 
 func (v *codesView) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteInt(v.top)
 	k.WriteBool(len(v.rows.shown) > 0)
 }
 
@@ -366,6 +373,7 @@ func (w *window) buildCodes(c *guigui.Context) {
 	v := &w.codes
 	v.ring, v.search.command, v.rows.scroll = w.ring, w.command, &v.view
 	v.locks = w.doc.CannotListCodes(false)
+	w.properties.codes = w.inCodes
 	if w.inCodes {
 		v.rows.update(&w.doc, v.search.Value())
 	}
@@ -399,6 +407,7 @@ func (w *window) turnView(id commandID) {
 		v := &w.codes
 		v.rows.update(&w.doc, v.search.Value())
 		v.rows.follow = v.rows.at >= 0
+		v.show = v.rows.follow
 		w.focus = &v.search
 		if len(v.rows.shown) > 0 {
 			w.focus = &v.rows
@@ -422,7 +431,19 @@ func (w *window) pickCode(i int) {
 	w.codes.show = true
 }
 
-// showCode scrolls the inspector to the action of the row that the person chose.
+// actionsTop returns the place of the group with the actions in the form, or 0.
+func (v *form) actionsTop() int {
+	_, actions := v.titles()
+	for i := range v.groups.used {
+		if g := v.groups.all.At(i); g.title == actions {
+			return v.bounds[g].Min.Y
+		}
+	}
+	return 0
+}
+
+// showCode scrolls the inspector to the actions, and to the one of the row that the
+// person chose.
 func (w *window) showCode(c *guigui.Context) {
 	if !w.codes.show {
 		return
@@ -431,8 +452,11 @@ func (w *window) showCode(c *guigui.Context) {
 	form := &w.properties.form
 	list := &form.steps.list
 	if r, ok := form.bounds[list]; ok && list.at >= 0 {
-		r.Min.Y += list.row(c, list.at).Min.Y
-		w.properties.view.show(r, bw.UnitSize(c)/3)
+		view := &w.properties.view
+		view.head = form.actionsTop()
+		view.y = float64(view.head)
+		view.limit()
+		view.show(list.row(c, list.at).Add(r.Min), bw.UnitSize(c)/3)
 	}
 }
 
@@ -445,8 +469,10 @@ func (w *window) codeListState(imports bool) commandState {
 		return commandState{off: true, why: w.whyNot("")}
 	case imports && d.ReadOnly() != "":
 		return commandState{off: true, why: w.whyNot("")}
-	case d.CannotListCodes(imports) != "":
-		return commandState{off: true, why: d.CannotListCodes(imports)}
+	case !imports:
+		return commandState{off: d.CannotExportCodes() != "", why: d.CannotExportCodes()}
+	case d.CannotListCodes(true) != "":
+		return commandState{off: true, why: d.CannotListCodes(true)}
 	case d.Device.IsZero() || d.IsTimer():
 		return commandState{off: true, why: "Select a device first."}
 	}
@@ -466,11 +492,15 @@ func (w *window) importCodes() {
 	w.load("import", choose(codeLists("Import a code list").Load), func(path string) (func(), error) {
 		put, err := read(path)
 		return func() {
-			if err := put(); err != nil {
+			note, err := put()
+			if err != nil {
 				w.notice = failure("import", filepath.Base(path), document.Explain(err, false))
 				return
 			}
 			w.edit(func() { w.notice = notice{} })
+			if note != "" {
+				w.notice = notice{level: 1, title: w.doc.Message + ".", text: note}
+			}
 		}, err
 	})
 }

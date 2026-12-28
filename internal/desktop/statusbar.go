@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"image"
+	"strings"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -19,28 +20,31 @@ type statusbar struct {
 	level     int    // 0 for none, 1 for a warning, 2 for an error.
 	message   string // The last message.
 	selection string // For example "Play · 54, 138 · 40 × 24".
+	name      string // The start of selection that shortens, for example "Play", or empty.
 	zoom      string // For example "200%".
 	model     string // The remote and the used part of its limit.
 	list      func() // Shows the list of problems, or hides it.
-	choose    func() // Shows the remotes to choose from. Nil for none.
+	choose    func() // Shows the remotes to choose from. Nil when the model cannot change.
 
-	labels   [5]bw.Text
+	labels   [6]bw.Text
 	dividers []int           // The x of each one, from the last Layout.
 	count    int             // The width of the number of problems with its icon.
-	remote   image.Rectangle // The place of the model, from the last Layout.
+	remote   image.Rectangle // The place of the model with its arrow, from the last Layout.
 }
 
 // texts returns the texts in the order of the labels, from the left.
-func (v *statusbar) texts() [5]string {
+func (v *statusbar) texts() [6]string {
 	if !v.open {
-		return [5]string{"No file is open", v.message}
+		return [6]string{"No file is open", v.message}
 	}
-	return [5]string{v.problems, v.message, v.selection, v.zoom, v.model}
+	place := strings.TrimPrefix(v.selection[len(v.name):], " ")
+	return [6]string{v.problems, v.message, v.name, place, v.zoom, v.model}
 }
 
 func (v *statusbar) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(v.open)
 	k.WriteInt(v.level)
+	k.WriteBool(v.choose != nil)
 	for _, text := range v.texts() {
 		k.WriteString(text)
 	}
@@ -49,7 +53,7 @@ func (v *statusbar) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 func (v *statusbar) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	for i, text := range v.texts() {
 		t, clr := &v.labels[i], theme.ink
-		if !v.open || i == 1 || i == 4 {
+		if !v.open || i == 1 || i == 5 && v.choose == nil {
 			clr = theme.subtle
 		}
 		if text != "" {
@@ -82,17 +86,23 @@ func (v *statusbar) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.
 		v.dividers = append(v.dividers, left)
 	}
 	left += gap
-	for i := 4; i > 1; i-- {
+	for i := 5; i > 1; i-- {
 		if texts[i] == "" {
 			continue
 		}
-		if i < 4 {
+		if i == 2 {
+			right += 2*gap - 4*u/27 // The place goes on after the name.
+		} else if i < 5 {
 			v.dividers = append(v.dividers, right+gap)
+		}
+		end := right
+		if i == 5 && v.choose != nil {
+			right -= 20 * u / 27 // The arrow and its gap.
 		}
 		from := max(right-width(i), left) // A long name must not cover the problems.
 		put(i, from, right)
-		if i == 4 {
-			v.remote = image.Rect(from, r.Min.Y, right, r.Max.Y)
+		if i == 5 {
+			v.remote = image.Rect(from, r.Min.Y, end, r.Max.Y)
 		}
 		right = from - 2*gap
 	}
@@ -150,4 +160,7 @@ func (v *statusbar) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.
 	}
 	size := 14 * u / 27
 	drawIcon(c, dst, name, image.Pt(r.Min.X+u/3, r.Min.Y+(r.Dy()-size)/2), size, clr)
+	if v.choose != nil {
+		drawIcon(c, dst, "chevd", image.Pt(v.remote.Max.X-size, r.Min.Y+(r.Dy()-size)/2), size, theme.ink)
+	}
 }

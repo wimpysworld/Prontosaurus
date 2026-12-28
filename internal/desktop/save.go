@@ -160,7 +160,7 @@ type question struct {
 	effect    string // What goes with the part.
 	uses      string // One line for each action.
 	delete    control
-	usesPanel bw.Panel // It holds body.
+	usesPanel scroller // It holds body.
 
 	tells bool // A text of the Help menu waits until the person closes it.
 }
@@ -170,35 +170,52 @@ func (q *question) waits() bool { return q.again != nil || q.remove != nil || q.
 
 func (q *question) tell(mode questionMode) {
 	q.mode, q.tells = mode, true
-	q.usesPanel.ForceSetScrollOffset(0, 0)
+	q.usesPanel.reset()
 }
 
 // askRemove asks whether to delete a part, or a number of controls when that is
-// more than 1. The uses name the actions and timers that go with it.
+// more than 1. The uses name the actions and the timers that go with it.
 func (q *question) askRemove(number int, kind, name string, uses []string, remove func()) {
 	q.mode, q.remove = asksDelete, remove
 	q.name = "this " + kind
 	if name != "" {
-		q.name = fmt.Sprintf("the %s %q", kind, strings.ReplaceAll(name, "\n", " "))
+		q.name = fmt.Sprintf("the %s “%s”", kind, strings.ReplaceAll(name, "\n", " "))
 	}
 	them := "it"
 	if number > 1 {
 		q.name, them = fmt.Sprintf("these %d controls", number), "them"
 	}
-	q.effect = "1 item needs " + them + ", so that item is removed too. Undo brings everything back."
-	if len(uses) > 1 {
-		q.effect = fmt.Sprintf("%d items need %s, so those items are removed too. Undo brings everything back.", len(uses), them)
+	timers := 0
+	for _, use := range uses {
+		if strings.HasSuffix(use, document.TimerGoes) {
+			timers++
+		}
 	}
+	q.effect = ""
+	switch actions := len(uses) - timers; {
+	case actions == 1:
+		q.effect = "1 action needs " + them + ", so that action is removed too. "
+	case actions > 1:
+		q.effect = fmt.Sprintf("%d actions need %s, so those actions are removed too. ", actions, them)
+	}
+	switch {
+	case timers == 1:
+		q.effect += "1 timer is removed too, because nothing else uses it. "
+	case timers > 1:
+		q.effect += fmt.Sprintf("%d timers are removed too, because nothing else uses them. ", timers)
+	}
+	q.effect += "Undo brings everything back."
 	const shown = 100
 	if more := len(uses) - shown; more > 0 {
 		uses = append(uses[:shown:shown], fmt.Sprintf("And %d more.", more))
 	}
 	q.uses = strings.Join(uses, "\n")
-	q.usesPanel.ForceSetScrollOffset(0, 0)
+	q.usesPanel.reset()
 }
 
 func (w *window) buildQuestion() {
 	q := &w.question
+	q.body.table.traits = w.doc.Traits()
 	// A press and a key can come in the same tick, so an answer can come twice.
 	once := func(act func()) func() {
 		return func() {
@@ -243,9 +260,8 @@ func (q *question) controls() []*control {
 func (q *question) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	c.SetButtonInputReceptive(q, true)
 	a.AddWidget(&q.title)
+	q.usesPanel.content = &q.body
 	a.AddWidget(&q.usesPanel)
-	q.usesPanel.SetContent(&q.body)
-	q.usesPanel.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
 	title, body := "Save the changes to "+q.name+"?", &q.body
 	body.detail, body.list, body.keys = "If you do not save, your changes are lost.", "", q.mode == tellsKeys
 	switch q.mode {
@@ -258,6 +274,7 @@ func (q *question) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	case tellsAbout:
 		title, body.detail = appName+" "+q.version, "Edit Philips Pronto remote control configurations. "+appName+" sends no infrared or radio signals."
 	}
+	title = breakable(title)
 	setNote(&q.title, title)
 	setText(&q.title, title, theme.ink, 1.25, true)
 	for _, v := range q.controls() {
@@ -333,6 +350,7 @@ type questionBody struct {
 func (v *questionBody) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	for i, text := range []string{v.detail, v.list} {
 		t := &v.texts[i]
+		text = breakable(text)
 		setNote(t, text)
 		setText(t, text, theme.ink, 1, false)
 	}
@@ -411,9 +429,10 @@ func (q *question) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) 
 		}
 		c.SetFocused(q.controls()[(q.at(c)+step)%n], true)
 	case q.mode != asksSave:
-		for key, lines := range map[ebiten.Key]int{ebiten.KeyUp: 1, ebiten.KeyDown: -1} {
+		for key, lines := range map[ebiten.Key]int{ebiten.KeyUp: -1, ebiten.KeyDown: 1} {
 			if repeats(key) {
-				q.usesPanel.ForceSetScrollOffsetByDelta(0, float64(lines*bw.LineHeight(c)))
+				q.usesPanel.y += float64(lines * bw.LineHeight(c))
+				q.usesPanel.limit()
 			}
 		}
 	}
@@ -450,12 +469,11 @@ func shortcutHistory(c *guigui.Context) (undo, redo bool) {
 // keyTable shows each command beside its keys.
 type keyTable struct {
 	guigui.DefaultWidget
-	names, keys bw.Text
+	names, keys guigui.WidgetSlice[*bw.Text] // One of each for a row.
+	traits      document.Traits              // They hold the words of the open file.
 }
 
 func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
-	a.AddWidget(&v.names)
-	a.AddWidget(&v.keys)
 	var names, keys []string
 	add := func(name string, texts ...string) {
 		names, keys = append(names, name), append(keys, strings.Join(texts, ", "))
@@ -467,7 +485,7 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 				texts = append(texts, k.text(c))
 			}
 			if e.heading == "" && len(texts) > 0 {
-				add(menuTitles[i]+" › "+strings.TrimSuffix(commands[e.id].text, "…"), texts...)
+				add(menuTitles[i]+" › "+strings.TrimSuffix(e.id.textFor(v.traits), "…"), texts...)
 			}
 		}
 	}
@@ -504,24 +522,39 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		{"Move an action", "Drag its row"},
 		{"Insert the selected gallery item", "Enter"},
 	} {
-		add(k[0], k[1])
+		add(k[0], keySigns(c, k[1]))
 	}
-	for t, lines := range map[*bw.Text][]string{&v.names: names, &v.keys: keys} {
-		setNote(t, strings.Join(lines, "\n"))
-		setText(t, t.Value(), theme.ink, 1, false)
+	v.names.SetLen(len(names))
+	v.keys.SetLen(len(keys))
+	for i := range names {
+		for t, text := range map[*bw.Text]string{v.names.At(i): names[i], v.keys.At(i): keys[i]} {
+			a.AddWidget(t)
+			setNote(t, text)
+			setText(t, text, theme.ink, 1, false)
+		}
 	}
 	return nil
 }
 
-func (v *keyTable) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
-	width, _ := constraints.FixedWidth()
-	return image.Pt(width, v.names.Measure(c, guigui.Constraints{}).Y)
+// place gives put the bounds of each text from the corner, and returns the
+// height. Each text can have more than one line.
+func (v *keyTable) place(c *guigui.Context, width int, put func(t *bw.Text, r image.Rectangle)) int {
+	middle, gap, y := width-2*width/5, bw.UnitSize(c)/3, 0
+	for i, name := range v.names.All() {
+		keys := v.keys.At(i)
+		high := max(name.Measure(c, guigui.FixedWidthConstraints(middle-gap)).Y, keys.Measure(c, guigui.FixedWidthConstraints(width-middle)).Y)
+		put(name, image.Rect(0, y, middle-gap, y+high))
+		put(keys, image.Rect(middle, y, width, y+high))
+		y += high
+	}
+	return y
 }
 
-func (v *keyTable) Layout(_ *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	names, keys := b.Bounds(), b.Bounds()
-	names.Max.X -= 2 * names.Dx() / 5
-	keys.Min.X = names.Max.X
-	l.LayoutWidget(&v.names, names)
-	l.LayoutWidget(&v.keys, keys)
+func (v *keyTable) Measure(c *guigui.Context, constraints guigui.Constraints) image.Point {
+	width, _ := constraints.FixedWidth()
+	return image.Pt(width, v.place(c, width, func(*bw.Text, image.Rectangle) {}))
+}
+
+func (v *keyTable) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
+	v.place(c, b.Bounds().Dx(), func(t *bw.Text, r image.Rectangle) { l.LayoutWidget(t, r.Add(b.Bounds().Min)) })
 }

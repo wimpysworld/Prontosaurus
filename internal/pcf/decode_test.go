@@ -3,9 +3,11 @@ package pcf
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
 	"image/color"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -157,4 +159,90 @@ func dump(t *testing.T, f *File) string {
 		}
 	}
 	return out.String()
+}
+
+// xmlArchive returns an archive with only a ConfigEdit.xml.
+func xmlArchive(t *testing.T, comment string, text []byte) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	if err := w.SetComment(comment); err != nil {
+		t.Skip(err)
+	}
+	member, err := w.CreateHeader(&zip.FileHeader{Name: "ConfigEdit.xml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := member.Write(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// FuzzDecode catches a crash on a damaged file, and a save that changes a file
+// without an edit. The data is an archive, or with a comment the ConfigEdit.xml of
+// one, because almost every change of an archive only damages its compression.
+func FuzzDecode(f *testing.F) {
+	for _, name := range []string{"ng-example.pcf", "neo-example.ncf", "ipronto-example.icf", "pro41-example.xcf"} {
+		data, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		example, err := Decode(data)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add("", data)
+		f.Add(example.Comment, example.XML)
+	}
+	f.Fuzz(func(t *testing.T, comment string, data []byte) {
+		if comment != "" {
+			data = xmlArchive(t, comment, data)
+		}
+		file, err := Decode(data)
+		if err != nil {
+			return
+		}
+		file.Validate()
+		saved, err := file.Encode()
+		if invalid := (*ccf.ValidationError)(nil); errors.As(err, &invalid) {
+			return
+		}
+		if err != nil || !bytes.Equal(saved, data) {
+			t.Errorf("a save without an edit changed the file: %v", err)
+		}
+	})
+}
+
+// TestDecodeMemory catches a small file that needs gigabytes, because many records
+// repeat one long text, or because it has very many problems.
+func TestDecodeMemory(t *testing.T) {
+	const roots = "<Roots><ROOT><UserCF/></ROOT></Roots>"
+	long := strings.Repeat("x", 100_000)
+	var items strings.Builder
+	for id := range 1000 {
+		fmt.Fprintf(&items, `<ITEM id="%d"><BUTTON><Label id="1"/></BUTTON></ITEM>`, id)
+	}
+	for _, test := range []struct{ name, version, text string }{
+		{"key comment", "Type:000\nVersion:001.000\n", `<Items><item id="1"><type>3908</type><!--` + long + `--><a/></item></Items><Modules><module id="1"><type>8004</type>` +
+			strings.Repeat(`<key id="1"/>`, 1000) + `</module></Modules><CFRoots><cfroot/></CFRoots>`},
+		{"label", "Type:007\nVersion:003.001\n", `<Strings><STRING id="1"><Value>` + long + `</Value></STRING></Strings><Items>` + items.String() + `</Items>` + roots},
+		{"problems", "Type:007\nVersion:003.001\n", `<Pages><PAGE id="1">` + strings.Repeat(`<Item id="9"/>`, 5000) + `</PAGE></Pages>` + roots},
+	} {
+		data := xmlArchive(t, test.version, []byte("<ConfigurationFile>"+test.text+"</ConfigurationFile>"))
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if f, err := Decode(data); err == nil {
+			if n := len(f.Validate()); n > 2*(maxDiagnostics+1) {
+				t.Errorf("%s: got %d diagnostics", test.name, n)
+			}
+		}
+		runtime.ReadMemStats(&after)
+		if size := (after.TotalAlloc - before.TotalAlloc) >> 20; size > 48 {
+			t.Errorf("%s: a file of %d bytes needs %d MiB", test.name, len(data), size)
+		}
+	}
 }

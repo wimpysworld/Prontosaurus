@@ -36,7 +36,9 @@ const maxLabel = 64
 func (o owner) child(object any, kind string, name Ref[String], id int) owner {
 	label, text := fmt.Sprintf("%s %d", kind, id), ""
 	if name.Target != nil && len(name.Target.Raw.Value) > 0 {
-		text = name.Target.Text()
+		start := *name.Target // Many controls can use one very long name.
+		start.Raw.Value = start.Raw.Value[:min(len(start.Raw.Value), 1024)]
+		text = start.Text()
 		label = fmt.Sprintf("%s %.*q", kind, maxLabel, text)
 	}
 	if o.path != "" {
@@ -45,8 +47,14 @@ func (o owner) child(object any, kind string, name Ref[String], id int) owner {
 	return owner{object: object, path: label, place: ccf.PlaceIn(o.place, plain(kind), int64(id), text), page: o.page}
 }
 
+// maxDiagnostics limits the memory for a hostile file.
+const maxDiagnostics = 1000
+
 type checker struct {
 	diagnostics []ccf.Diagnostic
+	// counts has a number for each severity, so that many warnings cannot hide a
+	// fault, which prevents a save.
+	counts [ccf.Fault + 1]int
 	// placed holds each record that the walk has checked, so a shared record
 	// has the path of its first owner.
 	placed map[any]bool
@@ -62,6 +70,14 @@ const goodCopy = "Open a good copy of the file."
 // report takes the problem and the correction in plain words, and then the
 // technical detail.
 func (c *checker) report(s ccf.Severity, o owner, text, fix, format string, args ...any) {
+	if c.counts[s]++; c.counts[s] > maxDiagnostics+1 {
+		return
+	}
+	if c.counts[s] > maxDiagnostics {
+		o = owner{path: "file", place: ccf.WholeFile}
+		text, fix = "The file has more problems than the list shows.", goodCopy
+		format, args = "The file has more than %d problems.", []any{maxDiagnostics}
+	}
 	d := ccf.Diagnostic{
 		Severity: s, Object: o.object, Path: o.path, Message: fmt.Sprintf(format, args...),
 		Text: text, Fix: fix, Place: o.place, Key: o.list, Action: o.action,

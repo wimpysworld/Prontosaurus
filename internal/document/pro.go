@@ -474,7 +474,10 @@ func (f *professional) setRadioExtender(device ID, index int) changes {
 
 func (f *professional) setChannel(int) changes { return nil }
 
-const systemActions = "Use the actions of the system activity"
+const (
+	systemActions = "Use the actions of the system activity"
+	ownActions    = "This key has its own actions."
+)
 
 // partFields returns the settings of a device or of a hard key.
 func (f *professional) partFields(device ID, list int) []Field {
@@ -485,7 +488,10 @@ func (f *professional) partFields(device ID, list int) []Field {
 		return nil
 	}
 	k := hardKeysOf(device)[list-1]
-	field := Field{Label: systemActions, Kind: FieldSwitch, Value: FieldValue{On: !k.NoPunchThrough}}
+	field := Field{
+		Label: systemActions, Kind: FieldSwitch, Value: FieldValue{On: !k.NoPunchThrough},
+		Sentences: [2]string{ownActions, "This key uses the actions of the system activity."},
+	}
 	field.set = func(FieldValue) (changes, error) { return f.checked(f.file.SwitchKey(k)) }
 	if why := f.file.CannotSwitch(k); why != "" {
 		field = field.fixed("You cannot change this, because " + why + ".")

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +44,10 @@ type codeFormat interface {
 }
 
 // namedCode is a line of a list, in the form that the file stores.
-type namedCode struct{ name, data []byte }
+type namedCode struct {
+	name, data []byte
+	short      bool // The file does not store its last pause.
+}
 
 // The new buttons have the size of the button that AddPart makes for a Classic
 // panel.
@@ -334,6 +338,25 @@ func (d *Document) CannotListCodes(imports bool) string {
 	return ""
 }
 
+// CannotExportCodes says why the selected device has nothing for a list, or returns
+// an empty string.
+func (d *Document) CannotExportCodes() string {
+	if why := d.CannotListCodes(false); why != "" {
+		return why
+	}
+	if d.Device.IsZero() || d.IsTimer() {
+		return "Select a device first."
+	}
+	return d.noCodes.get(scriptPlace{d.Edits, Part{Device: d.Device}, 0}, func() string {
+		rows := slices.DeleteFunc(slices.Clone(d.Rows), func(r Row) bool { return r.Device != d.Device })
+		codes, all := d.codesIn(rows)
+		if !all || slices.ContainsFunc(codes, func(c Code) bool { _, ok := c.step.listHex(); return ok }) {
+			return ""
+		}
+		return "This device has no infrared code that a list can hold."
+	})
+}
+
 // CanImportCodes reports whether ImportCodes can add codes to a device.
 func (d *Document) CanImportCodes(device ID) bool {
 	f, ok := d.format.(*ng)
@@ -341,20 +364,44 @@ func (d *Document) CanImportCodes(device ID) bool {
 		slices.ContainsFunc(d.Rows, func(r Row) bool { return r.Device == device })
 }
 
+// PauseNote says what an edit or an import of a code can change.
+const PauseNote = "This kind of file does not store the pause after the last pulse of a code that does not repeat."
+
+// LosesPause reports whether the code of the step has another last pause than the
+// Pronto Hex that it was made from.
+func (s Step) LosesPause(hex string) bool {
+	if s.page.Kind == "" { // A Classic file has the words of the Pronto Hex.
+		return false
+	}
+	code, err := s.page.CodeBytes()
+	return err == nil && losesPause(hex, code)
+}
+
+func losesPause(hex string, code []byte) bool {
+	from := strings.Fields(hex)
+	words, err := sif.Words(code)
+	if err != nil || len(from) != len(words) || len(words) < 4 || words[0] != 0 || words[3] != 0 {
+		return false
+	}
+	last, err := strconv.ParseUint(from[len(from)-1], 16, 16)
+	return err == nil && uint16(last) != words[len(words)-1]
+}
+
 // ImportCodes returns a function that reads and checks a list from ExportCodes.
 // That function can run on another goroutine, so it does not use the document.
 // The function that it returns adds the codes to the device on new hidden panels,
-// as one step of the history.
-func (d *Document) ImportCodes(device ID) func(path string) (func() error, error) {
+// as one step of the history. Its note says what the file does not store, or is
+// empty.
+func (d *Document) ImportCodes(device ID) func(path string) (func() (note string, err error), error) {
 	file := d.format
 	f, inNG := file.(*ng)
 	if inNG && f.neo() {
-		return func(string) (func() error, error) { return nil, errNEOCode }
+		return func(string) (func() (string, error), error) { return nil, errNEOCode }
 	}
 	if ofProfessional(file) {
-		return func(string) (func() error, error) { return nil, errProfessionalCode }
+		return func(string) (func() (string, error), error) { return nil, errProfessionalCode }
 	}
-	return func(path string) (func() error, error) {
+	return func(path string) (func() (string, error), error) {
 		data, err := read(path)
 		if err != nil {
 			return nil, err
@@ -363,20 +410,23 @@ func (d *Document) ImportCodes(device ID) func(path string) (func() error, error
 		if err != nil {
 			return nil, err
 		}
-		return func() error {
+		return func() (note string, err error) {
 			switch {
 			case d.format != file: // Another file can open first.
-				return nil
+				return "", nil
 			case !d.CanImportCodes(device):
-				return errors.New("the device of the import cannot get codes. Select a device, then import the list again")
+				return "", errors.New("the device of the import cannot get codes. Select a device, then import the list again")
 			case !d.Settled():
-				return errors.New("an entry is not complete. Correct it, then import the list again")
+				return "", errors.New("an entry is not complete. Correct it, then import the list again")
 			}
-			err := d.alter(func() (Part, changes, error) { return file.addCodes(device, codes) })
-			if err == nil {
-				d.Message = "Imported " + count(len(codes), "code")
+			if err := d.alter(func() (Part, changes, error) { return file.addCodes(device, codes) }); err != nil {
+				return "", err
 			}
-			return err
+			d.Message = "Imported " + count(len(codes), "code")
+			if slices.ContainsFunc(codes, func(c namedCode) bool { return c.short }) {
+				note = PauseNote
+			}
+			return note, nil
 		}, nil
 	}
 }
@@ -420,6 +470,7 @@ func readCodes(data []byte, inNG bool) ([]namedCode, error) {
 			line, _ = r.FieldPos(1) // A name can have several lines.
 			return nil, fmt.Errorf("line %d: %w", line, err)
 		}
+		c.short = inNG && losesPause(fields[1], c.data)
 		codes = append(codes, c)
 	}
 	if len(codes) == 0 {

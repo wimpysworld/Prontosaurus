@@ -59,7 +59,11 @@ func (w *window) startPreview() {
 		d.SetPressed(false)
 	}
 	if d.Shown.IsZero() {
-		if i := slices.IndexFunc(d.Rows, func(r document.Row) bool { return !r.Panel.IsZero() }); i >= 0 {
+		// A selected activity without a panel stays, because the preview is about it.
+		inActivity := !d.Device.IsZero() && d.DeviceWord() == "activity"
+		if i := slices.IndexFunc(d.Rows, func(r document.Row) bool {
+			return !r.Panel.IsZero() && (!inActivity || r.Device == d.Device)
+		}); i >= 0 {
 			d.Show(d.Rows[i].Device, d.Rows[i].Panel)
 			w.structure.tree.reveal()
 		}
@@ -79,7 +83,7 @@ func (w *window) stopPreview() {
 	w.trial, w.message, w.focus = trial{}, "", &w.canvas.screen
 }
 
-// previewAgain clears the list and goes back to the first panel.
+// previewAgain clears the list and goes back to where the preview started.
 func (w *window) previewAgain() {
 	w.trail.list.clear()
 	w.doc.Show(w.trial.from.Device, w.trial.from.Panel)
@@ -146,7 +150,7 @@ func (v *screen) hold(c *guigui.Context, b *guigui.WidgetBounds) {
 // under returns the button or the hard key at the pointer.
 func (v *screen) under(c *guigui.Context, b *guigui.WidgetBounds) (pressKind, int) {
 	at := image.Pt(ebiten.CursorPosition())
-	if !b.IsHitAtCursor() || at.In(v.cover) {
+	if !b.IsHitAtCursor() {
 		return pressNone, -1
 	}
 	if i := v.keyAtCursor(b); i >= 0 {
@@ -297,10 +301,12 @@ func (v *trailRows) clear() {
 }
 
 func (v *trailRows) add(p document.Press) {
+	p.Name, p.Place = breakable(p.Name), breakable(p.Place)
 	v.rows = append(v.rows, trailRow{
 		heading: true, icon: p.Icon, text: strings.TrimSpace(p.Name + " " + p.Place), bold: [2]int{0, len(p.Name)},
 	})
 	for _, s := range p.Steps {
+		s.Text.Name = breakable(s.Text.Name)
 		value := s.Text.String()
 		v.rows = append(v.rows, trailRow{
 			icon: s.Text.Icon, text: value, bold: [2]int{len(value) - len(s.Text.Name), len(value)},

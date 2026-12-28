@@ -9,12 +9,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
 	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
@@ -23,19 +26,19 @@ import (
 // and when it loses the focus.
 type field struct {
 	input   entry
-	problem *bw.Text // Shows failure, or nil.
-	name    string   // For the message about a wrong entry.
-	owner   any      // What the entry belongs to.
-	value   string   // The value in the document when the entry last agreed with it.
-	failure string   // Why the last commit changed nothing.
-	stale   bool     // The next build loads the kept value.
-	dropped bool     // Esc dropped a refused script, and Undo can bring it back.
-	caret   int      // Where the caret was in the dropped script.
+	problem *remark // Shows failure, or nil.
+	name    string  // For the message about a wrong entry.
+	owner   any     // What the entry belongs to.
+	value   string  // The value in the document when the entry last agreed with it.
+	failure string  // Why the last commit changed nothing.
+	stale   bool    // The next build loads the kept value.
+	dropped bool    // Esc dropped a refused script, and Undo can bring it back.
+	caret   int     // Where the caret was in the dropped script.
 	turn    func(again bool)
 	leave   func()                    // Runs when Esc has nothing to restore.
 	nudge   func(text string, by int) // Counts a number up or down, or nil.
 	end     func(keep bool)           // Enter or Esc ends the entry, or nil when it stays.
-	code    bool                      // A script: Enter and Tab are for the text, and Esc does not drop the work.
+	code    bool                      // A script: Enter and Tab are for the text, and Esc drops only a refused text.
 }
 
 // build shows value. It keeps an unfinished or a wrong entry until it gets
@@ -92,7 +95,7 @@ func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string
 			}
 			return guigui.HandleInputByWidget(&f.input)
 		}
-		if f.code {
+		if f.code && (f.failure == "" || !inpututil.IsKeyJustPressed(ebiten.KeyEscape)) {
 			if f.input.locked || !repeats(ebiten.KeyTab) || slices.ContainsFunc([]ebiten.Key{ebiten.KeyShift, ebiten.KeyAlt, ebiten.KeyControl, ebiten.KeyMeta}, ebiten.IsKeyPressed) {
 				return guigui.HandleInputResult{}
 			}
@@ -328,11 +331,11 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	})
 	part, several := d.Part(), len(d.SelectedControls()) > 1
 	if list, fault := d.ProblemsOf(part.Record()); list != "" && !several {
-		icon, clr := "warn", theme.warning.text
+		icon, mark := "warn", theme.warning.fill
 		if fault {
-			icon, clr = "error", theme.failure.text
+			icon, mark = "error", theme.failure.fill
 		}
-		v.remark(icon, list, clr, clr)
+		v.remark(icon, list, mark, theme.ink)
 		v.end()
 	}
 
@@ -464,8 +467,20 @@ func (v *form) buildName(part document.Part) {
 	v.name.build(v.a, label, owner{part, d.List}, name, d.RenameSelection)
 	v.field(label, &v.name, 1, 4)
 	if control && !d.Traits().OneLine {
-		v.note("Press Shift+Enter for a second line.", theme.subtle)
+		v.note(keySigns(v.c, "Shift+Enter")+" starts a second line.", theme.subtle)
 	}
+	if !hasGlyphs(name) {
+		v.note("The tree and the preview cannot show some of these letters. The file keeps them.", theme.subtle)
+	}
+}
+
+// hasGlyphs reports whether the font of the window has each letter of a text.
+func hasGlyphs(s string) bool {
+	face := &text.GoTextFace{Source: bw.DefaultFaceSourceEntry().FaceSource, Size: 16}
+	return !slices.ContainsFunc(text.AppendLazyGlyphs(nil, s, face, nil), func(g text.LazyGlyph) bool {
+		r, _ := utf8.DecodeRuneInString(s[g.StartIndexInBytes:])
+		return g.GID == 0 && unicode.IsGraphic(r)
+	})
 }
 
 func (v *form) buildMove(part document.Part) {

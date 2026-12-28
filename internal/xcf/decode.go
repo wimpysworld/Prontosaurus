@@ -26,6 +26,20 @@ type decoder struct {
 	activities map[string]*Activity
 	functions  map[*Device]map[string]*Function
 	pages      map[*Activity]map[string]*Page
+	records    int
+}
+
+// maxRecords limits the memory for a small archive that expands to very many
+// records. The largest real file has about 6,000.
+const maxRecords = 100_000
+
+// more counts a record. It returns false when the file has an error, so that the
+// decoder makes no more records.
+func (d *decoder) more(e *Element) bool {
+	if d.records++; d.records > maxRecords {
+		d.fail(e, fmt.Sprintf("the file has more than %d records", maxRecords))
+	}
+	return d.err == nil
 }
 
 // fail must not get text of the file.
@@ -187,6 +201,9 @@ func readTable[T any, P recorder[T]](d *decoder, parent *Element, list, name str
 		if byID[id] != nil {
 			d.fail(e, "another record has the same id")
 		}
+		if !d.more(e) {
+			return nil, nil
+		}
 		r := new(T)
 		*P(r).base() = newRecord(e)
 		records = append(records, r)
@@ -320,7 +337,9 @@ func (d *decoder) activity(a *Activity) {
 		d.page(p)
 	}
 	for _, e := range children(a.Element, "Keys", "Key") {
-		a.Keys = append(a.Keys, d.key(e))
+		if d.more(e) {
+			a.Keys = append(a.Keys, d.key(e))
+		}
 	}
 }
 
@@ -353,7 +372,9 @@ func (d *decoder) page(p *Page) {
 	p.Script = d.script(p.Element)
 	p.RepeatInterval = value(d, p.Element, "ScriptRepeatInterval", strconv.Atoi)
 	for _, e := range children(p.Element, "Items", "Item") {
-		p.Items = append(p.Items, d.item(e))
+		if d.more(e) {
+			p.Items = append(p.Items, d.item(e))
+		}
 	}
 }
 
@@ -373,7 +394,7 @@ func (d *decoder) item(record *Element) *Item {
 	i.Linked = value(d, e, "HardKeyLinkEnabled", strconv.ParseBool)
 	i.LinkedKey = value(d, e, "KeyId", parseText)
 	for _, c := range e.Children {
-		if c.Name == "Item" {
+		if c.Name == "Item" && d.more(c) {
 			i.Items = append(i.Items, d.item(c))
 		}
 	}
@@ -439,7 +460,9 @@ func (d *decoder) actions(parent *Element) (string, []*Action) {
 	}
 	var actions []*Action
 	for _, e := range list.Children {
-		actions = append(actions, d.action(e))
+		if d.more(e) {
+			actions = append(actions, d.action(e))
+		}
 	}
 	return list.Attr("Id"), actions
 }
