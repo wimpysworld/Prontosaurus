@@ -44,7 +44,19 @@ var (
 		column(10, 110, "pgup"), column(11, 141, "pgdn"), column(17, 172, "mute"),
 		column(8, 203, "plus"), column(9, 234, "minus"),
 	)
+	// NEORemote has no keys, because no source gives their places.
+	NEORemote = &Outline{Size: image.Pt(140, 260), Screen: image.Pt(20, 26), Radius: 24}
+	// TSU9200Remote has no keys, for the same reason.
+	TSU9200Remote = &Outline{Size: image.Pt(216, 340), Screen: image.Pt(20, 26), Radius: 24}
 )
+
+// PlainRemote returns the body of an iPronto or a Professional remote around a
+// page. It has no keys, because no source gives their places. The page size
+// depends on the file.
+func PlainRemote(page image.Point) *Outline {
+	const edge = 24
+	return &Outline{Size: page.Add(image.Pt(2*edge, 2*edge)), Screen: image.Pt(edge, edge), Radius: 24}
+}
 
 func key(id, x, y, width, height int, sign string) KeyPlace {
 	return KeyPlace{id, image.Rect(x, y, x+width, y+height), sign}

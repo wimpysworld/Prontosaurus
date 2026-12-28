@@ -1,0 +1,133 @@
+info "CustomerName" "Example Customer"
+info "ProjectName" "Example"
+info "ProntoType" "TSU9200"
+info "Details" ""
+info "FileNamePath" "C:\\Example\\Example.mcf"
+panel "Tilt Sensor" "1"
+panel "LCD Backlight timeout" "20"
+panel "Key Backlight timeout" "10"
+panel "Key Volume" "3"
+panel "Display Brightness" "80"
+activity 2 "Café TV" media 0 image 66x50 d0442173
+  device "A-100"
+  key 101 "2" favorite "Sport"
+    IR "1" "A-100" "Function 1"
+    IR "2" "A-100" "Function 2"
+  key 100 "1" favorite "News"
+    IR "7" "A-100" "Function 7"
+  favorite "Sport" channel 12 delay 2 start - stop "B-200" "Stop"
+  favorite "News" channel 7 delay 0.5 start "A-100" "Function 1" stop - image 66x50 d0442173
+activity 1 "Watch a film" media 1
+  device "B-200"
+  device "A-100"
+  key 0 ""
+    IR "200" "B-200" "Power"
+    Delay "0.5" -
+    IR "1" "A-100" "Function 1"
+  key 5 ""
+    IR "201" "B-200" "Play"
+  key 6 ""
+    PCX "70000" "B-200" "Stop"
+  key 7 ""
+    Sound "100|1000|3" -
+  key 8 ""
+    Delay "2" -
+  key 9 ""
+    JumpToMedia "1" -
+  key 10 ""
+    JumpToHome "2" "Café TV"
+  key 11 ""
+    JumpToMore "11" "Subtitles"
+  key 12 ""
+    JumpToFavorite "1" "News"
+  key 13 ""
+    NM "1" macro 1
+    IR "2" "A-100" "Function 2"
+  key -1 "Subtitles"
+    IR "80" "A-100" "Function 80"
+  key 46 ""
+device 3 "Acorn" "TV" "A-100" port "" extender 255 0 1
+  function 1 "Function 1" ir
+  function 2 "Function 2" ir
+  function 3 "Function 3" ir
+  function 4 "Function 4" ir
+  function 5 "Function 5" ir
+  function 6 "Function 6" ir
+  function 7 "Function 7" ir
+  function 8 "Function 8" ir
+  function 9 "Function 9" ir
+  function 10 "Function 10" ir
+  function 11 "Function 11" ir
+  function 12 "Function 12" ir
+  function 13 "Function 13" ir
+  function 14 "Function 14" ir
+  function 15 "Function 15" ir
+  function 16 "Function 16" ir
+  function 17 "Function 17" ir
+  function 18 "Function 18" ir
+  function 19 "Function 19" ir
+  function 20 "Function 20" ir
+  function 21 "Function 21" ir
+  function 22 "Function 22" ir
+  function 23 "Function 23" ir
+  function 24 "Function 24" ir
+  function 25 "Function 25" ir
+  function 26 "Function 26" ir
+  function 27 "Function 27" ir
+  function 28 "Function 28" ir
+  function 29 "Function 29" ir
+  function 30 "Function 30" ir
+  function 31 "Function 31" ir
+  function 32 "Function 32" ir
+  function 33 "Function 33" ir
+  function 34 "Function 34" ir
+  function 35 "Function 35" ir
+  function 36 "Function 36" ir
+  function 37 "Function 37" ir
+  function 38 "Function 38" ir
+  function 39 "Function 39" ir
+  function 40 "Function 40" ir
+  function 41 "Function 41" ir
+  function 42 "Function 42" ir
+  function 43 "Function 43" ir
+  function 44 "Function 44" ir
+  function 45 "Function 45" ir
+  function 46 "Function 46" ir
+  function 47 "Function 47" ir
+  function 48 "Function 48" ir
+  function 49 "Function 49" ir
+  function 50 "Function 50" ir
+  function 51 "Function 51" ir
+  function 52 "Function 52" ir
+  function 53 "Function 53" ir
+  function 54 "Function 54" ir
+  function 55 "Function 55" ir
+  function 56 "Function 56" ir
+  function 57 "Function 57" ir
+  function 58 "Function 58" ir
+  function 59 "Function 59" ir
+  function 60 "Function 60" ir
+  function 61 "Function 61" ir
+  function 62 "Function 62" ir
+  function 63 "Function 63" ir
+  function 64 "Function 64" ir
+  function 65 "Function 65" ir
+  function 66 "Function 66" ir
+  function 67 "Function 67" ir
+  function 68 "Function 68" ir
+  function 69 "Function 69" ir
+  function 70 "Function 70" ir
+  function 71 "Function 71" ir
+  function 72 "Function 72" ir
+  function 73 "Function 73" ir
+  function 74 "Function 74" ir
+  function 75 "Function 75" ir
+  function 76 "Function 76" ir
+  function 77 "Function 77" ir
+  function 78 "Function 78" ir
+  function 79 "Function 79" ir
+  function 80 "Function 80" ir
+device 7 "Birch" "DVD" "B-200" port "1" extender 2 3 1
+  function 200 "Power" ir protected
+  function 201 "Play" serial
+  function 70000 "Stop" ethernet

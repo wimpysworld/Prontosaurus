@@ -14,7 +14,7 @@ func (w *window) readOnlyNotice() notice {
 	if reason := w.doc.ReadOnly(); reason != "" {
 		return notice{
 			title:  "This file is read-only.",
-			text:   "Prontosaurus can show it, but cannot save it without a loss. Nothing that you do here changes the file.",
+			text:   "Prontosaurus can show it, but cannot save changes to it. Nothing that you do here changes the file.",
 			detail: document.Capital(reason) + ".",
 			stays:  true,
 		}

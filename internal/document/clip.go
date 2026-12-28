@@ -121,7 +121,7 @@ func (d *Document) Paste() (left int, err error) {
 	at := make([]image.Point, len(d.clip.bounds))
 	for n, r := range d.clip.bounds {
 		at[n] = r.Min.Add(by)
-		if at[n] != limit(at[n], math.MinInt16, math.MaxInt16) {
+		if at[n] != limit(at[n], math.MinInt16, d.Traits().MaxPlace) {
 			return 0, errors.New("the copied controls are too far apart")
 		}
 	}
@@ -182,7 +182,7 @@ func beside(f format, placed []panel.Control, controls []ID, screen image.Rectan
 	for n, control := range controls {
 		i := slices.IndexFunc(placed, func(c panel.Control) bool { return recordOf(c) == control })
 		c, room := placed[i], screen
-		for i--; i >= 0 && c.Depth > 0; i-- {
+		for i--; i >= 0 && c.Depth > 0 && c.Child != nil; i-- { // Any other group grows with its items.
 			if placed[i].Depth < c.Depth { // The nearest one is the container.
 				room = placed[i].Bounds
 				break

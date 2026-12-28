@@ -110,10 +110,11 @@ type format interface {
 
 	radioFormat
 	timerFormat
+	scriptFormat
 
 	// Text for the window.
 	traits() Traits
-	facts(p Part) []Fact // What only this format knows about a control or a device.
+	facts(p Part) []Fact // What only this format knows about a part, or about the file for a zero part.
 	kindWord(control ID) string
 	sizeNote(control ID) string
 
@@ -127,17 +128,23 @@ type format interface {
 
 // Traits holds the fixed facts of a format that the window shows.
 type Traits struct {
-	PanelWord string // The name of a screen: "panel" or "page".
+	PanelWord string // The name of a screen: "panel", "page" or "favourite".
 	MaxSize   int    // The largest width or height of a button.
+	MaxPlace  int    // The highest position of a control.
+	OneLine   bool   // A label has one line.
 	// A button cannot have a pressed image without a normal one.
 	PressedNeedsNormal bool
+	Scripts            bool // The parts can have scripts.
+	// OwnerWord and FrameWord name what the window calls a device with panels and a
+	// frame, or are empty for these two words.
+	OwnerWord, FrameWord string
 }
 
 // Row is a heading, a device, a panel or a timer in the tree. A timer is in Device.
 // A row without a panel and a device is a
 // heading.
 type Row struct {
-	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup, NodePanel or NodeTimer.
+	Kind          NodeKind // NodeHeading, NodeHome, NodeDevice, NodeMacroGroup, NodePanel, NodeTimer or NodeActivity.
 	Text          string
 	Device, Panel ID
 	Hidden        bool
@@ -222,6 +229,9 @@ type Document struct {
 	waits   bool       // The last step added an action that still waits for its target.
 	clip    *clipboard // Nil before the first copy.
 	step    *Step      // The copied action, or nil.
+
+	shownScript    kept[Script]
+	shownLibraries kept[[]Library]
 }
 
 // Open replaces the document and shows its first panel.
@@ -241,7 +251,13 @@ func (d *Document) FileName() string {
 	if d.Path != "" {
 		return filepath.Base(d.Path)
 	}
-	if _, ok := d.format.(*ng); ok {
+	switch f := d.format.(type) {
+	case *professional:
+		return "untitled.xcf"
+	case *ng:
+		if f.neo() {
+			return "untitled.ncf"
+		}
 		return "untitled.pcf"
 	}
 	return "untitled.ccf"
@@ -384,8 +400,13 @@ func (d *Document) Selected() ID {
 }
 
 func recordOf(c panel.Control) ID {
-	if c.Item != nil {
+	switch {
+	case c.Item != nil:
 		return idOf(c.Item)
+	case c.Part != nil:
+		return idOf(c.Part)
+	case c.Firm != nil:
+		return idOf(c.Firm)
 	}
 	return idOf(c.Child)
 }
@@ -577,8 +598,8 @@ func (d *Document) StepNote(list ID) string { return d.format.stepNote(list) }
 // InsertStep puts an action before the one at an index, and selects it. In a
 // Classic file, the action goes before a jump.
 func (d *Document) InsertStep(list ID, i int, s Step) {
-	d.stepped(d.format.insertStep(list, i, s))
-	d.Message = "Added an action"
+	at, undo := d.format.insertStep(list, i, s)
+	d.stepped(at, undo, "Added an action")
 }
 
 // AwaitTarget joins the next change of an action with the InsertStep before it,
@@ -595,12 +616,13 @@ func (d *Document) StopWaiting() bool {
 	return true
 }
 
-// stepped selects the action that an edit changed.
-func (d *Document) stepped(at int, undo changes) {
+// stepped selects the action that an edit changed, and says what it did.
+func (d *Document) stepped(at int, undo changes, message string) {
 	if len(undo) > 0 {
 		from := d.Selection
 		d.Step = at
 		d.editedStep(from, undo)
+		d.Message = message
 	}
 }
 
@@ -616,6 +638,9 @@ func (d *Document) editedStep(from Selection, undo changes) {
 // RemoveStep removes an action, and selects the one that takes its place.
 func (d *Document) RemoveStep(list ID, i int) {
 	from, undo := d.Selection, d.format.removeStep(list, i)
+	if len(undo) == 0 {
+		return
+	}
 	d.Step = max(0, min(i, len(d.Steps(list))-1))
 	d.edited(from, d.Selection, undo)
 	d.Message = "Removed an action"
@@ -624,16 +649,16 @@ func (d *Document) RemoveStep(list ID, i int) {
 // MoveStep gives an action another index, and selects it. In a Classic file, it
 // stops at a jump.
 func (d *Document) MoveStep(list ID, from, to int) {
-	d.stepped(d.format.moveStep(list, from, to))
-	d.Message = "Moved an action"
+	at, undo := d.format.moveStep(list, from, to)
+	d.stepped(at, undo, "Moved an action")
 }
 
 // SetStep replaces an action, and selects it. In a Classic file, an action that
 // becomes a jump goes to the end.
 func (d *Document) SetStep(list ID, i int, s Step) {
 	if s != d.Steps(list)[i] { // The same action again could drop data that Step does not have.
-		d.stepped(d.format.setStep(list, i, s))
-		d.Message = "Changed an action"
+		at, undo := d.format.setStep(list, i, s)
+		d.stepped(at, undo, "Changed an action")
 	}
 	d.waits = false // It is complete, also when nothing changed.
 }
@@ -654,7 +679,8 @@ func (d *Document) Kinds(list ID, i int) (kinds []Kind, names []string) {
 	return d.format.kinds(list, i)
 }
 
-// Devices returns every device that an action can name, with a label for each.
+// Devices returns every device that an action can name, with a label for each. It
+// also returns the activities of a Professional file. See DevicesFor.
 func (d *Document) Devices() (devices []ID, names []string) {
 	section := ""
 	for _, r := range d.Rows {

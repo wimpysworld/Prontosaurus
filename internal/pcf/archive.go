@@ -1,38 +1,27 @@
 package pcf
 
 import (
-	"archive/zip"
 	"bytes"
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
-	"io"
-	"io/fs"
 	"regexp"
 	"slices"
-	"strings"
 
 	"golang.org/x/image/bmp"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
-// The largest real layout has 352 members and expands to 6 MB, with 5 MB of XML
-// and 307 kB for one image. No real image is larger than the 240x320 screen.
-const (
-	maxMembers    = 2048
-	maxXMLSize    = 16 << 20
-	maxMemberSize = 4 << 20
-	maxTotalSize  = 64 << 20
-	maxImageSide  = 640
-
-	xmlName = "configedit.xml"
-)
+// maxImageSide allows for more than the 240x320 screen, the size of the largest
+// real image.
+const maxImageSide = 640
 
 // commentForm also accepts the line ends of Windows, and no line end after the
 // version, as the samples of the vendor editors have them.
-var commentForm = regexp.MustCompile(`^Type:(\d{3})\r?\nVersion:(\d{3}\.\d{3})(?:\r?\n)?$`)
+var commentForm = regexp.MustCompile(`^Type:(\d{3,4})\r?\nVersion:(\d{3}\.\d{3})(?:\r?\n)?$`)
 
 // types are the TSU3000, RU950, TSU7000, RU980, TSU3500, RU960, TSU7500 and
 // RU990, in this order.
@@ -48,6 +37,9 @@ func parseComment(comment string) (Variant, error) {
 		return Variant{}, fmt.Errorf("%w: pcf: the archive comment %q is not a Pronto NG variant", ccf.ErrOtherFile, comment)
 	}
 	v := Variant{Type: match[1], Version: match[2]}
+	if v.Family() != NG {
+		return v, nil
+	}
 	switch v.Version {
 	case "003.000", "003.001":
 		if slices.Contains(types, v.Type) {
@@ -61,61 +53,7 @@ func parseComment(comment string) (Variant, error) {
 	return Variant{}, fmt.Errorf("%w: pcf: the variant in the archive comment %q is not supported", ccf.ErrUnsupported, comment)
 }
 
-// memberKey ignores case because the vendor editors run on Windows.
-func memberKey(name string) string { return strings.ToLower(name) }
-
-// readArchive returns the archive comment and the members by memberKey.
-func readArchive(data []byte) (string, map[string]*Member, error) {
-	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	// Real files have names with a leading slash. The loop checks each name.
-	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		return "", nil, fmt.Errorf("pcf: %w", err)
-	}
-	if len(r.File) > maxMembers {
-		return "", nil, fmt.Errorf("pcf: the archive has %d members, and the limit is %d", len(r.File), maxMembers)
-	}
-	members := map[string]*Member{}
-	total := 0
-	for _, stored := range r.File {
-		name := strings.TrimPrefix(stored.Name, "/")
-		if path := strings.TrimSuffix(name, "/"); path == "." || !fs.ValidPath(path) || strings.ContainsAny(path, "\\:\x00") {
-			return "", nil, fmt.Errorf("pcf: the member name %q is not safe", stored.Name)
-		}
-		key := memberKey(name)
-		if members[key] != nil {
-			return "", nil, fmt.Errorf("pcf: the archive has two members with the name %q", name)
-		}
-		if stored.Flags&1 != 0 {
-			return "", nil, fmt.Errorf("%w: pcf: the member %q is encrypted", ccf.ErrUnsupported, name)
-		}
-		limit := maxMemberSize
-		if key == xmlName {
-			limit = maxXMLSize
-		}
-		m := &Member{Name: name}
-		m.Data, m.err = readMember(stored, limit)
-		if len(m.Data) > limit {
-			return "", nil, fmt.Errorf("pcf: the member %q expands to more than %d bytes", name, limit)
-		}
-		if total += len(m.Data); total > maxTotalSize {
-			return "", nil, fmt.Errorf("pcf: the archive expands to more than %d bytes", maxTotalSize)
-		}
-		members[key] = m
-	}
-	return r.Comment, members, nil
-}
-
-// readMember returns at most limit+1 bytes. It does not use the declared size.
-func readMember(f *zip.File, limit int) ([]byte, error) {
-	r, err := f.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	return io.ReadAll(io.LimitReader(r, int64(limit)+1))
-}
-
-var pngStart = []byte("\x89PNG")
+var pngStart, jpegStart = []byte("\x89PNG"), []byte("\xff\xd8")
 
 // Image decodes the pixels as stored, without the transparency mode.
 func (b *Bitmap) Image() (image.Image, error) {
@@ -124,13 +62,16 @@ func (b *Bitmap) Image() (image.Image, error) {
 		return nil, errors.New("the image record has no file name")
 	case b.Member == nil:
 		return nil, fmt.Errorf("the image file %.100q is not in the archive", b.FileName.Value)
-	case b.Member.err != nil:
-		return nil, fmt.Errorf("the image file %.100q is damaged: %w", b.FileName.Value, b.Member.err)
+	case b.Member.Err != nil:
+		return nil, fmt.Errorf("the image file %.100q is damaged: %w", b.FileName.Value, b.Member.Err)
 	}
 	data := b.Member.Data
 	decodeConfig, decode := bmp.DecodeConfig, bmp.Decode
-	if bytes.HasPrefix(data, pngStart) {
+	switch {
+	case bytes.HasPrefix(data, pngStart):
 		decodeConfig, decode = png.DecodeConfig, png.Decode
+	case bytes.HasPrefix(data, jpegStart):
+		decodeConfig, decode = jpeg.DecodeConfig, jpeg.Decode
 	}
 	config, err := decodeConfig(bytes.NewReader(data))
 	if err != nil {

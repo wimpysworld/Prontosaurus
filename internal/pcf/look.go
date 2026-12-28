@@ -12,7 +12,7 @@ func (w *writer) look(r *Item, e *Element) {
 	if strings.TrimSpace(f.oldText(e, "TextAlignment")) != r.TextAlignment.Value {
 		w.value(e, "TextAlignment", r.TextAlignment.Value)
 	}
-	e = e.child(r.Kind)
+	e = e.Child(r.Kind)
 	for _, c := range []struct {
 		name  string
 		value Color

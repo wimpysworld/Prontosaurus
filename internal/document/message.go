@@ -43,5 +43,8 @@ func (d *Document) called(p Part) string {
 	case isTimer(p.Device):
 		return "a timer"
 	}
+	if deviceWord(p.Device) == "activity" {
+		return "an activity"
+	}
 	return "a device"
 }

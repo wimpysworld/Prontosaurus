@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -61,6 +60,11 @@ func (f *ng) setText(r *pcf.Ref[pcf.String], name string) (changes, error) {
 	if err != nil {
 		return nil, err
 	}
+	if f.neo() {
+		if err := checkNEOLabel(raw); err != nil {
+			return nil, err
+		}
+	}
 	undo := changes{keep(r), keep(r.Target)} // SetText can change either.
 	f.file.SetText(r, raw)
 	if err := f.file.Full(); err != nil {
@@ -83,10 +87,11 @@ func (f *ng) rights(p Part) Rights {
 		may.Place, may.Order = true, slices.Contains(all, r)
 		may.Move = may.Order && len(all) > 1
 	case *pcf.Page:
-		may.Hide, may.Move = true, len(p.Device.record.(*pcf.Device).PageChain()) > 1
+		may.Hide, may.Move = !f.neo(), len(p.Device.record.(*pcf.Device).PageChain()) > 1
 	case *pcf.Device:
 		all := f.file.DeviceChain(r)
-		may.Hide, may.Move = all != nil, len(all) > 1 // The remote needs the system and home devices.
+		// The remote needs the system and home devices. A ProntoNEO cannot hide any.
+		may.Hide, may.Move = all != nil && (!f.neo() || f.ipronto()), len(all) > 1
 	case *pcf.Timer:
 		may.Copy = false
 	default:
@@ -96,12 +101,17 @@ func (f *ng) rights(p Part) Rights {
 }
 
 func (f *ng) adds(p Part) (kinds []PartKind, names []string) {
-	kinds, names = []PartKind{PartDevice}, []string{"Device"}
+	if f.file.CannotAddDevice() == "" {
+		kinds, names = append(kinds, PartDevice), append(names, "Device")
+	}
 	if !p.Device.IsZero() {
 		kinds, names = append(kinds, PartPanel), append(names, "Page")
 	}
 	if !p.Panel.IsZero() {
-		kinds, names = append(kinds, PartFrame, PartButton), append(names, "Panel", "Button")
+		if !f.neo() || f.ipronto() {
+			kinds, names = append(kinds, PartFrame), append(names, "Panel")
+		}
+		kinds, names = append(kinds, PartButton), append(names, "Button")
 	}
 	return kinds, names
 }
@@ -175,7 +185,7 @@ func (f *ng) copyPart(p Part, to Slot) (Part, changes, error) {
 	var undo changes
 	switch r := p.Record().record.(type) {
 	case *pcf.Item:
-		copied, undo, err := f.copyControls(p, []ID{p.Control}, beside(f, f.place(p.Panel), []ID{p.Control}, panel.PageBounds))
+		copied, undo, err := f.copyControls(p, []ID{p.Control}, beside(f, f.place(p.Panel), []ID{p.Control}, f.area()))
 		p.Control = copied[0]
 		return p, undo, err
 	case *pcf.Page:

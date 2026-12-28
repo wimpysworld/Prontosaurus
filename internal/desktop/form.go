@@ -29,10 +29,13 @@ type field struct {
 	value   string   // The value in the document when the entry last agreed with it.
 	failure string   // Why the last commit changed nothing.
 	stale   bool     // The next build loads the kept value.
+	dropped bool     // Esc dropped a refused script, and Undo can bring it back.
+	caret   int      // Where the caret was in the dropped script.
 	turn    func(again bool)
 	leave   func()                    // Runs when Esc has nothing to restore.
 	nudge   func(text string, by int) // Counts a number up or down, or nil.
 	end     func(keep bool)           // Enter or Esc ends the entry, or nil when it stays.
+	code    bool                      // A script: Enter and Tab are for the text, and Esc does not drop the work.
 }
 
 // build shows value. It keeps an unfinished or a wrong entry until it gets
@@ -48,10 +51,13 @@ func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string
 		} else {
 			f.input.load(value)
 		}
-		f.owner, f.value, f.failure, f.stale = owner, value, "", false
+		f.owner, f.value, f.failure, f.stale, f.dropped = owner, value, "", false, false
 	}
 	f.input.OnValueChanged(func(_ *guigui.Context, text string, committed bool) {
 		if !committed {
+			if f.code {
+				f.failure = "" // Esc must not drop a corrected script.
+			}
 			return
 		}
 		f.failure = ""
@@ -74,6 +80,11 @@ func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string
 			switch {
 			case undo && unfinished:
 				f.input.Undo()
+			case undo && f.dropped:
+				// Undo selects the whole text, which the next key would replace.
+				f.input.Undo()
+				f.input.view.text.SetSelection(f.caret, f.caret)
+				f.dropped = false
 			case redo && f.input.CanRedo():
 				f.input.Redo()
 			case !unfinished:
@@ -81,9 +92,22 @@ func (f *field) build(a *guigui.ChildAdder, name string, owner any, value string
 			}
 			return guigui.HandleInputByWidget(&f.input)
 		}
+		if f.code {
+			if f.input.locked || !repeats(ebiten.KeyTab) || slices.ContainsFunc([]ebiten.Key{ebiten.KeyShift, ebiten.KeyAlt, ebiten.KeyControl, ebiten.KeyMeta}, ebiten.IsKeyPressed) {
+				return guigui.HandleInputResult{}
+			}
+			f.input.view.text.ReplaceValueAtSelection("\t")
+			return guigui.HandleInputByWidget(&f.input)
+		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			if f.end != nil {
 				f.end(false)
+				return guigui.HandleInputByWidget(&f.input)
+			}
+			if f.code {
+				_, f.caret = f.input.view.text.Selection()
+				f.input.view.text.ForceSetValue(f.value) // It also commits.
+				f.dropped = true
 				return guigui.HandleInputByWidget(&f.input)
 			}
 			if f.failure == "" && f.input.Value() == f.value {
@@ -151,6 +175,12 @@ type form struct {
 
 	importImage, exportImage func(control document.ID, pressed bool)
 
+	script    *scriptView // Not nil in the Script view, which has its own groups.
+	libraries libraries
+	// importLibrary adds a library when the ID is zero. If not, it replaces that one.
+	importLibrary func(library document.ID)
+	exportLibrary func(l document.Library)
+
 	rows
 	groups pool[*group]
 	closed map[groupKey]bool // For the session.
@@ -211,7 +241,8 @@ func (v *form) titles() (first, actions string) {
 	case d.Device.IsZero():
 		return "Model", ""
 	}
-	return "Device", "When the device is chosen"
+	word := d.DeviceWord()
+	return document.Capital(word), "When the " + word + " is chosen"
 }
 
 // unfold opens a group.
@@ -285,6 +316,9 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.begin(c, a)
 	v.groups.used = 0
 	v.head.set(d.Subject())
+	if v.script != nil {
+		v.head.icon = "script"
+	}
 	a.AddWidget(&v.head)
 	v.place(func(p *column) {
 		side := p.px(27) / 2
@@ -302,6 +336,37 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.end()
 	}
 
+	v.steps.shown = false
+	if v.script != nil {
+		v.buildScript()
+	} else {
+		v.buildGroups(part, several)
+	}
+	if !v.steps.shown {
+		v.steps.at = stepPosition{}
+	}
+	a.AddWidget(&v.bottom)
+	v.place(func(p *column) {
+		side, line := p.px(27)/2, lineWidth(p.c)
+		p.put(&v.bottom, image.Rect(p.left-side, p.y, p.right+side, p.y+line))
+		p.y += line + side
+	})
+	if d.ReadOnly() != "" {
+		v.remark("lock", "You can read and copy every value. The fields come back when Prontosaurus can save this kind of file.", theme.subtle, theme.subtle)
+		v.end()
+	}
+	for _, f := range v.fields {
+		f.turn, f.leave, f.input.command = v.turn, v.steps.drop, v.command
+	}
+	if v.tip.shown() {
+		a.AddWidget(&v.tip)
+	}
+	return nil
+}
+
+// buildGroups shows the properties of the selection.
+func (v *form) buildGroups(part document.Part, several bool) {
+	d := v.doc
 	first, actions := v.titles()
 	device, button := d.ShownDevice(), d.Button()
 	_, key := d.Key()
@@ -309,6 +374,7 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.group(first, "", func() {
 			v.buildFirst(part, key)
 			v.buildSettings(part, d.TimerFields())
+			v.buildSettings(part, partFields(d, document.InFirst))
 		})
 	}
 	if fields := d.SystemFields(); part == (document.Part{}) && len(fields) > 0 {
@@ -333,8 +399,7 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	case fixed: // A remote without a radio.
 		v.group("Sending", "", func() { v.factsOf(d, document.InSending) })
 	}
-	v.steps.shown = false
-	if list := d.ShownActions(); !button.IsZero() || !device.IsZero() && !list.IsZero() {
+	if list := d.ShownActions(); !list.IsZero() && (!button.IsZero() || !device.IsZero()) {
 		n, ends := len(d.Steps(list)), d.TimerActions()
 		if len(ends) > 0 {
 			n = ends[0] + ends[1]
@@ -344,29 +409,9 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			v.steps.build(&v.rows)
 		})
 	}
-	if !v.steps.shown {
-		v.steps.at = stepPosition{}
-	}
 	if keys := d.HardKeys(); !device.IsZero() && !key && len(keys) > 0 {
 		v.group("Hard keys", strconv.Itoa(len(keys)), func() { v.buildKeys(keys) })
 	}
-	a.AddWidget(&v.bottom)
-	v.place(func(p *column) {
-		side, line := p.px(27)/2, lineWidth(p.c)
-		p.put(&v.bottom, image.Rect(p.left-side, p.y, p.right+side, p.y+line))
-		p.y += line + side
-	})
-	if d.ReadOnly() != "" {
-		v.remark("lock", "You can read and copy every value. The fields come back when Prontosaurus can save this kind of file.", theme.subtle, theme.subtle)
-		v.end()
-	}
-	for _, f := range v.fields {
-		f.turn, f.leave, f.input.command = v.turn, v.steps.drop, v.command
-	}
-	if v.tip.shown() {
-		a.AddWidget(&v.tip)
-	}
-	return nil
 }
 
 // buildFirst shows the name of the selection and what belongs to it.
@@ -411,14 +456,14 @@ func (v *form) buildName(part document.Part) {
 		return
 	}
 	// Without the lines, an entry would change a name that has some.
-	v.name.input.SetMultiline(control || strings.Contains(name, "\n"))
+	v.name.input.SetMultiline(control && !d.Traits().OneLine || strings.Contains(name, "\n"))
 	type owner struct {
 		part document.Part
 		list int
 	}
 	v.name.build(v.a, label, owner{part, d.List}, name, d.RenameSelection)
 	v.field(label, &v.name, 1, 4)
-	if control {
+	if control && !d.Traits().OneLine {
 		v.note("Press Shift+Enter for a second line.", theme.subtle)
 	}
 }
@@ -656,6 +701,10 @@ func (v *form) buildImage(control document.ID, name, text string, i int) {
 
 // buildSending shows how a device sends, and the radio channel of the file.
 func (v *form) buildSending(device document.ID, radio document.Radio) {
+	if len(radio.Channels) == 0 {
+		v.buildExtender(device, radio)
+		return
+	}
 	d, ways := v.doc, [...]string{"Infrared", "RF extender"}
 	way := min(radio.Extender, 1)
 	if locked := d.ReadOnly() != ""; locked || radio.Reason != "" {
@@ -720,6 +769,28 @@ func (v *form) buildSending(device document.ID, radio document.Radio) {
 		v.note("All devices of this file use this channel.", theme.subtle)
 	}
 	v.factsOf(d, document.InSending)
+}
+
+// buildExtender shows the extender of a device that has no radio channel.
+func (v *form) buildExtender(device document.ID, radio document.Radio) {
+	d := v.doc
+	if locked := d.ReadOnly() != ""; locked {
+		v.fact("Extender", radio.Extenders[radio.Extender], locked)
+	} else {
+		v.extender.set(radio.Extenders, radio.Extender, func(i int) {
+			if d.Settled() {
+				d.SetRadioExtender(device, i)
+			}
+		})
+		v.picker("Extender", &v.extender)
+	}
+	v.buildSettings(d.Part(), partFields(d, document.InSending))
+	v.factsOf(d, document.InSending)
+}
+
+// partFields returns the settings of the selection that belong to a group.
+func partFields(d *document.Document, in document.Group) []document.Field {
+	return slices.DeleteFunc(d.PartFields(), func(f document.Field) bool { return f.In != in })
 }
 
 // track is the ground of a choice of one.
@@ -808,7 +879,7 @@ func (v *form) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
 		}
 	}
 	r := v.bounds[focused]
-	for _, w := range []*lines{&v.steps.list, &v.keys, &v.ends} {
+	for _, w := range []*lines{&v.steps.list, &v.keys, &v.ends, &v.libraries.list} {
 		if focused == w && w.at >= 0 {
 			r = w.row(c, w.at).Add(r.Min)
 		}

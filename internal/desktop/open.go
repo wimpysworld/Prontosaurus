@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -55,6 +56,13 @@ func (w *window) use(c document.Configuration) {
 		w.doc.SetRemote(settings.Load(w.settings).Models[path])
 	}
 	w.notice, w.refused = notice{}, nil
+	if w.doc.HasPassword() {
+		w.notice = notice{
+			level: 1, title: "This file holds a Wi-Fi password.",
+			text: "Anyone who has the file can read the password. Share the file only with people who can know it.",
+		}
+	}
+	w.inScript = w.inScript && w.doc.Traits().Scripts
 	w.message, w.heard = "", w.doc.Edits
 	w.remember()
 }
@@ -91,7 +99,7 @@ func dropped(files fs.FS) (string, error) {
 			return entry.AbsPath(), nil
 		}
 	}
-	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf or .pcf file."}}
+	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."}}
 }
 
 // importImage replaces one image of a control with a file that the person
@@ -126,18 +134,27 @@ func (w *window) exportImage(control document.ID, pressed bool) {
 		w.notice = failure("export", "the image", document.Explain(err, false))
 		return
 	}
+	images := dialog.File().Title("Export the image").Filter("PNG images (*.png)", "png", "PNG").SetStartFile(fileName(w.doc.Name(control), "image") + ".png")
+	w.exportFile(images, write, func(file string) string { return "Exported " + file })
+}
+
+// fileName returns the name of a control or a device for a file, or other when
+// nothing is left of it.
+func fileName(name, other string) string {
 	// A label can have a character that a file name cannot have.
-	name := strings.Map(func(r rune) rune {
+	name = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) {
 			return ' '
 		}
 		return r
-	}, w.doc.Name(control))
-	if name = strings.Join(strings.Fields(name), " "); name == "" {
-		name = "image"
-	}
-	images := dialog.File().Title("Export the image").Filter("PNG images (*.png)", "png", "PNG").SetStartFile(name + ".png")
-	w.load("export", choose(images.Save), func(path string) (func(), error) {
+	}, name)
+	return cmp.Or(strings.Join(strings.Fields(name), " "), other)
+}
+
+// exportFile runs write with the path that the person chooses. done returns the
+// message for the name of the file.
+func (w *window) exportFile(chooser *dialog.FileBuilder, write func(path string) error, done func(file string) string) {
+	w.load("export", choose(chooser.Save), func(path string) (func(), error) {
 		err := write(path)
 		return func() {
 			file := filepath.Base(path)
@@ -146,7 +163,7 @@ func (w *window) exportImage(control document.ID, pressed bool) {
 				w.notice = failure("export", file, document.Message{Text: "The disk did not take the file. Choose another folder or another name.", Detail: err.Error()})
 				return
 			}
-			w.notice, w.message = notice{}, "Exported "+file
+			w.notice, w.message = notice{}, done(file)
 		}, nil
 	})
 }
@@ -198,9 +215,9 @@ func notFound(verb string, err error) notice {
 	case "open":
 		n.text = "Drop a configuration file on this window instead."
 	case "import":
-		n.text = "The image does not change."
+		n.text = "The configuration does not change."
 	case "export":
-		n.text = "The image is not exported."
+		n.text = "Nothing is exported."
 	default:
 		n.text = "Your changes are still open here, but they are not saved."
 	}
@@ -225,7 +242,7 @@ func (w *window) finish(o loaded) {
 }
 
 func configurations(title string) *dialog.FileBuilder {
-	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf)", "ccf", "CCF", "pcf", "PCF").Filter("All files", "*")
+	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf, *.ncf, *.icf, *.xcf, *.mcf)", "ccf", "CCF", "pcf", "PCF", "ncf", "NCF", "icf", "ICF", "xcf", "XCF", "mcf", "MCF").Filter("All files", "*")
 }
 
 // choose returns a function that runs show, which shows the file chooser.

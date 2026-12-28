@@ -55,6 +55,9 @@ func (w *window) save(another bool, known []byte, then func()) {
 		if to != path && !sameFile(to, path) {
 			known = nil // The file chooser asked before it returned the name of another file.
 		}
+		if isXCF(name) && !isXCF(to) {
+			return nil, document.ErrName
+		}
 		err := document.Save(data, to, known)
 		if errors.Is(err, document.ErrChanged) {
 			return func() { w.askReplace(then) }, nil
@@ -69,6 +72,8 @@ func (w *window) save(another bool, known []byte, then func()) {
 		}, err
 	})
 }
+
+func isXCF(path string) bool { return strings.EqualFold(filepath.Ext(path), ".xcf") }
 
 func sameFile(a, b string) bool {
 	x, err := os.Stat(a)
@@ -494,6 +499,7 @@ func (v *keyTable) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		{"Keep an entry", "Enter"},
 		{"Put back the old entry", "Esc"},
 		{"New line in a label", "Shift+Enter"},
+		{"Leave the text of a script", "F6 or Shift+Tab"},
 		{"One more, one less in a number field", "Up, Down"},
 		{"Move an action", "Drag its row"},
 	} {

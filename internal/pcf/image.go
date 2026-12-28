@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/image/bmp"
+
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 )
 
 // Grey reports whether the screen of the remote has 16 greys and no colours.
@@ -137,16 +139,19 @@ func (f *File) SetImage(i *Item, pressed bool, b *Bitmap) []func() {
 	return undo
 }
 
+func (b *Bitmap) extension() string {
+	if bytes.HasPrefix(b.Member.Data, pngStart) {
+		return "png"
+	}
+	return "bmp"
+}
+
 // newImage names a new image record with a free id from the lowest one, and
 // returns the id and the text of the record. No member of the original archive
 // has the name in any letter case, because Windows ignores the case.
 func (w *writer) newImage(b *Bitmap, id int) (int, string) {
-	extension := "bmp"
-	if bytes.HasPrefix(b.Member.Data, pngStart) {
-		extension = "png"
-	}
-	name := func() string { return fmt.Sprintf("Bitmaps/Bitmap_id%d.%s", id, extension) }
-	for w.file.members[memberKey(name())] != nil {
+	name := func() string { return fmt.Sprintf("Bitmaps/Bitmap_id%d.%s", id, b.extension()) }
+	for w.file.members[archive.Key(name())] != nil {
 		id++
 	}
 	w.images = append(w.images, &Member{Name: name(), Data: b.Member.Data})
@@ -173,7 +178,7 @@ func (f *File) deletedMembers() map[string]bool {
 	for _, images := range [][]*Bitmap{f.images, f.Bitmaps} {
 		for _, b := range images {
 			if b.Member != nil {
-				deleted[memberKey(b.Member.Name)] = !slices.Contains(f.Bitmaps, b)
+				deleted[archive.Key(b.Member.Name)] = !slices.Contains(f.Bitmaps, b)
 			}
 		}
 	}
@@ -186,7 +191,7 @@ func (f *File) tooMany(text []byte, added []*Member) error {
 	deleted := f.deletedMembers()
 	count, size := 1+len(added), len(text)
 	for key, m := range f.members {
-		if key != xmlName && !deleted[key] {
+		if key != archive.XMLName && !deleted[key] {
 			count, size = count+1, size+len(m.Data)
 		}
 	}
@@ -194,10 +199,10 @@ func (f *File) tooMany(text []byte, added []*Member) error {
 		size += len(m.Data)
 	}
 	switch {
-	case count > maxMembers:
-		return fmt.Errorf("the file has no space for it, because it can have only %d images", maxMembers-1)
-	case size > maxTotalSize:
-		return fmt.Errorf("the file has no space for it, because its content can have only %d MiB", maxTotalSize>>20)
+	case count > archive.MaxMembers:
+		return fmt.Errorf("the file has no space for it, because it can have only %d images", archive.MaxMembers-1)
+	case size > archive.MaxTotalSize:
+		return fmt.Errorf("the file has no space for it, because its content can have only %d MiB", archive.MaxTotalSize>>20)
 	}
 	return nil
 }

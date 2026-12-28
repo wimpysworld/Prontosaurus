@@ -31,3 +31,47 @@ No vendor specification of the format is public. Each structure below follows re
 | IR `Code` form: a decimal count, then that number of hexadecimal bytes | All six files |
 
 The bytes in the example `Code` are invented and are not a valid signal. The example has fewer keys for each device than the 17 that a real file has.
+
+# ProntoNEO reference example
+
+`neo-example.ncf` is test data for a ProntoNEO (NCF) configuration, with the comment `Type:002`, `Version:001.000`. `neo.py` writes it, and needs only the Python standard library:
+
+```
+python3 -I neo.py ..
+```
+
+Prontosaurus wrote the labels, images and layout. The bytes of the learned code and the numbers of the code database are invented. Each structure follows real NCF files, which are not in this repository, with these exceptions:
+
+| Structure | Source |
+| --- | --- |
+| Action `0D33` | The vendor editor can write it. No real file has one |
+| Action `0DFF` | Invented, to test that an unknown action keeps its bytes |
+
+# iPronto reference example
+
+`ipronto-example.icf` is test data for an iPronto (ICF) configuration, with the comment `Type:004`, `Version:003.100`. `ipronto.py` writes it, and needs only the Python standard library:
+
+```
+python3 -I ipronto.py ..
+```
+
+Prontosaurus wrote the labels, images and layout. The network name `example-extender` and the numbers of the code database are invented. Each structure follows real ICF files, which are not in this repository, with this exception:
+
+| Structure | Source |
+| --- | --- |
+| Elements `glow` and `hint` of the button "Power" | Invented, to test that unknown elements keep their bytes and their places |
+
+# Version 4.1 reference example
+
+`pro41-example.xcf` is test data for a Pronto Professional (XCF) configuration of version 4.1, with the comment `Type:9600`, `Version:004.001`. `pro41.py` writes it, and needs only the Python standard library:
+
+```
+python3 -I pro41.py ..
+```
+
+Prontosaurus wrote the names, the labels, the image, the script and the layout. The infrared codes, the numbers of the code database, the network name and the Wi-Fi key are invented. Each structure follows real files of this version, which are not in this repository, with these exceptions:
+
+| Structure | Source |
+| --- | --- |
+| A value in `HexKey` | Invented, to test the warning. The element is empty in every real file |
+| Two keys in each device | A real file has 22 to 26 |

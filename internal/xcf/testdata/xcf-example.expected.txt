@@ -1,0 +1,42 @@
+comment "Type:9600\nVersion:006.001\nMyDb:1\nComments:Example for tests\nThe text Version:004.001 is only a comment here"
+type 9600 version 6.1
+image 2 ".\\Bitmaps\\Bitmap_id2.png" member 75 bytes
+image 5 ".\\Bitmaps\\Bitmap_id5.png" member 124 bytes
+extender 7 "Advanced" 0 "Rack"
+device 3 IR "Example" "TV" "Screen 1"
+  function 1 "Power" code "0000 006D 0002 0000 0010 0020 0030 0040"
+  function 4 "Louder" code "eecf0080000102030405060708090a0b" protected
+device 8 RS "Example" "Lighting" "Lamp 2" extender "Rack"
+  function 9 "Lamp on" serial Ascii "ON\\r"
+activity 1 System "System" TSU9600
+  page 11 System "System"
+  key 12 HardKey 8 own
+    Delay 100
+  key 13 HardKey 9
+activity 21 Normal "Watch" TSU9600
+  library "example.js" member 113 bytes
+  Function "Lamp 2" "Lamp on"
+  page 24 Normal "Main" repeat 5000
+    script "main" ""
+    item 41 Panel "Caf\u00e9 & cinema" font ProntoMaestro 18 Bold Middle Left at 0,0 size 640x40 colours 30,40,50 250,240,230 transparent
+    item 42 Group
+      item 43 Button "Power" font ProntoMaestro 14 Middle Center at -4,60 size 120x48 colours 30,40,50 90,100,110 250,240,230 images 2 5
+        script "powerButton" "// Prontosaurus wrote this example.\nvar order = [0, 2];\r\n\tvar more = order[order[0]]>1;\n"
+        Function "Screen 1" "Power"
+        Jump PageJump "Watch" "More"
+      item 44 Button "" symbol "\uf0a0" font ProntoMaestro 14 Middle Center at 130,60 size 120x48 colours 30,40,50 90,100,110 250,240,230 linked VolumeUp
+        Function "Screen 1" "Louder"
+        Delay 250
+    item 45 SystemItem PageNrStatus "" font ProntoMaestro 12 Middle Center at 560,0 size 80x40 colours 30,40,50 250,240,230 images 2 5 default 2
+  page 25 "More" hidden
+    item 51 Button "Channel 12" font ProntoMaestro 14 Top Center at 10,60 size 120x48 colours 30,40,50 90,100,110 250,240,230 images 5 5
+      ChannelMacro 12 "Screen 1" delay 300 start "Screen 1" "Power" end "Screen 1" "Louder"
+      Jump PageUpJump
+  key 61 HardKey 8 own
+    script "volumeUp" ""
+    Function "Screen 1" "Louder"
+    Delay 250
+  key 62 HardKey 9
+  key 63 HardKey 4 own
+  key 63 FirmKey 4 "Menu" font ProntoMaestro 14 Middle Center at 0,435 size 128x60 colours 30,40,50 90,100,110 250,240,230 images 2 5
+  script "watch" "var ready = true;"

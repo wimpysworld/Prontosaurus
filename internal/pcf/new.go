@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 )
 
 const emptyXML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -52,24 +54,17 @@ var systemKeys = []struct{ key, function int }{{12, 403}, {13, 404}, {14, 416}, 
 
 // New returns a configuration with a system device, a home device with a page,
 // and one device with a page. The type is that of the archive comment, such as
-// "007".
+// "007". The types "000" and "002" give a ProntoNEO file, which has no system
+// device.
 func New(typ string) ([]byte, error) {
-	var out bytes.Buffer
-	w := zip.NewWriter(&out)
-	h := zip.FileHeader{
-		Name: "/ConfigEdit.xml", CreatorVersion: 20, ReaderVersion: 20,
-		ModifiedDate: 21<<9 | 1<<5 | 1, //nolint:staticcheck // 2001-01-01. CreateRaw ignores Modified.
+	if (Variant{Type: typ, Version: "001.000"}).Family() == NEO {
+		return newNEO(typ)
 	}
-	if err := writeMember(w, h, []byte(emptyXML)); err != nil {
+	data, err := newArchive("/ConfigEdit.xml", emptyXML, "Type:"+typ+"\nVersion:003.001\n")
+	if err != nil {
 		return nil, err
 	}
-	if err := w.SetComment("Type:" + typ + "\nVersion:003.001\n"); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	f, err := Decode(out.Bytes())
+	f, err := Decode(data)
 	if err != nil {
 		return nil, err
 	}
@@ -94,4 +89,24 @@ func New(typ string) ([]byte, error) {
 		text = bytes.Replace(text, []byte(old), []byte(with), 1)
 	}
 	return f.archive(text)
+}
+
+// newArchive returns an archive with only the XML file.
+func newArchive(name, text, comment string) ([]byte, error) {
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	h := zip.FileHeader{
+		Name: name, CreatorVersion: 20, ReaderVersion: 20,
+		ModifiedDate: 21<<9 | 1<<5 | 1, //nolint:staticcheck // 2001-01-01. CreateRaw ignores Modified.
+	}
+	if err := archive.WriteMember(w, h, []byte(text)); err != nil {
+		return nil, err
+	}
+	if err := w.SetComment(comment); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }

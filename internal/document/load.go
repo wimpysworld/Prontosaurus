@@ -6,14 +6,16 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
 
 // A TSU6000 holds the most of a CCF file, 5952 KiB. So a larger file is not one,
-// nor an image for its screen. A Pronto NG file can be larger, and package pcf
-// limits what it expands to.
+// nor an image for its screen. Another kind of file can be larger, and package pcf
+// limits what it expands to. A TSU9200 project can be larger too.
 const (
 	maxFile = 8 << 20
 	maxNG   = 64 << 20
@@ -51,6 +53,8 @@ func New(model int) (Configuration, error) {
 	kind := models[model].kind
 	if capability, ok := capabilities[kind]; ok {
 		data, err = ccf.New(capability)
+	} else if typ, ok := strings.CutPrefix(kind, "TSU"); ok {
+		data, err = xcf.New(typ)
 	} else {
 		data, err = pcf.New(kind)
 	}
@@ -80,10 +84,25 @@ func damaged(err error) error {
 }
 
 func decode(data []byte, path string) (Configuration, error) {
+	if isProject(data) {
+		f, err := newProject(data)
+		if err != nil {
+			return Configuration{}, damaged(err)
+		}
+		return Configuration{format: f, path: path, diagnostics: f.validate()}, nil
+	}
+	if isProfessional(data) {
+		return openProfessional(data, path)
+	}
 	if isNG(data) {
 		file, err := pcf.Decode(data)
 		if err != nil {
 			return Configuration{}, damaged(err)
+		}
+		if file.Variant.Family() == pcf.Pro41 {
+			if err := needsXCF(path); err != nil {
+				return Configuration{}, err
+			}
 		}
 		return Configuration{format: &ng{file: file, locked: file.ReadOnly()}, path: path, diagnostics: file.Validate()}, nil
 	}
@@ -95,12 +114,22 @@ func decode(data []byte, path string) (Configuration, error) {
 	if err != nil {
 		return Configuration{}, fmt.Errorf("%w: %w", ccf.ErrUnsupported, err)
 	}
-	return Configuration{format: &classic{file, found}, path: path, diagnostics: file.Validate()}, nil
+	return Configuration{format: &classic{file: file, uses: found}, path: path, diagnostics: file.Validate()}, nil
 }
 
 // Save writes the data from Encode to a file. It can run on any goroutine.
 // When known is not nil, the file must still have that content, or be gone.
 func Save(data []byte, path string, known []byte) error {
+	if isProject(data) {
+		return reason(saveProject(data, path, known))
+	}
+	if isProfessional(data) {
+		file, err := xcf.Decode(data)
+		if err != nil {
+			return err
+		}
+		return reason(file.Save(path, known))
+	}
 	if isNG(data) {
 		file, err := pcf.Decode(data)
 		if err != nil {
@@ -115,7 +144,23 @@ func Save(data []byte, path string, known []byte) error {
 	return reason(file.Save(path, known))
 }
 
-// isNG reports whether the data is a ZIP archive, as a Pronto NG file is.
+// saveProject writes the bytes of a TSU9200 project, which has no edits. The path
+// can name the file that the project came from, and no code opens that one for
+// writing.
+func saveProject(data []byte, path string, known []byte) error {
+	if now, err := ccf.ReadRegular(path, maxNG+1); err == nil {
+		switch {
+		case bytes.Equal(now, data):
+			return nil
+		case known != nil:
+			return ccf.ErrChanged
+		}
+	}
+	return ccf.WriteChecked(path, data, known, func([]byte) error { return nil }) // It compares the bytes itself.
+}
+
+// isNG reports whether the data is a ZIP archive, as a Pronto NG, a ProntoNEO,
+// an iPronto or a Professional file is.
 func isNG(data []byte) bool { return bytes.HasPrefix(data, []byte("PK\x03\x04")) }
 
 func read(path string) ([]byte, error) {
@@ -124,7 +169,7 @@ func read(path string) ([]byte, error) {
 		return nil, reason(err)
 	}
 	limit := maxFile
-	if isNG(data) {
+	if isNG(data) || isProject(data) {
 		limit = maxNG
 	}
 	if len(data) > limit {

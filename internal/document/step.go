@@ -21,13 +21,16 @@ const (
 	KindBack
 	KindDown
 	KindUp
+	KindFunction // A function of a device of a Professional file.
+	KindHome     // The home activity of a Professional file.
 )
 
 // Step is an action of any format as the form shows it. The targets can be
 // zero.
 type Step struct {
 	Kind                  Kind
-	Device, Panel, Button ID
+	Device, Panel, Button ID // KindFunction has a device, and the jumps of a Professional file an activity.
+	Function              ID
 	Key                   int // The number that the action uses for the key, or -1.
 	Delay                 int
 	code                  *ccf.IRCode // Not nil for KindIRCode.

@@ -5,6 +5,7 @@ import (
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
+	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
 
 // PartKind is a kind of thing that a person can add.
@@ -12,10 +13,10 @@ type PartKind int
 
 // The parts of a configuration.
 const (
-	PartDevice     PartKind = iota
-	PartMacroGroup          // Classic only.
-	PartPanel               // A page in a Pronto NG file.
-	PartFrame               // A panel item in a Pronto NG file.
+	PartDevice     PartKind = iota // An activity in a Professional file.
+	PartMacroGroup                 // Classic only.
+	PartPanel                      // A page in any other file.
+	PartFrame                      // A panel item in any other file.
 	PartButton
 )
 
@@ -92,7 +93,7 @@ func (d *Document) Adds() (kinds []PartKind, names []string) {
 func (d *Document) Slots() (slots []Slot, names []string) {
 	part := d.Part()
 	all, texts := d.format.slots(part)
-	if _, ok := d.format.(*ng); !ok { // A try in a Classic file reads all of the file again.
+	if _, ok := d.format.(*classic); ok { // A try there reads all of the file again.
 		return all, texts
 	}
 	for i, to := range all {
@@ -140,8 +141,11 @@ func (d *Document) siblings(part Part) []Part {
 	var list []Part
 	switch {
 	case !part.Control.IsZero():
+		at := slices.IndexFunc(d.Controls, func(c panel.Control) bool { return recordOf(c) == part.Control })
 		for _, c := range d.Controls {
-			list = append(list, Part{part.Device, part.Panel, recordOf(c)})
+			if c.Depth == d.Controls[max(at, 0)].Depth { // An item cannot leave its group.
+				list = append(list, Part{part.Device, part.Panel, recordOf(c)})
+			}
 		}
 	case !part.Panel.IsZero():
 		for _, r := range d.Rows {
@@ -238,6 +242,12 @@ func (d *Document) alterControls(change func() (Part, []ID, changes, error)) err
 	if len(undo) == 0 {
 		return nil
 	}
+	if f, ok := d.format.(interface{ full() error }); ok {
+		if err := f.full(); err != nil {
+			undo.back()
+			return err
+		}
+	}
 	if after := faultsIn(d.format.validate()); len(after) > len(before) {
 		undo.back()
 		d.format.validate() // The format reads its old state again.
@@ -276,12 +286,20 @@ func (d *Document) find(p Part) Selection {
 	return s
 }
 
-// firstPanel returns the panel that a file shows first, or zero.
-func firstPanel(rows []Row) Part {
+// firstPanel returns the panel that a file shows first, or zero. The first page of
+// a Professional file is that of the system activity, so it shows the home one.
+func firstPanel(rows []Row) (first Part) {
 	for _, r := range rows {
-		if !r.Panel.IsZero() {
-			return Part{Device: r.Device, Panel: r.Panel}
+		if r.Panel.IsZero() {
+			continue
+		}
+		part := Part{Device: r.Device, Panel: r.Panel}
+		if a, ok := r.Device.record.(*xcf.Activity); !ok || a.Kind == "Home" {
+			return part
+		}
+		if first == (Part{}) {
+			first = part
 		}
 	}
-	return Part{}
+	return first
 }

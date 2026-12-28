@@ -139,7 +139,7 @@ func (v *screen) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	if v.doc.Shown.IsZero() {
 		a.AddWidget(&v.note)
 		c.SetPassthrough(&v.note, true)
-		setNote(&v.note, "This device has no "+v.doc.Traits().PanelWord+"s.")
+		setNote(&v.note, "This "+v.doc.DeviceWord()+" has no "+v.doc.Traits().PanelWord+"s.")
 		setText(&v.note, v.note.Value(), theme.ink, 1, false)
 		v.note.SetHorizontalAlign(bw.HorizontalAlignCenter)
 		v.note.SetVerticalAlign(bw.VerticalAlignMiddle)

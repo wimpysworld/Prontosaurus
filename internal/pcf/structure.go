@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
@@ -41,6 +42,10 @@ func (f *File) include(undo *[]func(), added *File) {
 
 // addParts puts the text that an added part starts from after the XML.
 func (f *File) addParts() error {
+	f.lines = f.eol()
+	if f.neo() {
+		return f.setParts([]byte(f.neoParts()))
+	}
 	system := ""
 	if f.Variant.Version == "003.001" {
 		system = "<SystemObject></SystemObject>\n"
@@ -52,6 +57,11 @@ func (f *File) addParts() error {
 		text    = "<Font>STANDARD 10</Font>\n<Label id=\"0\"/>\n"
 		align   = "<TextAlignment>CENTER CENTER</TextAlignment>\n"
 	)
+	items := "<ITEM id=\"0\">\n<BUTTON>" + place + pressed + text + "<ActionList id=\"0\"/>\n</BUTTON>\n" + align + system + "</ITEM>" +
+		"<ITEM id=\"0\">\n<PANEL>" + place + text + "</PANEL>\n" + align + system + "</ITEM>"
+	if f.pro41() {
+		return f.setParts([]byte(f.pro41Parts(items)))
+	}
 	// Every device of version 3 has these keys, and the first four are firm keys.
 	keys, list, codes := []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 22, 23, 24, 25}, "", "3"
 	if f.Variant.older() {
@@ -65,8 +75,7 @@ func (f *File) addParts() error {
 <UDP_RCSCodeSetID>` + codes + `</UDP_RCSCodeSetID>
 <UDP_RCSBrandID>3</UDP_RCSBrandID>
 </MODULEEXTDATA>`)
-	b.WriteString("<ITEM id=\"0\">\n<BUTTON>" + place + pressed + text + "<ActionList id=\"0\"/>\n</BUTTON>\n" + align + system + "</ITEM>")
-	b.WriteString("<ITEM id=\"0\">\n<PANEL>" + place + text + "</PANEL>\n" + align + system + "</ITEM>")
+	b.WriteString(items)
 	for _, id := range keys {
 		kind, label := KeyHard, ""
 		if id <= 7 {
@@ -108,24 +117,27 @@ func (f *File) addParts() error {
 		}
 		source = strings.NewReplacer(wrap...).Replace(source)
 	}
-	parts := []byte(strings.ReplaceAll(source, "\n", f.eol()))
-	root, err := parseXML(parts)
+	return f.setParts([]byte(strings.ReplaceAll(source, "\n", f.lines)))
+}
+
+func (f *File) setParts(parts []byte) error {
+	root, err := archive.ParseXML(parts)
 	if err != nil {
-		return err
+		return prefixed(err)
 	}
 	at := len(f.XML)
-	root.shift(at)
+	shift(root, at)
 	f.parts = root
 	f.source = slices.Concat(f.XML, parts)
 	f.XML = f.source[:at:at]
 	return nil
 }
 
-func (e *Element) shift(by int) {
+func shift(e *Element, by int) {
 	e.Offset += by
 	e.Content.Offset += by
 	for _, c := range e.Children {
-		c.shift(by)
+		shift(c, by)
 	}
 }
 
@@ -144,26 +156,41 @@ func fresh[T any, P recorder[T]](e *Element, read func(*T)) *T {
 func newText(raw []byte) *String { return &String{Raw: Value[[]byte]{Value: raw}} }
 
 func (f *File) newPage(name []byte) *Page {
-	p := fresh[Page](f.parts.child("PAGE"), nil)
+	p := fresh[Page](cmp.Or(f.parts.Child("PAGE"), f.parts.Child("page")), nil)
 	p.Name.Target = newText(name)
 	return p
 }
 
+// CannotAddDevice says in one sentence why AddDevice cannot add a device, or
+// returns an empty string.
+func (f *File) CannotAddDevice() string {
+	if f.ipronto() {
+		return "Prontosaurus does not know the code settings of a new iPronto device. Duplicate a device in place of this."
+	}
+	return ""
+}
+
 // AddDevice adds a device with the keys of a real one and with one page, at the
-// end of the main chain.
+// end of the main chain. The caller first checks CannotAddDevice.
 func (f *File) AddDevice(name []byte) (*Device, []func()) {
+	if f.neo() {
+		return f.addNEODevice(name)
+	}
 	read := &decoder{}
-	s := fresh(f.parts.child("MODULEEXTDATA"), read.setting)
 	p := f.newPage([]byte("New page"))
-	d := fresh[Device](f.parts.child("MODULE"), nil)
-	d.Name.Target, d.FirstPage.Target, d.Settings.Target = newText(name), p, s
-	added := &File{Settings: []*Settings{s}, Pages: []*Page{p}, Devices: []*Device{d}}
+	d := fresh[Device](f.parts.Child("MODULE"), nil)
+	d.Name.Target, d.FirstPage.Target = newText(name), p
+	added := &File{Pages: []*Page{p}, Devices: []*Device{d}}
+	if e := f.parts.Child("MODULEEXTDATA"); e != nil { // Version 4.1 has no settings.
+		d.Settings.Target = fresh(e, read.setting)
+		added.Settings = []*Settings{d.Settings.Target}
+	}
 	for _, e := range f.parts.Children {
 		if e.Name != "KEY" {
 			continue
 		}
 		k := fresh(e, read.key)
-		if k.Kind == KeyFirm {
+		if k.Label.Element != nil {
 			k.Label.Target = newText(nil)
 		}
 		if k.ActionList.Element != nil {
@@ -189,8 +216,20 @@ func (f *File) AddPage(d *Device, name []byte) (*Page, []func()) {
 
 // AddItem adds an ItemButton or an ItemPanel on top of the other items.
 func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
-	at := slices.IndexFunc(f.parts.Children, func(e *Element) bool { return e.child(kind) != nil })
-	i := fresh(f.parts.Children[at], (&decoder{}).item)
+	var i *Item
+	if f.neo() {
+		e := f.parts.Child("item")
+		for _, other := range f.parts.Children {
+			if kind == ItemPanel && neoType(other) == iprontoPanel {
+				e = other
+			}
+		}
+		i = fresh(e, (&decoder{variant: f.Variant}).neoItem)
+		i.Kind = kind // The writer refuses a panel on a ProntoNEO.
+	} else {
+		at := slices.IndexFunc(f.parts.Children, func(e *Element) bool { return e.Child(kind) != nil })
+		i = fresh(f.parts.Children[at], (&decoder{}).item)
+	}
 	i.Label.Target = newText(name)
 	if kind == ItemButton {
 		i.ActionList.Target = &ActionList{}
@@ -205,6 +244,8 @@ func (f *File) AddItem(p *Page, kind string, name []byte) (*Item, []func()) {
 // an empty string. No known file has two timers.
 func (f *File) CannotAddTimer() string {
 	switch {
+	case f.neo(), f.pro41():
+		return "This kind of file has no timers."
 	case f.Variant.older():
 		return "A Pronto NG file of version 001.000 cannot hold a new timer."
 	case len(f.Timers) > 0:
@@ -216,7 +257,7 @@ func (f *File) CannotAddTimer() string {
 // AddTimer adds a timer that runs once, with two empty action lists. The date has
 // the form of Timer.StartDate. The caller first checks CannotAddTimer.
 func (f *File) AddTimer(name []byte, date string) (*Timer, []func()) {
-	t := fresh(f.parts.child("USERTIMER"), (&decoder{}).timer)
+	t := fresh(f.parts.Child("USERTIMER"), (&decoder{}).timer)
 	t.StartDate.Value, t.EndDate.Value = date, date
 	t.Label.Target, t.Start.Target, t.Stop.Target = newText(name), &ActionList{}, &ActionList{}
 	var undo []func()
@@ -504,6 +545,9 @@ func (c *copier) list(l *ActionList) { l.Actions = dupAll(c, l.Actions, c.action
 
 func (c *copier) action(a *Action) {
 	dup(c, &a.Name, nil)
+	for n := range a.Texts {
+		dup(c, &a.Texts[n], nil)
+	}
 	dup(c, &a.Settings, c.settings)
 }
 
@@ -550,8 +594,8 @@ func CloneItems(items []*Item) []*Item {
 }
 
 // PasteItems puts copies of the items from CloneItems on top of a page. It
-// leaves out each action whose target is no longer in the file, and returns the
-// number of them.
+// leaves out each action whose target is no longer in the file, and each ProntoNEO
+// database code from another code database. It returns the number of them.
 func (f *File) PasteItems(d *Device, p *Page, items []*Item) (pasted []*Item, left int, undo []func()) {
 	c := &copier{made: map[any]any{}}
 	pasted = c.items(items)
@@ -564,6 +608,9 @@ func (f *File) PasteItems(d *Device, p *Page, items []*Item) (pasted []*Item, le
 		case ActionButtonAlias:
 			if _, ok := c.made[a.Button.Target]; ok {
 				a.Device.Target = d
+				if f.neo() {
+					a.Page.Target = p
+				}
 			} else if !slices.Contains(f.Items, a.Button.Target) {
 				return true
 			}
@@ -572,6 +619,8 @@ func (f *File) PasteItems(d *Device, p *Page, items []*Item) (pasted []*Item, le
 				return true
 			}
 		case ActionKeyAlias:
+		case ActionDatabaseCode:
+			return f.neo() && !sameDatabase(a.database, d.Settings.Target)
 		default:
 			return false
 		}
@@ -708,6 +757,7 @@ func contents(r any, visit func(any)) {
 		visitAll(visit, r.Actions...)
 	case *Action:
 		visitAll(visit, r.Name)
+		visitAll(visit, r.Texts[:]...)
 		visitAll(visit, r.Settings)
 	case *Timer:
 		visitAll(visit, r.Label)
@@ -774,6 +824,7 @@ func (f *File) remove(undo *[]func(), part any) {
 		}
 	}
 	visitAll(keep, f.SystemDevice, f.Home, f.FirstDevice, f.TemplateDevice)
+	visitAll(keep, f.extenders...)
 	owners := f.owners()
 	for _, r := range owners {
 		if !gone[r] {
@@ -836,11 +887,20 @@ func (f *File) CannotDelete(part any) string {
 			return "it has a system function"
 		}
 	case *Device:
-		if part == f.SystemDevice.Target || part == f.Home.Target {
+		if part == f.SystemDevice.Target || part == f.Home.Target || f.neo() && part == f.startDevice() {
 			return "the remote needs it"
+		}
+		if f.ipronto() && part.Element != nil && isWatchDevice(part.Element) {
+			return "the programme guide uses it to change the channel"
 		}
 		if _, all := f.chainOf(part); len(all) == 1 {
 			return "it is the only device in its list"
+		}
+	case *Page:
+		for _, d := range f.Devices {
+			if pages := d.PageChain(); f.neo() && len(pages) == 1 && pages[0] == part {
+				return "it is the only page of its device"
+			}
 		}
 	case *Timer:
 		if len(f.Timers) > 1 {
@@ -855,6 +915,9 @@ func (f *File) CannotDelete(part any) string {
 func (f *File) CannotCopy(part any) string {
 	if i, ok := part.(*Item); ok && i.System {
 		return "it has a system function"
+	}
+	if d, ok := part.(*Device); ok && f.neo() && d == f.startDevice() {
+		return "a remote can have only one start device"
 	}
 	return ""
 }

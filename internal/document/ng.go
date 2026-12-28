@@ -15,8 +15,9 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
-// ng is a Pronto NG file. A page there has the role of a panel.
+// ng is a Pronto NG, a ProntoNEO or an iPronto file. A page there has the role of a panel.
 type ng struct {
+	withoutScripts
 	file   *pcf.File
 	locked string       // Why the file cannot change, or empty.
 	pages  []Row        // The navigation, for placeOf.
@@ -30,7 +31,10 @@ func (f *ng) traits() Traits {
 	return Traits{
 		PanelWord:          "page",
 		MaxSize:            math.MaxInt16,
+		MaxPlace:           f.maxPlace(),
+		OneLine:            f.neo(),
 		PressedNeedsNormal: true,
+		Scripts:            f.pro41(),
 	}
 }
 
@@ -47,7 +51,7 @@ func (f *ng) rows() []Row {
 
 func (f *ng) place(p ID) []panel.Control {
 	if p, ok := p.record.(*pcf.Page); ok {
-		return panel.PlacePage(p)
+		return panel.PlacePage(p, f.area())
 	}
 	return nil
 }
@@ -56,11 +60,16 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed bool) *image.RGBA {
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Images{}
 	}
-	return panel.DrawPage(controls, pressed, f.images, f.file.Variant.Grey())
+	return panel.DrawPage(controls, pressed, f.images, f.area(), f.greys(), f.ipronto() || f.pro41())
 }
 
 func (f *ng) outline() *panel.Outline {
-	if f.file.Variant.Type == "003" {
+	switch {
+	case f.ipronto(), f.pro41():
+		return panel.PlainRemote(f.area().Size())
+	case f.neo():
+		return panel.NEORemote
+	case f.file.Variant.Type == "003":
 		return panel.NG003Remote
 	}
 	return panel.NGRemote
@@ -115,6 +124,9 @@ func (f *ng) list(owner ID, index int) ID {
 		return idOf(&o.ActionList)
 	case *pcf.Device:
 		if index == 0 {
+			if f.neo() { // Its devices have no actions of their own.
+				return ID{}
+			}
 			return idOf(&o.ActionList)
 		}
 		return idOf(&keysIn(o)[index-1].ActionList)
@@ -141,7 +153,7 @@ func (f *ng) hardKeys(device ID) []HardKey {
 	}
 	var keys []HardKey
 	for i, k := range keysIn(d) {
-		key := hardKey(k)
+		key := f.hardKey(k)
 		key.List, key.Actions = i+1, len(pageSteps(idOf(&k.ActionList)))
 		keys = append(keys, key)
 	}
@@ -160,10 +172,20 @@ func (f *ng) keyList(device ID, object any) int {
 }
 
 func (f *ng) kinds(ID, int) (kinds []Kind, names []string) {
-	return []Kind{KindWait, KindButton, KindKey, KindPanel}, []string{"Wait", "Press a button", "Press a key", "Go to a page"}
+	kinds = []Kind{KindWait, KindButton, KindKey, KindPanel}
+	names = []string{"Wait", "Press a button", "Press a key", "Go to a page"}
+	if f.ipronto() || f.pro41() { // No real file shows how an action names a hard key.
+		return []Kind{KindWait, KindButton, KindPanel}, []string{names[0], names[1], names[3]}
+	}
+	return kinds, names
 }
 
-func (f *ng) stepNote(ID) string { return "" }
+func (f *ng) stepNote(list ID) string {
+	if f.isFull(list) {
+		return fmt.Sprintf("This list is full. It can have only %d actions.", neoMaxActions)
+	}
+	return ""
+}
 
 func (f *ng) steps(list ID) []Step {
 	var all []Step
@@ -189,11 +211,13 @@ func keepList(list ID) changes {
 
 func (f *ng) setPageSteps(list ID, steps []pcf.Ref[pcf.Action]) changes {
 	undo := keepList(list)
-	f.file.SetActions(list.record.(*pageList), steps)
-	return undo
+	return append(undo, f.file.SetActions(list.record.(*pageList), steps)...)
 }
 
 func (f *ng) insertStep(list ID, i int, s Step) (int, changes) {
+	if f.isFull(list) {
+		return i, nil
+	}
 	a := s.pageAction()
 	return i, f.setPageSteps(list, slices.Insert(slices.Clone(pageSteps(list)), i, pcf.Ref[pcf.Action]{Target: &a}))
 }
@@ -277,10 +301,10 @@ var keyNames = map[int]string{
 }
 
 // hardKey returns what the record of a key gives, without its List and Actions.
-func hardKey(k *pcf.Key) HardKey {
+func (f *ng) hardKey(k *pcf.Key) HardKey {
 	id := k.KeyID.Value
 	return HardKey{
-		ID: id, Name: cmp.Or(keyNames[id], fmt.Sprintf("Hard key %d", id)), Label: labelOf(k.Label),
+		ID: id, Name: cmp.Or(f.keyName(id), fmt.Sprintf("Hard key %d", id)), Label: labelOf(k.Label),
 		Nameable: k.Kind == pcf.KeyFirm,
 	}
 }
@@ -363,6 +387,9 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 		if name := labelOf(a.Name); name != "" {
 			return StepText{"signal", "Send IR code", label(name)}
 		}
+		if f.neo() { // No code there has a name.
+			return StepText{Icon: "signal", Verb: "Send a learned IR code"}
+		}
 		return StepText{Icon: "signal", Verb: "Send an IR code without a name"}
 	case pcf.ActionDatabaseCode:
 		return StepText{"signal", "Send the database function", a.FunctionID.Value}
@@ -386,20 +413,20 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 		if a.Key() == nil {
 			return textFor("link", "Press a missing key of", device)
 		}
-		return textOn("link", "Press the key", device, hardKey(a.Key()).Name)
+		return textOn("link", "Press the key", device, f.hardKey(a.Key()).Name)
 	case pcf.ActionDelay:
 		return waitText(int64(a.Delay.Value))
 	case pcf.ActionBeep:
 		return StepText{Icon: "beep", Verb: "Beep"}
 	}
-	return unknownText()
+	return keptText(a)
 }
 
 // sizeNote says that an edit shows on other pages. It can be empty.
 func (f *ng) sizeNote(control ID) string {
 	word, n := f.kindWord(control), 0
 	for _, p := range f.file.Pages {
-		if slices.ContainsFunc(panel.PlacePage(p), func(c panel.Control) bool { return control == idOf(c.Item) }) {
+		if slices.ContainsFunc(panel.PlacePage(p, f.area()), func(c panel.Control) bool { return control == idOf(c.Item) }) {
 			n++
 		}
 	}
@@ -416,7 +443,8 @@ func (f *ng) kindWord(control ID) string { return itemWords[control.record.(*pcf
 // statusWords says what a status field shows.
 var statusWords = map[string]string{
 	"TIMESTATUS": "Time", "DATESTATUS": "Date", "BATTERYLEVELSTATUS": "Battery level",
-	"MODULENAMESTATUS": "Device name", "PAGENUMBERSTATUS": "Page number", "ACTIONPLAYSTATUS": "Actions that play",
+	"MODULENAMESTATUS": "Device name", "ACTIVITYNAMESTATUS": "Activity name", "WIFISTATUS": "Wi-Fi signal", "USBSTATUS": "USB connection",
+	"PAGENUMBERSTATUS": "Page number", "ACTIONPLAYSTATUS": "Actions that play",
 }
 
 func (f *ng) facts(p Part) []Fact {
@@ -432,12 +460,19 @@ func (f *ng) facts(p Part) []Fact {
 		if s == nil {
 			break
 		}
+		if s.HasNetX() {
+			note("This device sends by a NetX extender. Prontosaurus keeps its network name.")
+		}
 		for _, v := range []struct{ name, value string }{
 			{"Device type", s.DeviceType.Value},
 			{"Code set", s.CodeSet.Value},
 			{"Brand", s.Brand.Value},
 		} {
 			facts = append(facts, Fact{InSending, v.name, cmp.Or(v.value, "None"), "Prontosaurus cannot change these values yet."})
+		}
+	case *pcf.Page:
+		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {
+			note("You cannot delete this page, because " + why + ".")
 		}
 	case *pcf.Timer:
 		if why := f.file.CannotDelete(r); why != "" && f.locked == "" {
@@ -449,6 +484,9 @@ func (f *ng) facts(p Part) []Fact {
 		}
 		if r.Status != "" {
 			look("Shows", cmp.Or(statusWords[r.Status], "A status that Prontosaurus does not know"))
+		}
+		if r.NoFill {
+			look("Background", "None. The page shows through.")
 		}
 		if r.SystemObject.Value != "" {
 			look("System function", plainWords(r.SystemObject.Value))

@@ -42,16 +42,16 @@ func (f *ng) picture(control ID, pressed bool) (image.Image, error) {
 }
 
 func (f *ng) imageReader(control ID, pressed bool) func(path string) (ID, error) {
-	grey, check := f.file.Variant.Grey(), imageRule(control, pressed)
+	limit, check := f.imageLimit(), imageRule(control, pressed)
 	return func(path string) (ID, error) {
-		img, err := openImage(path, panel.PageBounds.Size())
+		img, err := openImage(path, limit)
 		if err != nil {
 			return ID{}, err
 		}
 		if err := check(img.Bounds().Size()); err != nil {
 			return ID{}, err
 		}
-		b, err := pcf.NewBitmap(img, grey)
+		b, err := f.newBitmap(img)
 		if err != nil {
 			return ID{}, err
 		}

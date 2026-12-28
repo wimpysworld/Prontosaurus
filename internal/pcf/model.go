@@ -1,4 +1,6 @@
-// Package pcf reads, checks and writes Pronto NG (PCF) configurations.
+// Package pcf reads, checks and writes Pronto NG (PCF) configurations, the
+// ProntoNEO (NCF) ones, which have the same records in another XML dialect, and
+// the Pronto Professional (XCF) ones of version 4.1.
 //
 // A PCF file is a ZIP archive with one XML file and its images. The archive
 // comment selects the variant. The XML holds tables of records that refer to
@@ -11,34 +13,24 @@
 //
 // To edit a configuration, change the value of the position, the size, the font,
 // a colour or the alignment of an Item, or Hidden or a value of a Timer, or call
-// SetText, SetActions, SetAction or an operation that adds, copies, moves or
-// deletes a part. Encode writes no other change. A new record never has an
-// Element or an ID.
+// SetText, SetActions, SetAction, SetScript or an operation that adds, copies,
+// moves or deletes a part. Encode writes no other change. A new record never has
+// an Element or an ID.
+//
+// The ControlPanelSettings of version 4.1 can hold a Wi-Fi key in clear text. No
+// error or diagnostic quotes them. Do not print File.XML, File.Root or an Element.
 package pcf
 
-import "encoding/xml"
+import "github.com/wimpysworld/Prontosaurus/internal/archive"
 
-// Span is a range of bytes in File.XML. In a new record, it is where the text
+// These types belong to all formats. In a new record, a Span is where the text
 // that the record starts from has the value.
-type Span struct {
-	Offset int
-	Length int
-}
-
-// Element is an XML element. The tree under File.Root holds every element,
-// with those that the model does not know.
-type Element struct {
-	Span            // From the start tag to the end tag.
-	Name     string // With the prefix or namespace of a name that has one.
-	Attrs    []xml.Attr
-	Children []*Element
-	Text     string // Empty when the element has children.
-	// Content is the range between the tags. For an element without an end tag,
-	// such as <Name/>, it is empty and follows the element.
-	Content Span
-
-	known bool // The model has a record or a reference for the id.
-}
+type (
+	Span        = archive.Span
+	Element     = archive.Element
+	Member      = archive.Member
+	FormatError = archive.FormatError
+)
 
 // Value is a value with the range of its text. An absent value has a zero Span.
 type Value[T any] struct {
@@ -78,7 +70,7 @@ type Variant struct {
 }
 
 // older reports whether the file has the element forms of version 001.000.
-func (v Variant) older() bool { return v.Version == "001.000" }
+func (v Variant) older() bool { return v.Version == "001.000" && v.Family() == NG }
 
 // File is a decoded configuration.
 type File struct {
@@ -88,7 +80,7 @@ type File struct {
 	XML     []byte // The original ConfigEdit.xml.
 	Root    *Element
 
-	SystemDevice   Ref[Device]
+	SystemDevice   Ref[Device] // Pronto NG only.
 	Home           Ref[Device]
 	FirstDevice    Ref[Device]
 	TemplateDevice Ref[Device]
@@ -107,19 +99,15 @@ type File struct {
 	Devices     []*Device
 	Timers      []*Timer
 
+	lines   string             // The line end of the XML, or nothing.
 	source  []byte             // XML, and after it the text of parts.
 	parts   *Element           // The records that an added part starts from.
 	images  []*Bitmap          // The original Bitmaps.
-	members map[string]*Member // The original members by memberKey.
+	members map[string]*Member // The original members by archive.Key.
 	damaged []*Member
 	foreign []int // The ids in elements that the model does not know.
-}
 
-// Member is a file in the archive.
-type Member struct {
-	Name string // Without the leading slash that some variants store.
-	Data []byte
-	err  error // The reason that Data is not complete.
+	extenders []Ref[String] // The names of the extenders of version 4.1.
 }
 
 // Bitmap is an image record.
@@ -209,7 +197,9 @@ type Item struct {
 	Label            Ref[String]
 	ActionList       Ref[ActionList]
 	Items            []Ref[Item] // The items of a frame.
+	NoFill           bool        // The page shows through a panel. Only version 4.1 has it.
 	System           bool        // A system function (GID) takes the place of the actions.
+	Script           string      // Buttons of version 4.1 only. It has its stored line ends.
 }
 
 // Key kinds, which are the names of the elements.
@@ -226,6 +216,9 @@ type Key struct {
 	Label      Ref[String]
 	ActionList Ref[ActionList]
 	System     bool // As for an item.
+	// NoPunchThrough tells that the key does not use the actions of the system
+	// device. Only version 4.1 has it.
+	NoPunchThrough bool
 }
 
 // Page is one screen of a device.
@@ -235,6 +228,7 @@ type Page struct {
 	Hidden Value[bool]
 	Items  []Ref[Item]
 	Next   Ref[Page]
+	Script string // As for an item.
 }
 
 // Device is a MODULE record.
@@ -273,7 +267,7 @@ type Action struct {
 	Kind       string
 	Name       Ref[String]   // The name of an IR code.
 	Code       Value[string] // An IR code in an undocumented Philips form.
-	FunctionID Value[string] // The function of a database code.
+	FunctionID Value[string] // The function of a database code or of a SPECIALACTION. A ProntoNEO control has it.
 	Settings   Ref[Settings] // The database of a database code.
 	Device     Ref[Device]   // The device of a jump or an alias.
 	Page       Ref[Page]
@@ -283,6 +277,14 @@ type Action struct {
 	KeyID Value[int]
 	Delay Value[int] // In milliseconds. ProntoProEdit NG shows 700 as 0.70 sec.
 	Beep  Value[string]
+
+	// Kept is the element of a version 4.1 action that Prontosaurus can only copy,
+	// move and delete, such as SOUNDACTION. Kind is then empty, except for an IR code.
+	Kept string
+	// Texts are the name, brand, device, model and function of a MYDBCODE.
+	Texts [5]Ref[String]
+
+	database *Settings // Of the device of a ProntoNEO database code.
 
 	edited bool // SetAction changed the record in its place.
 }

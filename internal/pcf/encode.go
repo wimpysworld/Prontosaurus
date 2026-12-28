@@ -1,19 +1,17 @@
 package pcf
 
 import (
-	"archive/zip"
 	"bytes"
 	"cmp"
-	"compress/flate"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
@@ -59,93 +57,21 @@ func (f *File) Encode() ([]byte, error) {
 	return f.archive(text, images...)
 }
 
-// eol returns the line end that the XML has most.
+// eol returns the line end that the XML has most. Some ProntoNEO files have none.
 func (f *File) eol() string {
+	if f.neo() && !bytes.Contains(f.XML, []byte("\n")) {
+		return ""
+	}
 	if 2*bytes.Count(f.XML, []byte("\r\n")) > bytes.Count(f.XML, []byte("\n")) {
 		return "\r\n"
 	}
 	return "\n"
 }
 
-// archive returns the archive with another ConfigEdit.xml, or with the original
-// one when text is nil. Another one leaves out the images of deleted records.
-// The new images go to the end.
+// archive returns the archive with another ConfigEdit.xml and with the new images.
+// It leaves out the images of deleted records.
 func (f *File) archive(text []byte, images ...*Member) ([]byte, error) {
-	r, err := zip.NewReader(bytes.NewReader(f.Archive), int64(len(f.Archive)))
-	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		return nil, err
-	}
-	deleted := map[string]bool{}
-	if text != nil {
-		deleted = f.deletedMembers()
-	}
-	var out bytes.Buffer
-	var header zip.FileHeader // Of ConfigEdit.xml.
-	w := zip.NewWriter(&out)
-	for _, m := range r.File {
-		key := memberKey(strings.TrimPrefix(m.Name, "/"))
-		if deleted[key] {
-			continue
-		}
-		if text == nil || key != xmlName {
-			if err := w.Copy(m); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		header = m.FileHeader
-		if err := writeMember(w, header, text); err != nil {
-			return nil, err
-		}
-	}
-	slash := ""
-	if strings.HasPrefix(header.Name, "/") { // Then every image has one too.
-		slash = "/"
-	}
-	for _, m := range images {
-		header.Name = slash + m.Name
-		if err := writeMember(w, header, m.Data); err != nil {
-			return nil, err
-		}
-	}
-	if err := w.SetComment(r.Comment); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
-}
-
-// writeMember adds a member to an archive. The header has its name and date.
-func writeMember(w *zip.Writer, h zip.FileHeader, data []byte) error {
-	var packed bytes.Buffer
-	c, err := flate.NewWriter(&packed, flate.DefaultCompression)
-	if err != nil {
-		return err
-	}
-	if _, err := c.Write(data); err != nil {
-		return err
-	}
-	if err := c.Close(); err != nil {
-		return err
-	}
-	// Real files have no data descriptor, and CreateRaw adds none.
-	h.Method, h.Flags, h.Extra = zip.Deflate, 0, nil
-	h.CRC32 = crc32.ChecksumIEEE(data)
-	h.CompressedSize64, h.UncompressedSize64 = uint64(packed.Len()), uint64(len(data)) //nolint:gosec // No length is negative.
-	member, err := w.CreateRaw(&h)
-	if err != nil {
-		return err
-	}
-	_, err = member.Write(packed.Bytes())
-	return err
-}
-
-// patch replaces a range of File.source.
-type patch struct {
-	Span
-	text string
+	return archive.Replace(f.Archive, text, f.deletedMembers(), images)
 }
 
 // table holds the changes of one table.
@@ -165,13 +91,16 @@ func newTable[T any, P recorder[T]](record string, records []*T) *table {
 }
 
 type writer struct {
-	file    *File
-	patches []patch
-	ids     map[any]int // The ids of the new records.
-	tables  map[string]*table
-	images  []*Member // The files of the new image records.
-	eol     string
-	err     error // The first error in a new record.
+	archive.Patcher // Of File.source.
+
+	file   *File
+	ids    map[any]int // The ids of the new records.
+	tables map[string]*table
+	pages  map[*Item]*Page // The page of each ProntoNEO button.
+	images []*Member       // The files of the new image records.
+	added  string          // The text of the new ProntoNEO image records.
+	eol    string
+	err    error // The first error in a new record.
 }
 
 // ErrEncode tells that the file cannot hold the edits in a form that Encode
@@ -180,7 +109,7 @@ var ErrEncode = errors.New("the edits cannot be written")
 
 // encodeXML also returns the members for the new image records.
 func (f *File) encodeXML() ([]byte, []*Member, error) {
-	w := &writer{file: f, ids: map[any]int{}, eol: f.eol()}
+	w := &writer{Patcher: archive.Patcher{Source: f.source}, file: f, ids: map[any]int{}, eol: f.eol()}
 	text, err := w.encode()
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrEncode, err)
@@ -191,7 +120,7 @@ func (f *File) encodeXML() ([]byte, []*Member, error) {
 // Full says why the file has no place for a new part, image or longer name, or
 // returns nil. It keeps 1 MiB free, because nothing checks the small edits.
 func (f *File) Full() error {
-	const limit = maxXMLSize - 1<<20
+	const limit = archive.MaxXMLSize - 1<<20
 	text, images, err := f.encodeXML()
 	if err == nil && len(text) > limit {
 		err = fmt.Errorf("the file has no space for it, because its text can have only %d MiB", limit>>20)
@@ -204,6 +133,9 @@ func (f *File) Full() error {
 
 func (w *writer) encode() ([]byte, error) {
 	f := w.file
+	if f.neo() {
+		return w.encodeNEO()
+	}
 	w.tables = map[string]*table{
 		"Bitmaps":        newTable("BITMAP", f.Bitmaps),
 		"ModuleExtDatas": newTable("MODULEEXTDATA", f.Settings),
@@ -228,7 +160,7 @@ func (w *writer) encode() ([]byte, error) {
 		// meaning stays, so its table stays too.
 		unknown := slices.ContainsFunc(e.Children, func(r *Element) bool { return r.Name != t.record })
 		if e.Name == "UserTimers" && len(f.Timers) == 0 && len(e.Children) > 0 && !unknown {
-			w.cut(e, f.Root.Content.Offset)
+			w.Cut(e, f.Root.Content.Offset)
 			continue
 		}
 		for _, r := range e.Children {
@@ -236,10 +168,10 @@ func (w *writer) encode() ([]byte, error) {
 				continue
 			}
 			// A deleted record counts too, so its id gets no second meaning.
-			id, _ := strconv.Atoi(r.id())
+			id, _ := strconv.Atoi(r.Attr("id"))
 			t.last = max(t.last, id)
 			if !t.kept[r] {
-				w.cut(r, e.Content.Offset)
+				w.Cut(r, e.Content.Offset)
 			}
 		}
 	}
@@ -253,7 +185,7 @@ func (w *writer) encode() ([]byte, error) {
 	writeTable(w, f.Strings, "Strings")
 	writeTable(w, f.ActionLists, "ActionLists")
 	writeTable(w, f.Actions, "Actions")
-	roots := f.Root.child("Roots").child("ROOT").child("UserCF")
+	roots := f.Root.Child("Roots").Child("ROOT").Child("UserCF")
 	setRef(w, roots, "SystemModule", f.SystemDevice, "Modules")
 	setRef(w, roots, "Home", f.Home, "Modules")
 	setRef(w, roots, "Device", f.FirstDevice, "Modules")
@@ -266,12 +198,12 @@ func (w *writer) encode() ([]byte, error) {
 		if t.last > math.MaxInt32 {
 			return nil, fmt.Errorf("the %s table has no free id", name)
 		}
-		if e, text := f.Root.child(name), strings.Join(t.texts, ""); text != "" {
+		if e, text := f.Root.Child(name), strings.Join(t.texts, ""); text != "" {
 			switch {
 			case e != nil:
-				w.insert(e, e.Content.Offset+e.Content.Length, text)
+				w.Insert(e, e.Content.Offset+e.Content.Length, text)
 			case name == "UserTimers": // Only a file with a timer has this table.
-				w.insert(f.Root, f.Root.child("Roots").Offset, "<"+name+">"+w.eol+text+"</"+name+">"+w.eol)
+				w.Insert(f.Root, f.Root.Child("Roots").Offset, "<"+name+">"+w.eol+text+"</"+name+">"+w.eol)
 			default:
 				return nil, fmt.Errorf("the file has no %s table", name)
 			}
@@ -294,13 +226,17 @@ func writeTable[T any, P recorder[T]](w *writer, records []*T, name string) {
 // order of the calls, so the calls have the order of real files.
 func (w *writer) record(r any, e *Element) {
 	f := w.file
+	if f.neo() {
+		w.neoRecord(r, e)
+		return
+	}
 	switch r := r.(type) {
 	case *Item:
 		if r.Kind == "" {
 			return
 		}
 		w.look(r, e)
-		e = e.child(r.Kind)
+		e = e.Child(r.Kind)
 		if old, _ := parsePoint(f.oldText(e, "Position")); old != r.Position.Value {
 			w.value(e, "Position", fmt.Sprintf("%d %d", r.Position.Value.X, r.Position.Value.Y))
 		}
@@ -312,16 +248,19 @@ func (w *writer) record(r any, e *Element) {
 		setRefs(w, e, "Bitmap", r.Bitmaps, "Bitmaps")
 		setRef(w, e, "Label", r.Label, "Strings")
 		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
+		w.script(r)
 		setRefs(w, e, "Item", r.Items, "Items")
 	case *Key:
 		if r.Kind == "" {
 			return
 		}
-		e = e.child(r.Kind)
+		w.noPunchThrough(r, e)
+		e = e.Child(r.Kind)
 		setRef(w, e, "Label", r.Label, "Strings")
 		setRef(w, e, "KeyActionList", r.ActionList, "ActionLists")
 	case *Page:
 		setRef(w, e, "Name", r.Name, "Strings")
+		w.script(r)
 		w.hidden(e, r.Hidden.Value)
 		setRefs(w, e, "Item", r.Items, "Items")
 		setRef(w, e, "Next", r.Next, "Pages")
@@ -359,22 +298,27 @@ func (w *writer) record(r any, e *Element) {
 func (w *writer) action(a *Action, e *Element) {
 	if a.edited {
 		if text := w.actionContent(a); squeeze(text) != squeeze(w.file.text(e.Content)) {
-			w.patch(e.Content, w.eol+strings.ReplaceAll(text, "\n", w.eol)+w.eol)
+			w.Patch(e.Content, w.eol+strings.ReplaceAll(text, "\n", w.eol)+w.eol)
 		}
 		return
 	}
 	switch a.Kind {
+	case "":
+		w.texts(a, e)
 	case ActionIRCode:
-		e = e.child("IRCODE").child(a.Kind)
+		e = e.Child("IRCODE").Child(a.Kind)
 		name := "Name"
-		if e.child(name) == nil {
+		if e.Child(name) == nil {
 			name = "Label" // Version 001.000.
 		}
 		setRef(w, e, name, a.Name, "Strings")
 	case ActionDatabaseCode:
-		setRef(w, e.child("IRCODE").child(a.Kind), "ModuleExtData", a.Settings, "ModuleExtDatas")
+		if code := e.Child("IRCODE"); code != nil {
+			e = code
+		}
+		setRef(w, e.Child(a.Kind), "ModuleExtData", a.Settings, "ModuleExtDatas")
 	case ActionButtonAlias, ActionJump, ActionKeyAlias:
-		e = e.child(a.Kind)
+		e = e.Child(a.Kind)
 		setRef(w, e, "ModuleRef", a.Device, "Modules")
 		setRef(w, e, "PageRef", a.Page, "Pages")
 		setRef(w, e, "ButtonRef", a.Button, "Items")
@@ -383,32 +327,12 @@ func (w *writer) action(a *Action, e *Element) {
 
 // apply returns a range of the source with the patches.
 func (w *writer) apply(s Span) ([]byte, error) {
-	slices.SortStableFunc(w.patches, func(a, b patch) int { return cmp.Compare(a.Offset, b.Offset) })
-	var out []byte
-	at := s.Offset
-	for _, p := range w.patches {
-		if p.Offset < at {
-			return nil, &FormatError{p.Offset, "document", "two edits change the same text"}
-		}
-		out = append(append(out, w.file.source[at:p.Offset]...), p.text...)
-		at = p.Offset + p.Length
-	}
-	return append(out, w.file.source[at:s.Offset+s.Length]...), nil
-}
-
-func (w *writer) patch(s Span, text string) { w.patches = append(w.patches, patch{s, text}) }
-
-// insert puts text at an offset in the content of an element.
-func (w *writer) insert(e *Element, at int, text string) {
-	if end := e.Offset + e.Length; e.Content.Offset == end { // It has the form <Name/>.
-		w.patch(Span{end - len("/>"), len("/>")}, ">"+text+"</"+e.Name+">")
-		return
-	}
-	w.patch(Span{Offset: at}, text)
+	text, err := w.Apply(s)
+	return text, prefixed(err)
 }
 
 // order holds the elements of a control, of the ITEM around it, of settings, of a
-// timer and of UserCF, each in the order of real files.
+// timer, of UserCF and of a KEY, each in the order of real files.
 var order = []string{
 	"StartTime", "StopTime", "StartDate", "RepeatEndDate", "RepeatEndDateUsed", "RepeatRate", "RepeatDays",
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
@@ -418,6 +342,11 @@ var order = []string{
 	"UDP_RCSDeviceID", "UDP_RCSCodeSetID", "UDP_RCSBrandID", "ChannelID", "ExtenderID",
 	"StartActionList", "StopActionList", "Active",
 	"SETTINGS", "SystemModule", "Home", "Device", "TemplateModule", "UserTimer",
+	KeyFirm, KeyHard, "KeyID", "NoPunchThrough",
+	// The records of the ProntoNEO dialect.
+	"type", "color_normal", "color_txt_normal", "color_pressed", "color_txt_pressed", "font",
+	"position_x", "position_y", "dimension_width", "dimension_height", "bitmap_normal", "bitmap_pressed",
+	"name", "firstpage", "item", "next", "extdata", "key", "label", "udp_functionid", "gid", "actionlist", "chars", "action",
 }
 
 // place returns the offset of a new element in a control.
@@ -433,16 +362,7 @@ func place(parent *Element, name string) int {
 
 // add puts a new element in its place in a control.
 func (w *writer) add(parent *Element, name, text string) {
-	w.insert(parent, place(parent, name), w.eol+text)
-}
-
-// cut removes an element and the white space before it, down to an offset.
-func (w *writer) cut(e *Element, lowest int) {
-	start := e.Offset
-	for start > lowest && strings.IndexByte(" \t\r\n", w.file.source[start-1]) >= 0 {
-		start--
-	}
-	w.patch(Span{start, e.Offset + e.Length - start}, "")
+	w.Insert(parent, place(parent, name), w.eol+text)
 }
 
 func (w *writer) hidden(e *Element, hidden bool) {
@@ -456,7 +376,7 @@ func (w *writer) optional(parent *Element, name, text string) {
 	switch old := strings.TrimSpace(w.file.oldText(parent, name)); {
 	case old == text:
 	case text == "":
-		w.cut(parent.child(name), parent.Content.Offset)
+		w.Cut(parent.Child(name), parent.Content.Offset)
 	default:
 		w.value(parent, name, text)
 	}
@@ -465,26 +385,26 @@ func (w *writer) optional(parent *Element, name, text string) {
 // value replaces the text of a value, inside the extra element of version
 // 001.000 where there is one.
 func (w *writer) value(parent *Element, name, text string) {
-	e, wrapper := parent.child(name), wrappers[name]
+	e, wrapper := parent.Child(name), wrappers[name]
 	if e == nil && wrapper != "" && w.file.Variant.older() {
 		text = "<" + wrapper + ">" + text + "</" + wrapper + ">"
-	} else if e != nil && e.child(wrapper) != nil {
-		e = e.child(wrapper)
+	} else if e != nil && e.Child(wrapper) != nil {
+		e = e.Child(wrapper)
 	}
 	switch {
 	case e == nil:
 		w.add(parent, name, "<"+name+">"+text+"</"+name+">")
 	case e.Content.Length == 0:
-		w.insert(e, e.Content.Offset, text)
+		w.Insert(e, e.Content.Offset, text)
 	default:
-		w.patch(e.Content, text)
+		w.Patch(e.Content, text)
 	}
 }
 
 // setRef makes the reference in a control select the target of r. It removes
 // the reference when r is zero.
 func setRef[T any, P recorder[T]](w *writer, parent *Element, name string, r Ref[T], table string) {
-	e := parent.child(name)
+	e := parent.Child(name)
 	switch {
 	case r.Element != nil || r.Target != nil:
 		id := refID[T, P](w, r, table)
@@ -494,13 +414,13 @@ func setRef[T any, P recorder[T]](w *writer, parent *Element, name string, r Ref
 			w.setID(e, id)
 		}
 	case e != nil:
-		w.cut(e, parent.Content.Offset)
+		w.Cut(e, parent.Content.Offset)
 	}
 }
 
 func (w *writer) setID(e *Element, id int) {
-	if old, _ := strconv.Atoi(e.id()); old != id {
-		w.patch(w.idSpan(e), strconv.Itoa(id))
+	if old, _ := strconv.Atoi(e.Attr("id")); old != id {
+		w.Patch(w.idSpan(e), strconv.Itoa(id))
 	}
 }
 
@@ -511,7 +431,7 @@ var idAttr = regexp.MustCompile(`^<[^\s/>]+(?:\s+[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*
 func (w *writer) idSpan(e *Element) Span {
 	m := idAttr.FindSubmatchIndex(w.file.source[e.Offset : e.Offset+e.Length])
 	from, to := max(m[2], m[4]), max(m[3], m[5])
-	return Span{e.Offset + from, to - from}
+	return Span{Offset: e.Offset + from, Length: to - from}
 }
 
 // refID returns the id of the target. It makes a new record on the first use.
@@ -525,6 +445,10 @@ func refID[T any, P recorder[T]](w *writer, r Ref[T], name string) int {
 	}
 	if id, ok := w.ids[r.Target]; ok {
 		return id
+	}
+	if w.file.neo() { // Every new record has an id already.
+		w.err = cmp.Or(w.err, errNoRecord)
+		return 0
 	}
 	// The record can refer to itself or to later ones, so its id and its place
 	// come before its text.
@@ -557,13 +481,13 @@ func refID[T any, P recorder[T]](w *writer, r Ref[T], name string) int {
 
 // fromText returns the text of a new record that starts from another text.
 func (w *writer) fromText(r any, from *Element, id int) string {
-	patches := w.patches
-	w.patches = nil
+	patches := w.Patches
+	w.Patches = nil
 	w.setID(from, id)
 	w.record(r, from)
 	text, err := w.apply(from.Span)
 	w.err = cmp.Or(w.err, err)
-	w.patches = patches
+	w.Patches = patches
 	return string(text)
 }
 
@@ -597,14 +521,14 @@ func setRefs[T any, P recorder[T]](w *writer, parent *Element, name string, refs
 		if r.Element == places[i] {
 			w.setID(r.Element, refID[T, P](w, r, table))
 		} else {
-			w.patch(places[i].Span, refText[T, P](w, name, r, table))
+			w.Patch(places[i].Span, refText[T, P](w, name, r, table))
 		}
 	}
 	if more != "" {
-		w.insert(parent, end, more)
+		w.Insert(parent, end, more)
 	}
 	for _, p := range places[min(len(refs), len(places)):] {
-		w.cut(p, parent.Content.Offset)
+		w.Cut(p, parent.Content.Offset)
 	}
 }
 
@@ -612,11 +536,11 @@ func (f *File) text(s Span) string { return string(f.source[s.Offset : s.Offset+
 
 // oldText returns the text of a value before any edit.
 func (f *File) oldText(parent *Element, name string) string {
-	e := parent.child(name)
+	e := parent.Child(name)
 	if e == nil {
 		return ""
 	}
-	if inner := e.child(wrappers[name]); inner != nil {
+	if inner := e.Child(wrappers[name]); inner != nil {
 		e = inner
 	}
 	return e.Text
@@ -637,6 +561,7 @@ func escape(raw []byte) string {
 
 // actionContent returns the content of an action with the ids of its targets.
 func (w *writer) actionContent(a *Action) string {
+	w.pro41NewAction(a)
 	device, target := 0, 0
 	switch a.Kind { // A delay can still have the device of the action before it.
 	case ActionButtonAlias:
@@ -654,6 +579,8 @@ func (w *writer) actionContent(a *Action) string {
 func (f *File) actionContent(a *Action, device, target int) string {
 	var line string
 	switch {
+	case a.Kind == ActionDelay && f.pro41():
+		return fmt.Sprintf("<%s>%d</%[1]s>", pro41Delay, a.Delay.Value)
 	case a.Kind == ActionDelay:
 		return fmt.Sprintf("<Delay>%d</Delay>", a.Delay.Value)
 	case a.Device.Target == nil:
@@ -669,7 +596,11 @@ func (f *File) actionContent(a *Action, device, target int) string {
 	default:
 		return ""
 	}
-	return fmt.Sprintf("<%s>\n<ModuleRef id=\"%d\"/>\n%s\n</%s>", a.Kind, device, line, a.Kind)
+	text := fmt.Sprintf("<%s>\n<ModuleRef id=\"%d\"/>\n%s\n</%s>", a.Kind, device, line, a.Kind)
+	if f.pro41() { // Its files have this space in the references of an action.
+		text = strings.ReplaceAll(text, `"/>`, `" />`)
+	}
+	return text
 }
 
 // squeeze removes the white space, which differs between editors.

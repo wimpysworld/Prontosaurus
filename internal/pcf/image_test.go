@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/wimpysworld/Prontosaurus/internal/archive"
 )
 
 // Add an image whose file name differs only in letter case from an existing one,
@@ -28,7 +30,7 @@ func TestAddImageWithTakenName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := writeMember(w, zip.FileHeader{Name: taken}, old); err != nil {
+	if err := archive.WriteMember(w, zip.FileHeader{Name: taken}, old); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.SetComment(before.Comment); err != nil {
@@ -61,7 +63,7 @@ func TestAddImageWithTakenName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.members[memberKey(taken[1:])]; got == nil || !bytes.Equal(got.Data, old) {
+	if got := f.members[archive.Key(taken[1:])]; got == nil || !bytes.Equal(got.Data, old) {
 		t.Errorf("the old member is %+v, want its old bytes", got)
 	}
 	shown := item(f).BitmapNormal.Target

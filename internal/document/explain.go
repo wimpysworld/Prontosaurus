@@ -14,6 +14,10 @@ import (
 // ErrChanged tells that Save found another content than the known one.
 var ErrChanged = ccf.ErrChanged
 
+// ErrName tells that a Professional file would get a name with which it does not
+// open again.
+var ErrName = errors.New("the name of a Professional file must end in .xcf")
+
 var (
 	errDamaged  = errors.New("the file is damaged")
 	errNotImage = errors.New("it is not a PNG or BMP image that Prontosaurus can read")
@@ -54,8 +58,6 @@ func Explain(err error, saving bool) Message {
 		}
 	case errors.Is(err, pcf.ErrEncode) && saving:
 		m.Text = "Prontosaurus cannot write the last change. Undo it, then save again."
-	case errors.Is(err, pcf.ErrEncode):
-		m.Text = "The file has no room for it in a form that Prontosaurus can write."
 	case saving:
 		m.Text = saveText(err)
 	case errors.Is(err, fs.ErrNotExist):
@@ -65,13 +67,13 @@ func Explain(err error, saving bool) Message {
 	case errors.Is(err, errNotImage): // Its cause can be a folder.
 		m.Text = "It is not a PNG or BMP image that Prontosaurus can read."
 	case errors.Is(err, syscall.EISDIR):
-		m.Text = "This is a folder. Open a .ccf or .pcf file."
+		m.Text = "This is a folder. Open a .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."
 	case errors.Is(err, ccf.ErrNotRegular):
-		m.Text = "This is not an ordinary file. Open a .ccf or .pcf file."
+		m.Text = "This is not an ordinary file. Open a .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."
 	case errors.As(err, &large):
 		m.Text = Capital(large.Error()) + ", so it is not a Pronto configuration."
 	case errors.Is(err, ccf.ErrOtherFile):
-		m.Text = "This is not a Pronto configuration. Open a .ccf or .pcf file."
+		m.Text = "This is not a Pronto configuration. Open a .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."
 	case errors.Is(err, ccf.ErrUnsupported):
 		m.Text = "It is for a remote or a version that Prontosaurus does not support yet."
 	case errors.Is(err, errDamaged):
@@ -79,7 +81,8 @@ func Explain(err error, saving bool) Message {
 	case errors.As(err, &disk):
 		m.Text = "The disk reported a problem. Try again, or copy the file to another disk."
 	default: // An edit that the document refuses says why in plain words.
-		return Message{Text: Capital(strings.TrimSuffix(err.Error(), ".")) + "."}
+		why := strings.TrimPrefix(err.Error(), pcf.ErrEncode.Error()+": ")
+		return Message{Text: Capital(strings.TrimSuffix(why, ".")) + "."}
 	}
 	return m
 }
@@ -90,6 +93,8 @@ func saveText(err error) string {
 	switch {
 	case errors.Is(err, ccf.ErrCopy):
 		text = "The disk did not keep a correct copy, so the old file is unchanged. Save a copy on another disk."
+	case errors.Is(err, ErrName):
+		text = "The name of a Professional file must end in .xcf. Save it with such a name."
 	case errors.Is(err, ccf.ErrReadOnly):
 		text = "The file is read-only. Use Save As to save a copy."
 	case errors.Is(err, ccf.ErrNotRegular):

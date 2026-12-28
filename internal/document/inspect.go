@@ -59,7 +59,7 @@ func (d *Document) Subject() Subject {
 		if i := slices.IndexFunc(d.Rows, func(r Row) bool { return r.Device == d.Device && r.Panel.IsZero() }); i >= 0 {
 			s.Kind = d.Rows[i].Kind
 		}
-		s.Place = map[NodeKind]string{NodeHome: "Home", NodeDevice: "Device", NodeMacroGroup: "Macro group", NodeTimer: "Timer"}[s.Kind]
+		s.Place = map[NodeKind]string{NodeHome: "Home", NodeDevice: "Device", NodeMacroGroup: "Macro group", NodeTimer: "Timer", NodeActivity: "Activity"}[s.Kind]
 	}
 	return s
 }
@@ -100,6 +100,7 @@ func (d *Document) Facts() []Fact {
 		add(InFirst, name, fmt.Sprintf("%d × %d pixels", size.X, size.Y), "The remote model sets the size of every "+d.Traits().PanelWord+".")
 	}
 	key, isKey := d.Key()
+	f, isProfessional := d.format.(*professional)
 	switch {
 	case part == Part{}:
 		why := "Prontosaurus cannot change the model of a file yet."
@@ -108,13 +109,20 @@ func (d *Document) Facts() []Fact {
 		}
 		add(InFirst, "Remote", cmp.Or(d.Remote(), d.remotes(), "Unknown"), why)
 		screen("Screen")
+		facts = append(facts, d.format.facts(part)...)
 	case isKey:
 		add(InFirst, "Key", key.Name, "The remote fixes this key.")
-		if !key.Nameable {
+		if d.showsProject() { // The project names some of these keys.
+			add(InFirst, "Number", strconv.Itoa(key.ID), "")
+		} else if !key.Nameable {
 			add(InFirst, "Name", "None", "This model shows no name for this key.")
 		}
+		if isProfessional {
+			facts = append(facts, f.keyFacts(d.Device, d.List)...)
+		}
 	default:
-		if !locked && !d.CanRename() && !isTimer(part.Device) { // A Classic timer has no name.
+		// A Classic timer has no name, and a Professional file has none that is fixed.
+		if !locked && !d.CanRename() && !isTimer(part.Device) && !isProfessional {
 			name := "Name"
 			if !part.Control.IsZero() {
 				name = "Label"
@@ -126,7 +134,7 @@ func (d *Document) Facts() []Fact {
 			add(InPlace, "Position", fmt.Sprintf("%d, %d", at.X, at.Y), notYet)
 			add(InPlace, "Size", fmt.Sprintf("%d × %d", size.X, size.Y), notYet)
 		}
-		if !part.Panel.IsZero() && part.Control.IsZero() {
+		if !part.Panel.IsZero() && part.Control.IsZero() && !d.showsProject() { // A favourite is no screen.
 			screen("Size")
 		}
 		facts = append(facts, d.format.facts(part)...)
@@ -242,7 +250,7 @@ func (d *Document) StepShared(a Axis, n int) error {
 	if err != nil {
 		return err
 	}
-	verb, least, most := "Moved", math.MinInt16, math.MaxInt16
+	verb, least, most := "Moved", math.MinInt16, d.Traits().MaxPlace
 	if a.isSize() {
 		if locked := d.SizeLocked(); locked != "" {
 			return errors.New(strings.TrimSuffix(locked, "."))
@@ -269,6 +277,8 @@ func (d *Document) SizeLocked() string {
 	switch {
 	case !slices.ContainsFunc(roots, d.SizeFixed):
 		return ""
+	case slices.ContainsFunc(roots, isGroup):
+		return "The items of a group set its size."
 	case len(roots) == 1:
 		return "The image sets the size of this " + d.format.kindWord(roots[0]) + "."
 	}
@@ -374,8 +384,7 @@ func (d *Document) putStep(message string, s Step) error {
 	if len(undo) == 0 {
 		return errors.New(strings.TrimSuffix(d.StepNote(list), "."))
 	}
-	d.stepped(at, undo)
-	d.Message = message
+	d.stepped(at, undo, message)
 	return nil
 }
 
@@ -387,6 +396,11 @@ func (d *Document) hasTarget(s Step) bool {
 		return s.HasCode()
 	case KindButton:
 		needed = d.PanelOf(s.Button, s.Device)
+	case KindFunction:
+		functions, _ := d.Functions(s.Device)
+		if !slices.Contains(functions, s.Function) {
+			return false
+		}
 	case KindPanel, KindKey, KindDevice:
 	default:
 		return true
@@ -398,7 +412,7 @@ func (d *Document) hasTarget(s Step) bool {
 	case KindKey:
 		keys, _ := d.Keys(s.Device)
 		return slices.Contains(keys, s.Key)
-	case KindDevice:
+	case KindDevice, KindFunction:
 		return true
 	}
 	panels, _ := d.Panels(s.Device)

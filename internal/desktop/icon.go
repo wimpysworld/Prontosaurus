@@ -165,6 +165,13 @@ var icons = map[string]func(line, solid *vector.Path){
 			l.CubicTo(8, 10, x, 11, x, 14)
 		}
 	},
+	"script": func(l, _ *vector.Path) {
+		sketch(l, "M6 2.5A2 2 0 0 0 4 4.5V6.5A1.5 1.5 0 0 1 2.5 8A1.5 1.5 0 0 1 4 9.5V11.5A2 2 0 0 0 6 13.5"+
+			"M10 2.5A2 2 0 0 1 12 4.5V6.5A1.5 1.5 0 0 0 13.5 8A1.5 1.5 0 0 0 12 9.5V11.5A2 2 0 0 1 10 13.5")
+	},
+	"book": func(l, _ *vector.Path) {
+		sketch(l, "M2.5 3h4a1.5 1.5 0 0 1 1.5 1.5V13.5a1.5 1.5 0 0 0-1.5-1.5h-4zM13.5 3h-4A1.5 1.5 0 0 0 8 4.5V13.5a1.5 1.5 0 0 1 1.5-1.5h4z")
+	},
 	"beep": func(l, _ *vector.Path) {
 		sketch(l, "M4 11V7.5a4 4 0 0 1 8 0V11l1.25 1.5H2.75zM6.75 14.25h2.5")
 	},

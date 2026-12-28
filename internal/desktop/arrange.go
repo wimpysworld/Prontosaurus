@@ -55,7 +55,7 @@ func (w *window) arrangeState(id commandID) commandState {
 		}
 		return commandState{off: roots < least || !may, why: w.whyNot(why)}
 	}
-	mark := func(on bool) commandState { return commandState{off: !showsRemote(d), checked: on} }
+	mark := func(on bool) commandState { return commandState{off: !w.showsCanvas(), checked: on} }
 	switch id {
 	case cmdCut:
 		return need(1, rights.Copy && rights.Delete)

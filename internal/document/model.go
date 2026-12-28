@@ -9,20 +9,32 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
-// The kinds of Classic file. Any other kind in models is the type of a Pronto NG
-// variant.
+// The kinds of Classic file. Any other kind in models is the type of a Pronto NG,
+// a ProntoNEO or an iPronto variant, or the name of a Professional remote.
 const (
 	greyCCF    = "grey"
 	tsu2000CCF = "tsu2000"
 	colorCCF   = "colour"
+	projectMCF = "project" // Not a Classic file, but it has no variant.
 )
 
 // model is a remote. Its limit is for the whole Classic file. For a Pronto NG
 // remote, it is for the file that the vendor software sends, not for the PCF file.
 type model struct {
 	name, kind string
-	limit      int  // In KiB.
+	limit      int  // In KiB, or 0 when no source gives one.
 	sure       bool // Two sources give the limit, and no source gives another one.
+}
+
+// modelOf returns the name and the kind of a Professional remote from its type.
+func modelOf(typ string) string {
+	switch {
+	case strings.HasPrefix(typ, "TSW"):
+		return typ
+	case typ == "9001":
+		return "RC9001"
+	}
+	return "TSU" + typ
 }
 
 // models holds the remotes that New makes a file for. Remotes that share a kind
@@ -42,6 +54,23 @@ var models = []model{
 	{"RU980", "008", 32000, false},
 	{"TSU7500", "013", 32000, false},
 	{"RU990", "014", 32000, false},
+	{"TSU500", "000", 0, false},
+	{"RU930", "002", 0, false},
+	// A version 4.1 file has a type such as "9400" too, so the kind is the name.
+	{"TSU9400", "TSU9400", 0, false},
+	{"TSU9600", "TSU9600", 0, false},
+	{"TSU9800", "TSU9800", 0, false},
+}
+
+// otherModels holds the remotes whose files only open.
+var otherModels = []model{
+	{"RC3200", "001", 0, false},
+	{"TSU501", "006", 0, false},
+	{"TSi6400", "004", 0, false},
+	{"TSU9200", projectMCF, 0, false},
+	{"TSU9300", "TSU9300", 0, false},
+	{"TSW9500", "TSW9500", 0, false},
+	{"RC9001", "RC9001", 0, false},
 }
 
 // Models returns the names of the remotes that New makes a file for.
@@ -56,15 +85,19 @@ func Models() []string {
 // Remote is a model that the open file can be for.
 type Remote struct {
 	Name  string
-	Limit string // For example "380 KiB" or "940 KiB, unconfirmed".
+	Limit string // For example "380 KiB" "940 KiB, unconfirmed" or "limit unknown".
 }
 
-// Remotes returns the models that can use the open file, in the order of Models.
+// Remotes returns the models that can use the open file, in the order of
+// Models, and then those that Models does not have.
 func (d *Document) Remotes() []Remote {
 	var remotes []Remote
 	for _, m := range d.possible() {
 		limit := fmt.Sprintf("%d KiB", m.limit)
-		if !m.sure {
+		switch {
+		case m.limit == 0:
+			limit = "limit unknown"
+		case !m.sure:
 			limit += ", unconfirmed"
 		}
 		remotes = append(remotes, Remote{m.name, limit})
@@ -88,9 +121,16 @@ func (d *Document) possible() []model {
 		}
 	case *ng:
 		kinds = []string{f.file.Variant.Type}
+		if f.pro41() {
+			kinds[0] = modelOf(kinds[0])
+		}
+	case *project:
+		kinds = []string{projectMCF}
+	case *professional:
+		kinds = []string{modelOf(f.file.Type)}
 	}
 	var possible []model
-	for _, m := range models {
+	for _, m := range slices.Concat(models, otherModels) {
 		if slices.Contains(kinds, m.kind) {
 			possible = append(possible, m)
 		}
@@ -108,10 +148,35 @@ func (d *Document) RemoteFacts() string {
 		}
 		return "240 × 220 pixels, 4 greys, 7 hard keys"
 	case *ng:
+		if f.pro41() {
+			return f.pro41Facts()
+		}
+		if f.neo() {
+			keys := map[int]bool{}
+			for _, k := range f.file.Keys {
+				keys[k.KeyID.Value] = true
+			}
+			size, colours := f.file.PageSize(), "4 greys"
+			if f.ipronto() {
+				colours = "24-bit colour"
+			}
+			return fmt.Sprintf("%d × %d pixels, %s, %s", size.Width, size.Height, colours, count(len(keys), "hard key"))
+		}
 		if f.file.Variant.Grey() {
 			return "240 × 320 pixels, 16 greys, 17 hard keys"
 		}
 		return "240 × 320 pixels, colour, 17 hard keys"
+	case *project:
+		return "176 × 220 pixels, colour, 46 hard keys"
+	case *professional:
+		keys := 23 // 5 of them are firm keys. A file can also hold keys that its remote does not have.
+		switch f.file.Type {
+		case "9600":
+			keys = 21
+		case "TSW9500":
+			keys = 5
+		}
+		return f.screenText() + ", " + count(keys, "hard key")
 	}
 	return ""
 }
@@ -197,10 +262,18 @@ func (d *Document) limiting() (m model, chosen bool) {
 }
 
 // withSize adds a warning to what Validate found when the file is too large for
-// its remote. It is no fault, because a wrong choice must not prevent a save.
+// its remote, or when the file holds a password. Neither is a fault, because a
+// save must stay possible.
 func (d *Document) withSize(diagnostics []ccf.Diagnostic) []ccf.Diagnostic {
 	f, ok := d.format.(*classic)
 	if !ok {
+		if d.HasPassword() {
+			diagnostics = append(diagnostics, ccf.Diagnostic{
+				Path: "file", Message: "The file holds a Wi-Fi password in clear text.",
+				Text: "This file holds a Wi-Fi password.", Fix: "Share the file only with people who can know it.",
+				Place: ccf.WholeFile,
+			})
+		}
 		return diagnostics
 	}
 	m, chosen := d.limiting()

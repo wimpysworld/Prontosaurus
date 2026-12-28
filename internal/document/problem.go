@@ -44,7 +44,9 @@ func (d *Document) ProblemsOf(object ID) (list string, fault bool) {
 	var lines []string
 	for _, p := range d.diagnostics {
 		if p.Object == object.record {
-			lines = append(lines, p.Text+" "+p.Fix)
+			if line := p.Text + " " + p.Fix; !slices.Contains(lines, line) {
+				lines = append(lines, line)
+			}
 			fault = fault || p.Severity == ccf.Fault
 		}
 	}
@@ -123,7 +125,7 @@ func (d *Document) locateObject(object any) (Selection, bool) {
 			return at, true
 		}
 		at.Control = slices.IndexFunc(d.format.place(r.Panel), func(c panel.Control) bool {
-			return c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == c.Item
+			return c.Child != nil && object == c.Child.Frame || object == d.format.button(recordOf(c)).record || object == recordOf(c).record
 		})
 		if at.Control >= 0 {
 			return at, true

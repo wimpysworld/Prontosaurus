@@ -4,9 +4,13 @@ package panel
 import (
 	"image"
 	"image/color"
+	"strings"
+
+	"golang.org/x/image/font"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
 
 // Limit is the number of controls that Place returns at most. A frame can have
@@ -20,11 +24,13 @@ var Bounds = image.Rect(0, 0, ccf.PanelWidth, ccf.PanelHeight)
 // Control is one appearance of a frame or a button. The same Child appears
 // more than once when its frame has several parents.
 type Control struct {
-	Child   *ccf.Child      // Nil in a Pronto NG file.
-	Item    *pcf.Item       // Nil in any other file.
+	Child   *ccf.Child      // Nil in any file that is not Classic.
+	Item    *pcf.Item       // Nil in any file that is not of the Pronto NG family.
+	Part    *xcf.Item       // Nil in any file that is not Professional.
+	Firm    *xcf.Key        // A firm key of a Professional file, or nil. Its Part is nil.
 	Bounds  image.Rectangle // In panel coordinates.
 	Visible image.Rectangle // The part of Bounds inside every container.
-	Depth   int             // The number of frames around it in the list. Always 0 for an Item.
+	Depth   int             // The number of frames around it in the list. Always 0 for an Item and a firm key.
 }
 
 // Place lists the controls of a panel from the bottom to the top. Each frame
@@ -109,7 +115,7 @@ func Points(font uint8) int {
 func Draw(controls []Control, pressed, inColor bool) *image.Paletted {
 	d := drawer{
 		screen: image.NewPaletted(Bounds, Palette(inColor)), inColor: inColor,
-		pixels: map[*ccf.Icon][]uint8{}, labels: labels{}, nearest: nearest{},
+		pixels: map[*ccf.Icon][]uint8{}, labels: labels{faces: map[int]font.Face{}}, nearest: nearest{},
 	}
 	const white = 3
 	if inColor {
@@ -169,7 +175,7 @@ func (d *drawer) control(c Control, icon *ccf.Icon, colors ccf.Color, name *ccf.
 	}
 	if points := Points(font); name != nil && points > 0 {
 		clip := cached{d.screen.SubImage(c.Visible).(*image.Paletted), d.nearest}
-		d.labels.draw(clip, c.Bounds, name.Text(), points, d.screen.Palette[colors.Foreground()], 1, 1)
+		d.labels.draw(clip, c.Bounds, strings.Map(symbol, name.Text()), points, d.screen.Palette[colors.Foreground()], 1, 1)
 	}
 }
 
