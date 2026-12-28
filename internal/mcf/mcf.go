@@ -422,6 +422,7 @@ func (p *Project) readKeys(r *reader, activities map[int64]*Activity, functions 
 		put(keys, row[1], k)
 	}
 
+	used := map[*Macro]bool{}
 	for _, m := range p.Macros {
 		for i, a := range m.Actions {
 			var kind string
@@ -432,6 +433,9 @@ func (p *Project) readKeys(r *reader, activities map[int64]*Activity, functions 
 			case "NM":
 				kind = "macro"
 				a.Target = target(macros, a.Value)
+				if inner, ok := a.Target.(*Macro); ok {
+					used[inner] = true
+				}
 			case "JumpToHome":
 				kind = "activity"
 				a.Target = target(activities, a.Value)
@@ -453,6 +457,19 @@ func (p *Project) readKeys(r *reader, activities map[int64]*Activity, functions 
 				p.missing(m, ccf.PlaceIn("", "macro", int(m.ID), ""), i+1, kind, a.Value)
 			}
 		}
+	}
+	unused := 0
+	for _, m := range p.Macros {
+		if owners[m] == nil && !used[m] {
+			unused++
+		}
+	}
+	if unused > 0 { // The window shows a macro only at its key.
+		text := "No key uses 1 list of actions in this file."
+		if unused > 1 {
+			text = fmt.Sprintf("No key uses %d lists of actions in this file.", unused)
+		}
+		p.diagnostics = append(p.diagnostics, ccf.Diagnostic{Severity: ccf.Warning, Message: text, Place: ccf.WholeFile, Text: text, Fix: ccf.NoFix})
 	}
 }
 
