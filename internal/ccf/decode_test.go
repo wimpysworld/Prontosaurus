@@ -124,7 +124,7 @@ func dump(f *File, data []byte) string {
 		flags += fmt.Sprintf(" channelID=%d", channel)
 	}
 	d.line("%s", flags)
-	d.color, d.prefix = f.HasColor(), f.hasPrefix()
+	d.color, d.prefix = f.HasColor(), f.HasPrefix()
 	d.devices("home", h.FirstHome)
 	d.devices("device", h.FirstDevice)
 	d.devices("macro", h.FirstMacro)

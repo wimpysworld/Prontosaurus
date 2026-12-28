@@ -50,6 +50,11 @@ func (viewOnly) cannotAddTimer(Part) string                          { return "T
 func (viewOnly) addTimer(time.Time, Part) (ID, changes, error)       { return ID{}, nil, nil }
 func (viewOnly) dress(ID, image.Image, image.Image) (changes, error) { return nil, nil }
 
+func (viewOnly) cannotMerge(format) error { return errMergeOther }
+func (viewOnly) merge(format, []ID) (Part, MergeSummary, changes, error) {
+	return Part{}, MergeSummary{}, nil, errMergeOther
+}
+
 // The rest is about controls.
 
 func (viewOnly) place(ID) []panel.Control                { return nil }

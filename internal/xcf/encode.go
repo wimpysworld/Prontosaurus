@@ -175,13 +175,15 @@ func (w *writer) records() {
 		}
 	}
 	list(w, w.file.Root, "Images", "Image", w.file.Images, func(*Element, *Image) {})
-	for _, d := range w.file.Devices {
-		w.text(d.Element, "Brand", d.Brand.Value)
-		w.text(d.Element, "DeviceType", d.DeviceType.Value)
-		w.text(d.Element, "Model", d.Model.Value)
-		refer(w, d.Element, "ExtenderId", d.Extender)
+	list(w, w.file.Root, "Extenders", "Extender", w.file.Extenders, func(*Element, *Extender) {})
+	list(w, w.file.Root, "Devices", "Device", w.file.Devices, func(e *Element, d *Device) {
+		w.text(e, "Brand", d.Brand.Value)
+		w.text(e, "DeviceType", d.DeviceType.Value)
+		w.text(e, "Model", d.Model.Value)
+		refer(w, e, "ExtenderId", d.Extender)
 		w.port(d)
-	}
+		list(w, e, "Functions", "Function", d.Functions, func(*Element, *Function) {})
+	})
 	list(w, w.file.Root, "Activities", "Activity", w.file.Activities, w.activity)
 }
 
@@ -247,13 +249,16 @@ func (w *writer) action(e *Element, a *Action) {
 		if old, _ := strconv.Atoi(e.Text); old != a.Delay.Value {
 			w.content(e, strconv.Itoa(a.Delay.Value))
 		}
+	case ActionRelay:
+		refer(w, e, "ExtenderId", a.Extender)
 	case ActionChannelMacro: // A copy has other ids.
+		refer(w, e, "DeviceId", a.Device)
 		for _, part := range []struct {
 			name string
 			a    *Action
 		}{{"Start", a.Start}, {"End", a.End}} {
 			if f := child(child(e, part.name), ActionFunction); f != nil && part.a != nil {
-				if p := w.record(f, part.a.ID, func() {}); p.changed {
+				if p := w.record(f, part.a.ID, func() { w.action(f, part.a) }); p.changed {
 					w.Patch(f.Span, p.text)
 				}
 			}

@@ -126,6 +126,7 @@ type format interface {
 
 	looks
 	galleryFormat
+	mergeFormat
 }
 
 // Traits holds the fixed facts of a format that the window shows.

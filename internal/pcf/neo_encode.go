@@ -220,7 +220,8 @@ func (w *writer) number(r any, _ int) {
 	t := w.tables[neoSection(r)]
 	id := t.last + 1
 	if image, ok := r.(*Bitmap); ok {
-		if err := w.file.checkNEOBitmap(image.Member.Data); err != nil {
+		// An image of another file stays as it is, also when it is larger than the page.
+		if err := w.file.checkNEOBitmap(image.Member.Data); err != nil && image.from == nil {
 			w.err = cmp.Or(w.err, err)
 		}
 		id, _ = w.newImage(image, id)
@@ -267,7 +268,7 @@ func (w *writer) write(r any, at int) {
 				text += "\n\t\t\t" + refText(w, "action", a, "Actions")
 			}
 		case *Bitmap:
-			text = fmt.Sprintf("\n\t\t\t\t<type>1800</type>\n\t\t\t\t<data>.\\Bitmaps\\Bitmap_id%d.%s</data>", id, r.extension())
+			text = "\n\t\t\t\t<type>1800</type>\n\t\t\t\t<data>" + neoImagePath(r, id) + "</data>"
 		default:
 			w.refuse("a new record of the %s table has no text to start from", section)
 		}
@@ -289,6 +290,10 @@ func (w *writer) write(r any, at int) {
 		return
 	}
 	w.Patch(Span{Offset: at}, f.layout("\t\t<"+section+">\n\t\t\t")+text+f.layout("\n\t\t</"+section+">\n"))
+}
+
+func neoImagePath(b *Bitmap, id int) string {
+	return fmt.Sprintf(`.\Bitmaps\Bitmap_id%d.%s`, id, b.extension())
 }
 
 func (w *writer) checkLabel(raw []byte) {
@@ -321,6 +326,10 @@ func (w *writer) neoRecord(r any, e *Element) {
 	f := w.file
 	w.eol = f.layout("\n\t\t\t\t")
 	switch r := r.(type) {
+	case *Bitmap:
+		if r.Element == nil {
+			w.value(e, "data", neoImagePath(r, w.ids[r]))
+		}
 	case *String:
 		old := &String{Record: Record{Element: e}}
 		(&decoder{}).neoLabel(old)

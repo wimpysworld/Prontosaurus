@@ -144,7 +144,7 @@ func Decode(data []byte) (*File, error) {
 	f := &File{data: data, StoredCRC: binary.BigEndian.Uint16(data[end:])}
 	f.Header.Capability = binary.BigEndian.Uint32(data[36:])
 	f.Header.attrPos = binary.BigEndian.Uint32(data[44:])
-	d.color, d.prefix, d.sizes = f.HasColor(), f.hasPrefix(), sizesOf(f.Header.Capability, f.Header.attrPos)
+	d.color, d.prefix, d.sizes = f.HasColor(), f.HasPrefix(), sizesOf(f.Header.Capability, f.Header.attrPos)
 	d.claim(Span{Length: d.sizes[kindHeader]}, kindHeader)
 	f.Header.decode(&cursor{d: d, kind: kindHeader})
 	// A queue keeps the stack flat when frames nest deeply.

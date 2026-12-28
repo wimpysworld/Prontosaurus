@@ -318,7 +318,7 @@ func (f *professional) hardKeys(device ID) []HardKey {
 		number := k.KeyID.Value
 		key := HardKey{
 			ID: number, List: i + 1, Actions: len(k.Actions),
-			Name: cmp.Or(professionalKeys[number], fmt.Sprintf("Hard key %d", number)),
+			Name: professionalKeyName(k),
 		}
 		if firm := firmKey(device.record.(*xcf.Activity), number); firm != nil {
 			key.Label, key.Nameable = firm.Label.Text.Value, true

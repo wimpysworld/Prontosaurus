@@ -2,11 +2,13 @@ package xcf
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 
@@ -31,11 +33,13 @@ func NewImage(img image.Image) (*Image, error) {
 	return &Image{Member: &Member{Data: out.Bytes()}}, nil
 }
 
-// include puts an image in the table when it is not there. It gets the next id.
+// include puts an image in the table when it is not there. It gets the next id, and
+// its file keeps its type.
 func (f *File) include(undo *[]func(), i *Image) {
 	if slices.Contains(f.Images, i) {
 		return
 	}
+	extension := cmp.Or(path.Ext(i.Member.Name), ".png")
 	id := 0
 	for _, other := range f.Images {
 		n, _ := strconv.Atoi(other.ID)
@@ -44,7 +48,7 @@ func (f *File) include(undo *[]func(), i *Image) {
 	name := ""
 	for name == "" || f.Members[archive.Key("Bitmaps/"+name)] != nil {
 		id++
-		name = fmt.Sprintf("Bitmap_id%d.png", id)
+		name = fmt.Sprintf("Bitmap_id%d%s", id, extension)
 	}
 	e := f.part(f.Root, 2, fmt.Sprintf("<Image Id=\"%d\">\n  <FileName>.\\Bitmaps\\%s</FileName>\n</Image>", id, name))
 	i.Record = newRecord(e)

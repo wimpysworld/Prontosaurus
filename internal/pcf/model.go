@@ -100,7 +100,8 @@ type File struct {
 	Timers      []*Timer
 
 	lines   string             // The line end of the XML, or nothing.
-	source  []byte             // XML, and after it the text of parts.
+	source  []byte             // XML, and after it the text of parts and of joined.
+	joined  []*File            // The files that MergeDevices copied from.
 	parts   *Element           // The records that an added part starts from.
 	images  []*Bitmap          // The original Bitmaps.
 	members map[string]*Member // The original members by archive.Key.

@@ -30,8 +30,9 @@ type Value[T any] struct {
 }
 
 // Record is the part that all records share. The ids of images, extenders,
-// devices and activities are unique in the file, those of functions in a device,
-// and those of pages in an activity. Other ids can repeat.
+// devices, functions and activities are unique in the file, and those of pages in
+// an activity. The vendor editors drop a function whose id another device uses, so
+// a new function needs an id that no device has. Other ids can repeat.
 type Record struct {
 	ID      string
 	Element *Element
@@ -78,6 +79,7 @@ type File struct {
 
 	source []byte         // The XML, and then the text that each new record starts from.
 	last   map[string]int // The highest id of each kind of record, for a new one.
+	joined []*File        // The files whose text MergeActivities put in source.
 }
 
 // Image is an image record.

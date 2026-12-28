@@ -140,8 +140,11 @@ func (f *File) SetImage(i *Item, pressed bool, b *Bitmap) []func() {
 }
 
 func (b *Bitmap) extension() string {
-	if bytes.HasPrefix(b.Member.Data, pngStart) {
+	switch {
+	case bytes.HasPrefix(b.Member.Data, pngStart):
 		return "png"
+	case bytes.HasPrefix(b.Member.Data, jpegStart): // From another iPronto file.
+		return "jpg"
 	}
 	return "bmp"
 }
