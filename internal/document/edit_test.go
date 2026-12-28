@@ -1,4 +1,4 @@
-package desktop
+package document
 
 import (
 	"crypto/sha256"
@@ -22,12 +22,12 @@ func TestReplaceSharedImage(t *testing.T) {
 		normal  = "3d87ac065caf908eaaef2a83426f6acbe13fa8ea4c5ac9ebe0f41f5e64930521"
 		pressed = "420e01d66f08ffc8c1ea919fd5665894aa5552e3d24106afc4b31573eb4c1cb2"
 	)
-	c, err := load("../ccf/testdata/ru940-example.ccf")
+	c, err := Load("../ccf/testdata/ru940-example.ccf")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var d document
-	d.open(c)
+	var d Document
+	d.Open(c)
 
 	// A width that is not a multiple of 8 has padding in each row.
 	want := []uint8{
@@ -50,13 +50,14 @@ func TestReplaceSharedImage(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	icon, err := readImage(path, 3, false)
+	button := d.format.(*classic).file.Header.FirstDevice.FirstPanel.Children[0].Button
+	use, err := d.ImportImage(idOf(button), false)(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	d.setImage(d.file.Header.FirstDevice.FirstPanel.Children[0].Button, false, icon)
-	data, err := d.file.Encode()
+	use()
+	data, err := d.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -44,6 +44,8 @@ type checker struct {
 	// placed holds each record that the walk has checked, so a shared record
 	// has the path of its first owner.
 	placed map[any]bool
+	// use gets each action of each control, also when controls share a list.
+	use func(o owner, n int, a *Action)
 }
 
 func (c *checker) report(s ccf.Severity, o owner, format string, args ...any) {
@@ -99,7 +101,9 @@ func (c *checker) file(f *File) {
 		c.key(owner{}, k)
 	}
 	for _, l := range f.ActionLists {
-		c.list(owner{l, fmt.Sprintf("action list %d", l.ID)}, Ref[ActionList]{Target: l})
+		if !c.placed[l] {
+			c.list(owner{l, fmt.Sprintf("action list %d", l.ID)}, Ref[ActionList]{Target: l})
+		}
 	}
 	for _, a := range f.Actions {
 		if !c.placed[a] {
@@ -225,7 +229,15 @@ func (c *checker) bitmap(o owner, r Ref[Bitmap]) {
 
 func (c *checker) list(o owner, r Ref[ActionList]) {
 	link(c, o, "action list", r)
-	if r.Target == nil || !c.first(r.Target) {
+	if r.Target == nil {
+		return
+	}
+	if c.use != nil {
+		for n, a := range r.Target.Actions {
+			c.use(o, n+1, a.Target)
+		}
+	}
+	if !c.first(r.Target) {
 		return
 	}
 	for n, a := range r.Target.Actions {

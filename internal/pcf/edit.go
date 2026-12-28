@@ -2,6 +2,7 @@ package pcf
 
 import (
 	"bytes"
+	"cmp"
 	"slices"
 )
 
@@ -11,7 +12,7 @@ func (f *File) ReadOnly() string {
 	if f.Variant.Version == "001.000" {
 		return "it has version 001.000, and Prontosaurus can write only versions 003.000 and 003.001"
 	}
-	for _, table := range []string{"Actions", "ActionLists", "Strings"} {
+	for _, table := range []string{"ModuleExtDatas", "Actions", "ActionLists", "Strings", "Items", "Keys", "Pages", "Modules"} {
 		if f.Root.child(table) == nil {
 			return "it has no " + table + " table"
 		}
@@ -37,7 +38,7 @@ func (f *File) stringRefs() []*Ref[String] {
 	for _, d := range f.Devices {
 		refs = append(refs, &d.Name)
 	}
-	for _, a := range f.Actions {
+	for _, a := range f.actions() {
 		refs = append(refs, &a.Name)
 	}
 	for _, t := range f.Timers {
@@ -63,15 +64,35 @@ func (f *File) listRefs() []*Ref[ActionList] {
 	return refs
 }
 
-func (f *File) actionRefs() []*Ref[Action] {
+// lists returns the action lists of the file and the new ones.
+func (f *File) lists() []*ActionList {
 	lists := slices.Clone(f.ActionLists)
+	seen := map[*ActionList]bool{nil: true}
 	for _, r := range f.listRefs() {
-		if r.Target != nil && r.Target.Element == nil { // No two controls share a new list.
+		if !seen[r.Target] && r.Target.Element == nil {
 			lists = append(lists, r.Target)
 		}
+		seen[r.Target] = true
 	}
+	return lists
+}
+
+// actions returns the actions of the file and the new ones.
+func (f *File) actions() []*Action {
+	actions := slices.Clone(f.Actions)
+	seen := map[*Action]bool{nil: true}
+	for _, r := range f.actionRefs() {
+		if !seen[r.Target] && r.Target.Element == nil {
+			actions = append(actions, r.Target)
+		}
+		seen[r.Target] = true
+	}
+	return actions
+}
+
+func (f *File) actionRefs() []*Ref[Action] {
 	var refs []*Ref[Action]
-	for _, l := range lists {
+	for _, l := range f.lists() {
 		for i := range l.Actions {
 			refs = append(refs, &l.Actions[i])
 		}
@@ -100,14 +121,14 @@ func owned[T any, P interface {
 	return n == 1
 }
 
-// SetLabel changes the label of one item. When another record uses the string,
-// the item gets its own.
-func (f *File) SetLabel(i *Item, raw []byte) {
-	if owned(f, f.stringRefs(), i.Label.Target) {
-		i.Label.Target.Raw.Value = raw
+// SetText changes the label or the name that r belongs to. When another record
+// uses the string, this one gets its own.
+func (f *File) SetText(r *Ref[String], raw []byte) {
+	if owned(f, f.stringRefs(), r.Target) {
+		r.Target.Raw.Value = raw
 		return
 	}
-	i.Label.Target = &String{Raw: Value[[]byte]{Value: raw}}
+	r.Target = &String{Raw: Value[[]byte]{Value: raw}}
 }
 
 // SetActions changes the actions of one control, which r belongs to. When
@@ -144,6 +165,6 @@ func (f *File) canRewrite(a *Action) bool {
 	if a.Element == nil || a.edited {
 		return true
 	}
-	content := squeeze(actionContent(a))
+	content := squeeze(actionContent(a, a.Device.ID, cmp.Or(a.Button.ID, a.Page.ID)))
 	return content != "" && content == squeeze(f.text(a.Element.Content))
 }

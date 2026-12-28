@@ -10,6 +10,8 @@ device "TV" database 2 1f a channel 0 extender 0
     BASICIRCODE "TV power" 4 0 f 6c a
   page "Main"
     PANEL "TV & more" at 0,0 size 240x40 bitmap 5 5x3 c8280aff NoTransparency
+    BUTTON "Power" at 10,60 size 105x45 bitmap 2 6x4 1478dc80 AlphaTransparency bitmap 2 6x4 1478dc80 AlphaTransparency
+      BASICIRCODE "TV power" 4 0 f 6c a
     FRAME
       BUTTON "Power" at 10,60 size 105x45 bitmap 2 6x4 1478dc80 AlphaTransparency bitmap 2 6x4 1478dc80 AlphaTransparency
         BASICIRCODE "TV power" 4 0 f 6c a

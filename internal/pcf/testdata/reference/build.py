@@ -48,7 +48,7 @@ ITEMS = {
 # id: (kind, KeyID, label, action list)
 KEYS = {1: ("FIRMKEY", 4, 13, 2), 3: ("HARDKEY", 8, None, 6), 4: ("HARDKEY", 9, None, None)}
 # id: (name, items, next)
-PAGES = {2: (7, [18, 21, 22], None), 5: (8, [24], None)}
+PAGES = {2: (7, [18, 20, 21, 22], None), 5: (8, [24], None)}
 # id: (name, first page, next, settings, keys)
 DEVICES = {1: (1, None, None, 1, []), 2: (2, None, None, 1, []),
            3: (3, 2, 9, 4, [1, 3]), 9: (4, 5, None, 1, [4])}

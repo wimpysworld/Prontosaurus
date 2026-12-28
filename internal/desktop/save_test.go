@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
 // Fail a save during close to catch loss of the open document. The directory
@@ -22,14 +24,18 @@ func TestFailSaveDuringClose(t *testing.T) {
 	if err := os.WriteFile(path, original, 0o600); err != nil { //nolint:gosec // The test made the path.
 		t.Fatal(err)
 	}
-	c, err := load(path)
+	c, err := document.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var w window
-	w.doc.open(c)
-	button := w.doc.file.Header.FirstDevice.FirstPanel.Children[0].Button
-	if err := w.doc.rename(button, "Edited"); err != nil {
+	w.doc.Open(c)
+	file := w.doc.File()
+	devices, _ := w.doc.Devices()
+	panels, _ := w.doc.Panels(devices[1])
+	buttons, _ := w.doc.Buttons(panels[0])
+	button := buttons[0]
+	if err := w.doc.Rename(button, "Edited"); err != nil {
 		t.Fatal(err)
 	}
 	removed := disk + "-removed"
@@ -53,7 +59,7 @@ func TestFailSaveDuringClose(t *testing.T) {
 	if w.failure == "" {
 		t.Error("the window does not show the failure")
 	}
-	if w.doc.file != c.file || w.doc.path != path || !w.doc.changed || textOf(button.Name) != "Edited" {
+	if w.doc.File() != file || w.doc.Path != path || !w.doc.Changed || w.doc.Name(button) != "Edited" {
 		t.Error("the open document lost its edit")
 	}
 	if now, err := os.ReadFile(filepath.Join(removed, "remote.ccf")); err != nil || !bytes.Equal(now, original) {

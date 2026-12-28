@@ -1,0 +1,69 @@
+package document
+
+import (
+	"slices"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+)
+
+// Kind is what an action does. It is -1 for an action that cannot change here.
+type Kind int
+
+// The actions that the editor can make. The others stay in a list as they are.
+const (
+	KindIRCode Kind = iota
+	KindWait
+	KindButton
+	KindKey
+	KindDevice
+	KindPanel
+	KindForward
+	KindBack
+	KindDown
+	KindUp
+)
+
+// Step is an action of any format as the form shows it. The targets can be
+// zero.
+type Step struct {
+	Kind                  Kind
+	Device, Panel, Button ID
+	Key                   int // The number that the action uses for the key, or -1.
+	Delay                 int
+	code                  *ccf.IRCode // Not nil for KindIRCode.
+}
+
+// NewStep returns an action without its target. An action without a command
+// gets an empty one, which can hold a name.
+func NewStep(kind Kind) Step {
+	s := Step{Kind: kind, Key: -1, Delay: 100}
+	if kind == KindIRCode {
+		s.code = &ccf.IRCode{}
+	}
+	return s
+}
+
+// HasCode reports whether the action has a command to send.
+func (s Step) HasCode() bool { return s.code != nil && s.code.Data != nil }
+
+// CodeName returns the name of the IR code.
+func (s Step) CodeName() string { return textOf(s.code.Name) }
+
+// CodeHex returns the IR code in Pronto Hex.
+func (s Step) CodeHex() string { return ccf.FormatProntoHex(s.code.Data) }
+
+// WithCodeName returns the action with another name for its IR code. It gets
+// its own code, because other actions can use the old one.
+func (s Step) WithCodeName(name string) (Step, error) {
+	raw, err := newString(name)
+	if err != nil {
+		return s, err
+	}
+	s.code = &ccf.IRCode{Name: raw, Prefix: s.code.Prefix, Data: s.code.Data}
+	return s, nil
+}
+
+func moved[T any](steps []T, from, to int) []T {
+	a := steps[from]
+	return slices.Insert(slices.Delete(slices.Clone(steps), from, from+1), to, a)
+}

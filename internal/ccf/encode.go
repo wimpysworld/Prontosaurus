@@ -99,7 +99,7 @@ func (f *File) encode() ([]byte, error) {
 		}
 	}
 
-	out := slices.Clone(f.data[:len(f.data)-crcSize])
+	out := slices.Clone(f.data[:max(0, len(f.data)-crcSize)]) // New has no data.
 	if !f.keepsLayout(items) {
 		if err := f.checkMovable(items); err != nil {
 			return nil, err

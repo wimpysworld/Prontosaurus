@@ -19,6 +19,7 @@ type control struct {
 	text     string
 	act      func()
 	selected bool
+	off      bool // There is nothing to do now.
 	ring     bool // Show the focus.
 	over     bool
 }
@@ -26,13 +27,18 @@ type control struct {
 func (v *control) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteString(v.text)
 	k.WriteBool(v.selected)
+	k.WriteBool(v.off)
 	k.WriteBool(v.ring)
 }
 
 func (v *control) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	a.AddWidget(&v.label)
 	c.SetPassthrough(&v.label, true)
-	setText(&v.label, v.text, theme.ink, 1, v.selected)
+	ink := theme.ink
+	if v.off {
+		ink = theme.subtle
+	}
+	setText(&v.label, v.text, ink, 1, v.selected)
 	v.label.SetHorizontalAlign(bw.HorizontalAlignCenter)
 	v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
 	return nil
@@ -62,7 +68,9 @@ func (v *control) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds)
 		return guigui.HandleInputResult{}
 	}
 	c.SetFocused(v, true)
-	v.act()
+	if !v.off { // The focus can commit an entry, and act must not undo it.
+		v.act()
+	}
 	return guigui.HandleInputByWidget(v)
 }
 
@@ -75,7 +83,7 @@ func (v *control) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigu
 }
 
 func (v *control) CursorShape(*guigui.Context, *guigui.WidgetBounds) (ebiten.CursorShapeType, bool) {
-	return ebiten.CursorShapePointer, true
+	return ebiten.CursorShapePointer, !v.off
 }
 
 func (v *control) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
@@ -84,7 +92,7 @@ func (v *control) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Im
 	switch {
 	case v.selected:
 		surface, edge = theme.selection.wash, theme.selection.fill
-	case v.over:
+	case v.over && !v.off:
 		surface = blend(surface, theme.ink, 0.08) // More takes Latte's ink below 4.5:1.
 	}
 	r := b.Bounds().Inset(room)

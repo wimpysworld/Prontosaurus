@@ -75,7 +75,8 @@ func Decode(data []byte) (*File, error) {
 		return nil, d.err
 	}
 	f.findForeign(f.Root)
-	return f, nil
+	f.images = f.Bitmaps
+	return f, f.addParts()
 }
 
 func (f *File) findForeign(e *Element) {
@@ -110,11 +111,7 @@ func (d *decoder) file(f *File, members map[string]*Member) {
 		d.bitmap(b, members)
 	}
 	for _, s := range f.Settings {
-		s.DeviceType = value(d, s.Element, "UDP_RCSDeviceID", parseText)
-		s.CodeSet = value(d, s.Element, "UDP_RCSCodeSetID", parseText)
-		s.Brand = value(d, s.Element, "UDP_RCSBrandID", parseText)
-		s.Channel = value(d, s.Element, "ChannelID", parseText)
-		s.Extender = value(d, s.Element, "ExtenderID", parseText)
+		d.setting(s)
 	}
 	for _, a := range f.Actions {
 		d.action(a)
@@ -279,6 +276,14 @@ func (d *decoder) bitmap(b *Bitmap, members map[string]*Member) {
 		}
 	}
 	b.TransparentColorIndex = value(d, b.Element, "TransparentColorIndex", strconv.Atoi)
+}
+
+func (d *decoder) setting(s *Settings) {
+	s.DeviceType = value(d, s.Element, "UDP_RCSDeviceID", parseText)
+	s.CodeSet = value(d, s.Element, "UDP_RCSCodeSetID", parseText)
+	s.Brand = value(d, s.Element, "UDP_RCSBrandID", parseText)
+	s.Channel = value(d, s.Element, "ChannelID", parseText)
+	s.Extender = value(d, s.Element, "ExtenderID", parseText)
 }
 
 func (d *decoder) string(s *String) {

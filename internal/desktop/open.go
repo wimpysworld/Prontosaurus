@@ -1,27 +1,13 @@
 package desktop
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 
 	"github.com/hajimehoshi/dialog"
 
-	"github.com/wimpysworld/Prontosaurus/internal/ccf"
-	"github.com/wimpysworld/Prontosaurus/internal/panel"
-	"github.com/wimpysworld/Prontosaurus/internal/pcf"
-)
-
-// A TSU6000 holds the most of a CCF file, 5952 KiB. So a larger file is not one,
-// nor an image for its screen. A Pronto NG file can be larger, and package pcf
-// limits what it expands to.
-const (
-	maxFile = 8 << 20
-	maxNG   = 64 << 20
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
 // loaded is the result of an attempt to load or save a file. Both fields are empty
@@ -33,32 +19,38 @@ type loaded struct {
 
 func (w *window) openFile(find func() (string, error)) {
 	w.load("open", find, func(path string) (func(), error) {
-		c, err := load(path)
+		c, err := document.Load(path)
 		return func() {
 			// After a save, read the file again, because it can be the same one.
-			w.leave(func() { w.doc.open(c) }, func() { w.openFile(func() (string, error) { return path, nil }) })
+			w.leave(func() { w.doc.Open(c) }, func() { w.openFile(func() (string, error) { return path, nil }) })
 		}, err
 	})
+}
+
+// newFile opens a starting configuration for a model.
+func (w *window) newFile(model int) {
+	if w.busy() {
+		return
+	}
+	c, err := document.New(model)
+	if err != nil {
+		w.failure = "Cannot make a new configuration. " + document.Capital(err.Error()) + "."
+		return
+	}
+	w.failure = ""
+	w.leave(func() { w.doc.Open(c) }, func() { w.newFile(model) })
 }
 
 // importImage replaces one image of a button with a file that the person
 // chooses.
-func (w *window) importImage(b *ccf.Button, pressed bool) {
-	file, background := w.doc.file, b.States[panel.State(b, pressed)].Colors.Background()
+func (w *window) importImage(button document.ID, pressed bool) {
 	images := dialog.File().Title("Import an image").Filter("PNG images (*.png)", "png", "PNG").Filter("All files", "*")
-	w.load("open", choose(images.Load), func(path string) (func(), error) {
-		icon, err := readImage(path, background, file.HasColor())
-		return func() {
-			if w.doc.file == file { // Another file can open first.
-				w.doc.setImage(b, pressed, icon)
-			}
-		}, err
-	})
+	w.load("open", choose(images.Load), w.doc.ImportImage(button, pressed))
 }
 
 // busy reports whether a file is on its way or a question waits for an answer.
 // No other request can start until then.
-func (w *window) busy() bool { return w.loading != nil || w.question.again != nil }
+func (w *window) busy() bool { return w.loading != nil || w.question.waits() }
 
 // load runs find and then use with the path that it returns, away from the
 // goroutine of the window. Tick collects the result. The verb is for messages.
@@ -100,63 +92,4 @@ func choose(show func() (string, error)) func() (string, error) {
 		}()
 		return show()
 	}
-}
-
-func load(path string) (configuration, error) {
-	data, err := read(path)
-	if err != nil {
-		return configuration{}, err
-	}
-	if isNG(data) {
-		file, err := pcf.Decode(data)
-		if err != nil {
-			return configuration{}, err
-		}
-		return configuration{ng: file, locked: file.ReadOnly(), path: path, diagnostics: file.Validate()}, nil
-	}
-	file, err := ccf.Decode(data)
-	if err != nil {
-		return configuration{}, err
-	}
-	found, err := survey(file)
-	if err != nil {
-		return configuration{}, err
-	}
-	return configuration{file: file, path: path, diagnostics: file.Validate(), uses: found}, nil
-}
-
-// isNG reports whether the data is a ZIP archive, as a Pronto NG file is.
-func isNG(data []byte) bool { return bytes.HasPrefix(data, []byte("PK\x03\x04")) }
-
-func read(path string) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // The person chose the path.
-	if err != nil {
-		return nil, reason(err)
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxNG+1))
-	if err != nil {
-		return nil, reason(err)
-	}
-	limit := maxFile
-	if isNG(data) {
-		limit = maxNG
-	}
-	if len(data) > limit {
-		return nil, fmt.Errorf("it is larger than %d MiB", limit>>20)
-	}
-	return data, nil
-}
-
-// reason drops the path, which the message already names.
-func reason(err error) error {
-	var p *fs.PathError
-	if errors.As(err, &p) {
-		return p.Err
-	}
-	var l *os.LinkError
-	if errors.As(err, &l) {
-		return l.Err
-	}
-	return err
 }

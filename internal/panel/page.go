@@ -13,12 +13,17 @@ import (
 var PageBounds = image.Rect(0, 0, 240, 320)
 
 // PlacePage lists the items of a page from the bottom to the top. A frame only
-// groups items, so it has no place of its own.
+// groups items, so it has no place of its own. Real pages also list the items of
+// a frame themselves, so an item appears once, at its place in the page list.
 func PlacePage(p *pcf.Page) []Control {
 	var placed []Control
+	onPage, seen := map[*pcf.Item]bool{}, map[*pcf.Item]bool{}
+	for _, r := range p.Items {
+		onPage[r.Target] = true
+	}
 	visits := 0 // A frame can have several parents here too.
-	var walk func(items []pcf.Ref[pcf.Item])
-	walk = func(items []pcf.Ref[pcf.Item]) {
+	var walk func(items []pcf.Ref[pcf.Item], framed bool)
+	walk = func(items []pcf.Ref[pcf.Item], framed bool) {
 		for _, r := range items {
 			if visits++; visits > Limit {
 				return
@@ -27,15 +32,17 @@ func PlacePage(p *pcf.Page) []Control {
 			switch {
 			case i == nil || i.Kind == "":
 			case i.Kind == pcf.ItemFrame:
-				walk(i.Items)
+				walk(i.Items, true)
+			case seen[i] || framed && onPage[i]:
 			default:
+				seen[i] = true
 				at, size := i.Position.Value, i.Size.Value
 				bounds := image.Rect(at.X, at.Y, at.X+size.Width, at.Y+size.Height)
 				placed = append(placed, Control{Item: i, Bounds: bounds, Visible: bounds.Intersect(PageBounds)})
 			}
 		}
 	}
-	walk(p.Items)
+	walk(p.Items, false)
 	return placed
 }
 

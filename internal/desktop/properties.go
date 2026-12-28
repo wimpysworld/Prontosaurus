@@ -3,28 +3,28 @@ package desktop
 import (
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
+
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 )
 
 // properties is the area on the right. It shows the selected control above
 // the problems in the file.
 type properties struct {
 	guigui.DefaultWidget
-	doc             *document
-	shown           any // The control or device that the scroll position belongs to.
-	file            any
+	doc             *document.Document
+	shown           document.Part // The part that the scroll position belongs to.
+	file            document.ID
 	heading, detail bw.Text
 	checks, list    bw.Text
 	details, lists  bw.Panel
-	form            form // In the place of detail for a button or a device.
+	form            form // In the place of detail for what can change.
 }
 
 // editable reports whether the form is in view.
-func (v *properties) editable() bool {
-	return v.doc.actions() != nil
-}
+func (v *properties) editable() bool { return v.doc.Editable() }
 
 func (v *properties) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
-	k.WriteUint64(v.doc.revision)
+	k.WriteUint64(v.doc.Revision)
 }
 
 func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
@@ -37,50 +37,44 @@ func (v *properties) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 		v.details.SetContent(&v.form)
 	}
 	v.details.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
-	shown := v.doc.selected()
-	if shown == nil {
-		shown = v.doc.shownDevice()
-	}
+	shown := v.doc.Part()
 	if v.shown != shown {
 		v.shown = shown
 		v.details.ForceSetScrollOffset(0, 0)
 	}
 	switch {
-	case v.doc.source() == nil:
+	case v.doc.File().IsZero():
 		setNote(&v.detail, "Open a configuration to see the properties of an item.")
 		return nil
-	case shown == nil:
-		setNote(&v.detail, "Select a frame or a button on the panel to see its properties.")
-		if v.doc.ng != nil {
-			setNote(&v.detail, "Select a control on the page to see its properties.")
-		}
+	case shown.Control.IsZero() && v.doc.ShownDevice().IsZero():
+		setNote(&v.detail, v.doc.Traits().SelectHint)
 	case !v.editable():
 		setNote(&v.detail, "")
-		setText(&v.detail, v.doc.describe(), theme.ink, 1, false)
+		setText(&v.detail, v.doc.Describe(), theme.ink, 1, false)
 	}
 
 	a.AddWidget(&v.checks)
 	a.AddWidget(&v.lists)
-	heading, list := v.doc.problems()
+	heading, list := v.doc.Problems()
 	setText(&v.checks, heading, theme.ink, 1, true)
 	setNote(&v.list, list)
 	v.lists.SetContent(&v.list)
 	v.lists.SetContentConstraints(bw.PanelContentConstraintsFixedWidth)
-	if v.file != v.doc.source() {
-		v.file = v.doc.source()
+	if v.file != v.doc.File() {
+		v.file = v.doc.File()
 		v.lists.ForceSetScrollOffset(0, 0)
 	}
 	return nil
 }
 
 func (v *properties) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
-	if v.doc.source() == nil {
+	if v.doc.File().IsZero() {
 		layoutArea(c, b.Bounds(), l, &v.heading, &v.details)
 		return
 	}
 	upper, lower := b.Bounds(), b.Bounds()
 	upper.Max.Y -= upper.Dy() / 3
-	if len(v.doc.diagnostics) == 0 {
+	if !v.doc.HasProblems() {
 		upper.Max.Y = lower.Max.Y - 3*bw.UnitSize(c)
 	}
 	lower.Min.Y = upper.Max.Y

@@ -26,7 +26,7 @@ func TestSaveRenamedControl(t *testing.T) {
 	}
 	for _, i := range f.Items {
 		if i.ID == 20 {
-			f.SetLabel(i, []byte("Lamp & TV"))
+			f.SetText(&i.Label, []byte("Lamp & TV"))
 		}
 	}
 	path := filepath.Join(t.TempDir(), "copy.pcf")
@@ -76,7 +76,7 @@ func TestSaveWindowsComment(t *testing.T) {
 			t.Errorf("%q: %v", comment, err)
 			continue
 		}
-		f.SetLabel(f.Items[0], []byte("Lamp"))
+		f.SetText(&f.Items[0].Label, []byte("Lamp"))
 		saved, err := f.Encode()
 		if err != nil {
 			t.Fatal(err)

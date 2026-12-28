@@ -1,0 +1,184 @@
+package document
+
+import (
+	"errors"
+	"slices"
+
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/panel"
+)
+
+// PartKind is a kind of thing that a person can add.
+type PartKind int
+
+// The parts of a configuration.
+const (
+	PartDevice     PartKind = iota
+	PartMacroGroup          // Classic only.
+	PartPanel               // A page in a Pronto NG file.
+	PartFrame               // A panel item in a Pronto NG file.
+	PartButton
+)
+
+// Part names a device, a panel or a control. Without a Control it is the panel,
+// and without a Panel it is the device. A control needs its panel, because one
+// record can be on several.
+type Part struct{ Device, Panel, Control ID }
+
+// Record returns the ID of the part itself.
+func (p Part) Record() ID {
+	switch {
+	case !p.Control.IsZero():
+		return p.Control
+	case !p.Panel.IsZero():
+		return p.Panel
+	}
+	return p.Device
+}
+
+// Slot is a place for a part: before the part At, or the last one inside it.
+type Slot struct {
+	At     Part // For a slot inside a list of devices, Device names that list.
+	Inside bool
+}
+
+// Rights tells what a person can do with a part. Place means that its position
+// can change, and its size too unless Document.SizeFixed.
+type Rights struct{ Rename, Place, Copy, Move, Hide, Delete bool }
+
+// Part returns what is selected.
+func (d *Document) Part() Part { return Part{d.Device, d.Panel, d.Selected()} }
+
+// Rights returns what a person can do with the selection.
+func (d *Document) Rights() Rights {
+	if d.format == nil || d.ReadOnly() != "" {
+		return Rights{}
+	}
+	return d.format.rights(d.Part())
+}
+
+// Hidden reports whether the remote does not list the selected panel or device.
+func (d *Document) Hidden() bool {
+	return slices.ContainsFunc(d.Rows, func(r Row) bool {
+		return r.Hidden && r.Device == d.Device && r.Panel == d.Panel
+	})
+}
+
+// Adds returns what AddPart can put in the selection.
+func (d *Document) Adds() (kinds []PartKind, names []string) {
+	if d.format == nil || d.ReadOnly() != "" {
+		return nil, nil
+	}
+	return d.format.adds(d.Part())
+}
+
+// Slots returns where the selection can move, with a name for each place.
+func (d *Document) Slots() (slots []Slot, names []string) { return d.format.slots(d.Part()) }
+
+// Editable reports whether the selection has something that can change.
+func (d *Document) Editable() bool {
+	kinds, _ := d.Adds()
+	return d.Rights() != Rights{} || !d.Actions().IsZero() || len(kinds) > 0
+}
+
+// AddPart puts a new part in the selection, and selects it.
+func (d *Document) AddPart(kind PartKind) error {
+	return d.alter(func() (Part, changes, error) { return d.format.addPart(kind, d.Part()) })
+}
+
+// CopyPart copies a part inside the file, and selects the copy. A zero slot is
+// directly after the original.
+func (d *Document) CopyPart(p Part, to Slot) error {
+	return d.alter(func() (Part, changes, error) { return d.format.copyPart(p, to) })
+}
+
+// MovePart gives a part another place, and keeps it selected.
+func (d *Document) MovePart(p Part, to Slot) error {
+	return d.alter(func() (Part, changes, error) { return d.format.movePart(p, to) })
+}
+
+// DeletePart deletes a part and each action in Uses, and selects what contained
+// the part.
+func (d *Document) DeletePart(p Part) error {
+	return d.alter(func() (Part, changes, error) {
+		undo, _ := d.format.deletePart(p)
+		switch {
+		case !p.Control.IsZero():
+			return Part{Device: p.Device, Panel: p.Panel}, undo, nil
+		case !p.Panel.IsZero():
+			return Part{Device: p.Device}, undo, nil
+		}
+		return firstPanel(d.format.rows()), undo, nil
+	})
+}
+
+// Uses names each action outside a part that DeletePart removes with it.
+func (d *Document) Uses(p Part) []string {
+	undo, uses := d.format.deletePart(p)
+	undo.back()
+	return uses
+}
+
+// SetHidden hides a part on the remote, or shows it again.
+func (d *Document) SetHidden(p Part, hidden bool) {
+	if undo := d.format.setHidden(p, hidden); len(undo) > 0 {
+		d.edited(d.Selection, d.Selection, undo)
+	}
+}
+
+// alter runs an edit of the structure, and selects the part that it returns. It
+// takes back an edit that adds a fault, because the person could then not save.
+func (d *Document) alter(change func() (Part, changes, error)) error {
+	d.EndDrag()
+	from, before := d.Selection, faultsIn(d.diagnostics)
+	to, undo, err := change()
+	if err != nil {
+		undo.back()
+		return err
+	}
+	if len(undo) == 0 {
+		return nil
+	}
+	if after := faultsIn(d.format.validate()); len(after) > len(before) {
+		undo.back()
+		d.format.validate() // The format reads its old state again.
+		d.format.rows()
+		added := slices.IndexFunc(after, func(f ccf.Diagnostic) bool { return !slices.Contains(before, f) })
+		return errors.New(after[max(added, 0)].String())
+	}
+	d.Selection = d.find(to)
+	d.edited(from, d.Selection, undo)
+	return nil
+}
+
+func faultsIn(diagnostics []ccf.Diagnostic) []ccf.Diagnostic {
+	var faults []ccf.Diagnostic
+	for _, f := range diagnostics {
+		if f.Severity == ccf.Fault {
+			faults = append(faults, f)
+		}
+	}
+	return faults
+}
+
+// find returns the selection of a part. Its Control can also be a button.
+func (d *Document) find(p Part) Selection {
+	s := Selection{Device: p.Device, Panel: p.Panel, Control: -1}
+	if !p.Control.IsZero() {
+		s.Control = slices.IndexFunc(d.format.place(p.Panel), func(c panel.Control) bool {
+			control := recordOf(c)
+			return control == p.Control || d.format.button(control) == p.Control
+		})
+	}
+	return s
+}
+
+// firstPanel returns the panel that a file shows first, or zero.
+func firstPanel(rows []Row) Part {
+	for _, r := range rows {
+		if !r.Panel.IsZero() {
+			return Part{Device: r.Device, Panel: r.Panel}
+		}
+	}
+	return Part{}
+}
