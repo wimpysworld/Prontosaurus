@@ -95,3 +95,18 @@ func read(t *testing.T, open func() (io.ReadCloser, error)) string {
 	}
 	return string(data)
 }
+
+// TestSavePanelBesideGroup catches a save without an edit that deletes the items of
+// a group, because the same record has a panel before it.
+func TestSavePanelBesideGroup(t *testing.T) {
+	source := change(t, readExample(t), func(_ string, data []byte) []byte {
+		return bytes.Replace(data, []byte("<Group>"), []byte("<Panel></Panel><Group>"), 1)
+	})
+	f, err := Decode(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, err := f.Encode(); err != nil || !bytes.Equal(same, source) {
+		t.Errorf("a save without an edit changed the file: %v", err)
+	}
+}

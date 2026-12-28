@@ -92,6 +92,11 @@ func plainName(name string) bool {
 func (f *File) AddLibrary(a *Activity, name string, js []byte) ([]func(), error) {
 	key := archive.Key("Libraries/" + name)
 	m := f.Members[key]
+	differs := m != nil && (m.Err != nil || !bytes.Equal(m.Data, js))
+	// DeleteActivity leaves the files of its libraries, and those can change.
+	used := slices.ContainsFunc(f.Activities, func(a *Activity) bool {
+		return slices.ContainsFunc(a.Libraries, func(l *Library) bool { return l.Member == m })
+	})
 	reason := f.cannotEdit()
 	switch {
 	case reason != "":
@@ -105,7 +110,7 @@ func (f *File) AddLibrary(a *Activity, name string, js []byte) ([]func(), error)
 		reason = "the file name of a library must end in .js and have only characters that Windows permits, without accents"
 	case slices.ContainsFunc(a.Libraries, func(l *Library) bool { return archive.Key("Libraries/"+l.FileName.Value) == key }):
 		reason = "the activity has a library with this file name. Use Replace to change it"
-	case m != nil && (m.Err != nil || !bytes.Equal(m.Data, js)):
+	case differs && used:
 		reason = "the file has another library with this file name. Use Replace to change it"
 	}
 	if reason != "" {
@@ -115,7 +120,7 @@ func (f *File) AddLibrary(a *Activity, name string, js []byte) ([]func(), error)
 		return nil, err
 	}
 	var undo []func()
-	if m == nil {
+	if m == nil || differs {
 		m = &Member{Name: "Libraries/" + name, Data: bytes.Clone(js)}
 		undo = append(undo, f.putMember(key, m))
 	}

@@ -115,7 +115,11 @@ func (w *window) importImage(control document.ID, pressed bool) {
 		return func() {
 			w.notice = notice{}
 			before := w.doc.Edits
+			w.doc.Message = ""
 			put()
+			if w.doc.Edits == before { // The file refused the image, or has it.
+				w.message = w.doc.Message
+			}
 			if pressed && w.doc.Edits != before {
 				w.doc.SetPressed(true) // The canvas shows the result.
 			}

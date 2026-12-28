@@ -138,7 +138,7 @@ func (f *File) NewAction(owner any, old *Action, a Action) (*Action, error) {
 		return nil, errors.New("the file cannot get a new action of this kind")
 	}
 	if old != nil && old.Kind == n.Kind && old.Jump == n.Jump && old.OverlayMode.Span == (Span{}) {
-		n.Record = old.Record
+		n.Record, n.TransitionMode = old.Record, old.TransitionMode
 		return &n, nil
 	}
 	n.Record = Record{f.newID(actionID), f.part(near, levels, "<"+a.Kind+` Id="0"`+content)}

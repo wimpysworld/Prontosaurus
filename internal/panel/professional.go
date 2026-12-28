@@ -78,16 +78,28 @@ func ItemBounds(i *xcf.Item) image.Rectangle {
 }
 
 // Pictures holds the images of a page between two calls of DrawProfessional. A nil
-// image cannot be read.
+// image cannot be read, or is above the limit of get.
 type Pictures map[*xcf.Image]image.Image
 
 func (m Pictures) get(i *xcf.Image) image.Image {
+	// All images of the largest real file have 25 million pixels together. A pixel
+	// needs up to 8 bytes, so a small file could otherwise fill the memory.
+	const most = 32 << 20
 	if i == nil {
 		return nil
 	}
 	img, ok := m[i]
 	if !ok {
-		img, _ = ProfessionalPicture(i)
+		pixels := 0
+		for _, other := range m {
+			if other != nil {
+				size := other.Bounds().Size()
+				pixels += size.X * size.Y
+			}
+		}
+		if pixels < most {
+			img, _ = ProfessionalPicture(i)
+		}
 		m[i] = img
 	}
 	return img
