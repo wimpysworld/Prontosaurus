@@ -170,7 +170,7 @@ func (k *Key) place() string {
 	if k.Favorite != nil {
 		name = k.Favorite.Name
 	}
-	return ccf.PlaceIn(parent, "key", int(k.Number), startOf(name))
+	return ccf.PlaceIn(parent, "key", k.Number, startOf(name))
 }
 
 // reader keeps the first error and ignores later ones.
@@ -267,7 +267,7 @@ func (p *Project) readDevices(r *reader) map[int64]*Device {
 		kind, hasType := find(types, row[2])
 		d := &Device{Brand: brand, Type: kind, Model: text(row[3]), Port: text(row[4])}
 		d.ID, _ = number(row[0])
-		d.place = ccf.PlaceIn("", "device", int(d.ID), startOf(d.Brand)+" "+startOf(d.Model))
+		d.place = ccf.PlaceIn("", "device", d.ID, startOf(d.Brand)+" "+startOf(d.Model))
 		if !hasBrand {
 			p.missing(d, d.place, 0, "brand", text(row[1]))
 		}
@@ -308,7 +308,7 @@ func (p *Project) readFunctions(r *reader, devices map[int64]*Device) map[int64]
 			parent = f.Device.place
 			f.Device.Functions = append(f.Device.Functions, &f)
 		}
-		place := ccf.PlaceIn(parent, "function", int(f.ID), f.Name)
+		place := ccf.PlaceIn(parent, "function", f.ID, f.Name)
 		if f.Device == nil {
 			p.missing(&f, place, 0, "device", text(row[1]))
 		}
@@ -326,7 +326,7 @@ func (p *Project) readActivities(r *reader, devices map[int64]*Device) map[int64
 	for _, row := range r.ordered("O_Activity", "ActivitySequence", "ActivityID", "ActivityName", "IconImage", "IsMediaActivity") {
 		a := &Activity{Name: text(row[2]), Icon: Image(text(row[3])), Media: text(row[4])}
 		a.ID, _ = number(row[1])
-		a.place = ccf.PlaceIn("", "activity", int(a.ID), a.Name)
+		a.place = ccf.PlaceIn("", "activity", a.ID, a.Name)
 		p.Activities = append(p.Activities, a)
 		put(activities, row[1], a)
 	}
@@ -361,7 +361,7 @@ func (p *Project) readFavorites(r *reader, activities map[int64]*Activity, funct
 			parent = f.Activity.place
 			f.Activity.Favorites = append(f.Activity.Favorites, f)
 		}
-		place := ccf.PlaceIn(parent, "favourite", int(f.ID), f.Name)
+		place := ccf.PlaceIn(parent, "favourite", f.ID, f.Name)
 		if f.Activity == nil {
 			p.missing(f, place, 0, "activity", text(row[2]))
 		}
@@ -454,7 +454,7 @@ func (p *Project) readKeys(r *reader, activities map[int64]*Activity, functions 
 			if k := owners[m]; k != nil {
 				p.missing(k, k.place(), i+1, kind, a.Value)
 			} else {
-				p.missing(m, ccf.PlaceIn("", "macro", int(m.ID), ""), i+1, kind, a.Value)
+				p.missing(m, ccf.PlaceIn("", "macro", m.ID, ""), i+1, kind, a.Value)
 			}
 		}
 	}
