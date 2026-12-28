@@ -34,6 +34,7 @@ func (f *ng) traits() Traits {
 		MaxPlace:           f.maxPlace(),
 		OneLine:            f.neo(),
 		PressedNeedsNormal: true,
+		Scripts:            f.pro41(),
 	}
 }
 

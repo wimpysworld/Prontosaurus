@@ -13,9 +13,9 @@
 //
 // To edit a configuration, change the value of the position, the size, the font,
 // a colour or the alignment of an Item, or Hidden or a value of a Timer, or call
-// SetText, SetActions, SetAction or an operation that adds, copies, moves or
-// deletes a part. Encode writes no other change. A new record never has an
-// Element or an ID.
+// SetText, SetActions, SetAction, SetScript or an operation that adds, copies,
+// moves or deletes a part. Encode writes no other change. A new record never has
+// an Element or an ID.
 //
 // The ControlPanelSettings of version 4.1 can hold a Wi-Fi key in clear text. No
 // error or diagnostic quotes them. Do not print File.XML, File.Root or an Element.
@@ -199,6 +199,7 @@ type Item struct {
 	Items            []Ref[Item] // The items of a frame.
 	NoFill           bool        // The page shows through a panel. Only version 4.1 has it.
 	System           bool        // A system function (GID) takes the place of the actions.
+	Script           string      // Buttons of version 4.1 only. It has its stored line ends.
 }
 
 // Key kinds, which are the names of the elements.
@@ -227,6 +228,7 @@ type Page struct {
 	Hidden Value[bool]
 	Items  []Ref[Item]
 	Next   Ref[Page]
+	Script string // As for an item.
 }
 
 // Device is a MODULE record.

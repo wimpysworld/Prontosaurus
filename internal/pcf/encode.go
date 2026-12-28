@@ -244,6 +244,7 @@ func (w *writer) record(r any, e *Element) {
 		setRefs(w, e, "Bitmap", r.Bitmaps, "Bitmaps")
 		setRef(w, e, "Label", r.Label, "Strings")
 		setRef(w, e, "ActionList", r.ActionList, "ActionLists")
+		w.script(r)
 		setRefs(w, e, "Item", r.Items, "Items")
 	case *Key:
 		if r.Kind == "" {
@@ -255,6 +256,7 @@ func (w *writer) record(r any, e *Element) {
 		setRef(w, e, "KeyActionList", r.ActionList, "ActionLists")
 	case *Page:
 		setRef(w, e, "Name", r.Name, "Strings")
+		w.script(r)
 		w.hidden(e, r.Hidden.Value)
 		setRefs(w, e, "Item", r.Items, "Items")
 		setRef(w, e, "Next", r.Next, "Pages")

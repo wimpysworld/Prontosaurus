@@ -172,6 +172,7 @@ func (d *decoder) file(f *File, members map[string]*Member) {
 	}
 	d.roots(f)
 	d.pro41Extenders(f)
+	f.readScripts()
 	d.checkCycles(f)
 }
 

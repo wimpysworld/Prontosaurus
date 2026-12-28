@@ -2,6 +2,7 @@ package document
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -103,4 +104,54 @@ func (f *ng) keyFields(device ID, list int) []Field {
 		field = field.fixed("You cannot change this, because it is the key of the system device.")
 	}
 	return []Field{field}
+}
+
+// scriptOwner returns the button or the page of version 4.1 that a part selects, or
+// nil. No other part can have a script there.
+func (f *ng) scriptOwner(p Part, list int) (owner any, text string) {
+	if !f.pro41() || list > 0 {
+		return nil, ""
+	}
+	switch r := p.Record().record.(type) {
+	case *pcf.Item:
+		if r.Kind == pcf.ItemButton {
+			return r, r.Script
+		}
+	case *pcf.Page:
+		return r, r.Script
+	}
+	return nil, ""
+}
+
+func (f *ng) script(p Part, list int) (storedScript, bool) {
+	owner, text := f.scriptOwner(p, list)
+	return storedScript{text: text}, owner != nil
+}
+
+func (f *ng) cannotScript(p Part, list int) string {
+	if f.locked != "" {
+		return "The file is read-only, because " + f.locked + "."
+	}
+	owner, _ := f.scriptOwner(p, list)
+	return f.file.CannotScript(owner)
+}
+
+func (f *ng) setScript(p Part, list int, text string) (changes, error) {
+	owner, _ := f.scriptOwner(p, list)
+	undo, err := f.file.SetScript(owner, text)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.file.Full(); err != nil {
+		changes(undo).back()
+		return nil, err
+	}
+	return undo, nil
+}
+
+func (f *ng) setLibrary(device, library ID, name string, data []byte) (changes, error) {
+	if f.pro41() {
+		return nil, errors.New("a file of version 4.1 holds no libraries")
+	}
+	return f.withoutScripts.setLibrary(device, library, name, data)
 }
