@@ -17,6 +17,7 @@ const (
 	cmdSave
 	cmdSaveAs
 	cmdRemote
+	cmdMerge
 	cmdImportCodes
 	cmdExportCodes
 	cmdImportGallery
@@ -113,6 +114,7 @@ var commands = [commandCount]command{
 	cmdSaveAs:        {text: "Save As…", keys: []chord{{primary: true, shift: true, key: ebiten.KeyS}}},
 	cmdRemote:        {text: "Remote Model…"},
 	cmdConfig:        {text: "Configuration Properties"},
+	cmdMerge:         {text: "Merge Devices from File…"},
 	cmdImportCodes:   {text: "Import Code List…"},
 	cmdExportCodes:   {text: "Export Code List…"},
 	cmdImportGallery: {text: "Import Gallery…"},
@@ -207,7 +209,8 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdSave, rule: true},
 		{id: cmdSaveAs},
 		{id: cmdRemote},
-		{id: cmdImportCodes, rule: true},
+		{id: cmdMerge, rule: true},
+		{id: cmdImportCodes},
 		{id: cmdExportCodes},
 		{id: cmdImportGallery},
 		{id: cmdExportGallery},

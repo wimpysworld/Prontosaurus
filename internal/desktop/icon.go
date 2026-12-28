@@ -176,6 +176,7 @@ var icons = map[string]func(line, solid *vector.Path){
 			roundRect(l, at[0], at[1], 5, 5, 1)
 		}
 	},
+	"merge":  func(l, _ *vector.Path) { sketch(l, "M2.5 4.5h4L9 8h4.5M2.5 11.5h4L9 8M11 5.5 13.5 8 11 10.5") },
 	"import": func(l, _ *vector.Path) { sketch(l, "M8 2v8M5 7l3 3 3-3M2.5 11v2.5h11V11") },
 	"export": func(l, _ *vector.Path) { sketch(l, "M8 10V2M5 5l3-3 3 3M2.5 11v2.5h11V11") },
 	"script": func(l, _ *vector.Path) {

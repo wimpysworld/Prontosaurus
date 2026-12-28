@@ -94,7 +94,8 @@ type window struct {
 	listed     problemSource // What problems shows.
 	menu       menu          // The models, the parts to add, or the commands for a line of the tree.
 	question   question
-	modal      modal // Shows question.
+	merge      merge
+	modal      modal // Shows question or merge.
 	quit       bool
 
 	left, right           int // The widths that the person wants, in the pixels of the design.
@@ -117,7 +118,7 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteString(w.notice.title)
 	k.WriteString(w.notice.text)
 	k.WriteBool(w.listOpen)
-	k.WriteBool(w.question.waits())
+	k.WriteBool(w.waits())
 	for _, f := range w.recent {
 		k.WriteString(f.Path)
 		k.WriteBool(f.missing)
@@ -203,7 +204,12 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.canvas.strip.actions, w.canvas.strip.ring = &w.actions, w.ring
 	w.menu.back = w.back
 	w.buildQuestion()
-	w.modal.set(&w.question, w.question.waits())
+	w.buildMerge()
+	var dialog guigui.Widget = &w.question
+	if w.merge.waits() {
+		dialog = &w.merge
+	}
+	w.modal.set(dialog, w.waits())
 	a.AddWidget(&w.modal) // Above all else.
 	return nil
 }
@@ -656,7 +662,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		w.ring = false
 	}
-	if w.question.waits() {
+	if w.waits() {
 		w.menu.hide()
 		w.bar.menu.hide()
 	} else if stops := w.stops(); slices.ContainsFunc(stops, c.IsFocusedOrHasFocusedDescendant) {
@@ -781,6 +787,8 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		return commandState{off: len(d.Remotes()) == 0}
 	case cmdImportCodes, cmdExportCodes:
 		return w.codeListState(id == cmdImportCodes)
+	case cmdMerge:
+		return commandState{off: !file || d.ReadOnly() != "", why: w.whyNot("")}
 	case cmdImportGallery:
 		return commandState{off: !file, why: w.whyNot("")}
 	case cmdExportGallery:
@@ -903,6 +911,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.saveFile(true, func() {})
 	case cmdRemote:
 		w.askRemote(w.status.remote)
+	case cmdMerge:
+		w.mergeFile()
 	case cmdImportCodes:
 		w.importCodes()
 	case cmdExportCodes:

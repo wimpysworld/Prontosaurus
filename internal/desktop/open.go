@@ -164,13 +164,16 @@ func (w *window) exportFile(chooser *dialog.FileBuilder, write func(path string)
 	})
 }
 
-// busy reports whether a file is on its way or a question waits for an answer.
+// busy reports whether a file is on its way or a dialog waits for an answer.
 // No other request can start until then.
-func (w *window) busy() bool { return w.loading != nil || w.question.waits() }
+func (w *window) busy() bool { return w.loading != nil || w.waits() }
+
+// waits reports whether a dialog is open.
+func (w *window) waits() bool { return w.question.waits() || w.merge.waits() }
 
 // load runs find and then use with the path that it returns, away from the
 // goroutine of the window. Tick collects the result. The verb is "open",
-// "import", "export" or "save", for messages.
+// "import", "merge", "export", "read", "write" or "save", for messages.
 func (w *window) load(verb string, find func() (string, error), use func(path string) (func(), error)) {
 	if w.busy() {
 		return
@@ -210,7 +213,7 @@ func notFound(verb string, err error) notice {
 	switch verb {
 	case "open":
 		n.text = "Drop a configuration file on this window instead."
-	case "import":
+	case "import", "merge":
 		n.text = "The configuration does not change."
 	case "export":
 		n.text = "Nothing is exported."
