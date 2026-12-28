@@ -38,8 +38,7 @@ func PlacePage(p *pcf.Page, area image.Rectangle) []Control {
 			case seen[i] || framed && onPage[i]:
 			default:
 				seen[i] = true
-				at, size := i.Position.Value, i.Size.Value
-				bounds := image.Rect(at.X, at.Y, at.X+size.Width, at.Y+size.Height)
+				bounds := i.Bounds()
 				placed = append(placed, Control{Item: i, Bounds: bounds, Visible: bounds.Intersect(area)})
 			}
 		}

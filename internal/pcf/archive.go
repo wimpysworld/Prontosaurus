@@ -15,9 +15,9 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 )
 
-// maxImageSide allows for more than the 240x320 screen, the size of the largest
-// real image.
-const maxImageSide = 640
+// maxImageSide allows for more than the screen, because real iPronto files have
+// images of 1024x768.
+const maxImageSide = 1024
 
 // commentForm also accepts the line ends of Windows, and no line end after the
 // version, as the samples of the vendor editors have them.
