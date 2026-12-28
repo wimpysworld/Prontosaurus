@@ -44,10 +44,11 @@ func (viewOnly) radio(ID) (Radio, bool)           { return Radio{}, false }
 func (viewOnly) setRadioExtender(ID, int) changes { return nil }
 func (viewOnly) setChannel(int) changes           { return nil }
 
-func (viewOnly) timerFields(ID) []Field                        { return nil }
-func (viewOnly) systemFields() []Field                         { return nil }
-func (viewOnly) cannotAddTimer(Part) string                    { return "This file cannot change." }
-func (viewOnly) addTimer(time.Time, Part) (ID, changes, error) { return ID{}, nil, nil }
+func (viewOnly) timerFields(ID) []Field                              { return nil }
+func (viewOnly) systemFields() []Field                               { return nil }
+func (viewOnly) cannotAddTimer(Part) string                          { return "This file cannot change." }
+func (viewOnly) addTimer(time.Time, Part) (ID, changes, error)       { return ID{}, nil, nil }
+func (viewOnly) dress(ID, image.Image, image.Image) (changes, error) { return nil, nil }
 
 // The rest is about controls.
 
@@ -59,6 +60,7 @@ func (viewOnly) sizeFixed(ID) bool                       { return false }
 func (viewOnly) imageSized(ID) bool                      { return false }
 func (viewOnly) kindWord(ID) string                      { return "control" }
 func (viewOnly) sizeNote(ID) string                      { return "" }
+func (viewOnly) points(ID) int                           { return 0 }
 func (viewOnly) image(ID, bool) ID                       { return ID{} }
 func (viewOnly) imageText(ID, bool) string               { return "" }
 func (viewOnly) picture(ID, bool) (image.Image, error)   { return nil, errNoImage }

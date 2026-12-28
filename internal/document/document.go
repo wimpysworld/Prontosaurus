@@ -125,6 +125,7 @@ type format interface {
 	encode() ([]byte, error)
 
 	looks
+	galleryFormat
 }
 
 // Traits holds the fixed facts of a format that the window shows.

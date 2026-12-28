@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/mcf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/xcf"
@@ -186,6 +187,9 @@ func (f *project) draw(p ID, _ []panel.Control, _ bool) *image.RGBA {
 }
 
 func (f *project) outline() *panel.Outline { return panel.TSU9200Remote }
+
+// screen names one that no gallery item has.
+func (f *project) screen() gallery.Screen { return "colour and 176 × 220 pixels" }
 
 func (f *project) name(record ID) string {
 	switch r := record.record.(type) {

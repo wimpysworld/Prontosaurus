@@ -107,6 +107,8 @@ func (f *professional) setAlignment(control ID, i int) changes {
 	return replace(&lookIn(control).Label.Alignment.Value, professionalAlignments[i])
 }
 
+func (f *professional) points(control ID) int { return lookIn(control).Label.FontSize.Value }
+
 func (f *professional) screenText() string {
 	size := f.area(nil).Size()
 	return fmt.Sprintf("%d × %d pixels, colour", size.X, size.Y)
