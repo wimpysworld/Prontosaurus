@@ -302,10 +302,19 @@ func (w *writer) action(a *Action, e *Element) {
 	case "":
 		w.texts(a, e)
 	case ActionIRCode:
-		e = e.Child("IRCODE").Child(a.Kind)
-		name := "Name"
-		if e.Child(name) == nil {
-			name = "Label" // Version 001.000.
+		if code := e.Child("IRCODE"); code != nil {
+			e = code
+		}
+		e = e.Child(a.Kind)
+		if strings.TrimSpace(w.file.oldText(e, "Code")) != a.Code.Value {
+			w.pro41Refuse("a new infrared code")
+			w.value(e, "Code", a.Code.Value)
+		}
+		name := w.file.codeName()
+		for _, old := range []string{"Label", "Name"} { // Decode prefers Name too.
+			if e.Child(old) != nil {
+				name = old
+			}
 		}
 		setRef(w, e, name, a.Name, "Strings")
 	case ActionDatabaseCode:
@@ -324,10 +333,10 @@ func (w *writer) apply(s Span) ([]byte, error) {
 	return text, prefixed(err)
 }
 
-// order holds the elements of a control, of the ITEM around it, of settings, of a
-// timer, of UserCF and of a KEY, each in the order of real files.
+// order holds the elements of an IR code, of a control, of the ITEM around it, of
+// settings, of a timer, of UserCF and of a KEY, each in the order of real files.
 var order = []string{
-	"StartTime", "StopTime", "StartDate", "RepeatEndDate", "RepeatEndDateUsed", "RepeatRate", "RepeatDays",
+	"Duration", "Code", "StartTime", "StopTime", "StartDate", "RepeatEndDate", "RepeatEndDateUsed", "RepeatRate", "RepeatDays",
 	"Position", "Dimension", "Hidden", "Name", "FirstPage", "Item", "Next", "ModuleExtData",
 	"TextColor", "BGColor", "TextColorPressed", "BGColorPressed", "Font", "Bitmap", "BitmapNormal", "BitmapPressed",
 	"Label", "UDP_FunctionID", "ActionList", "KeyActionList", "Key",
@@ -563,12 +572,23 @@ func (w *writer) actionContent(a *Action) string {
 		device, target = refID(w, a.Device, "Modules"), refID(w, a.Page, "Pages")
 	case ActionKeyAlias:
 		device = refID(w, a.Device, "Modules")
+	case ActionIRCode:
+		target = refID(w, a.Name, "Strings")
 	}
 	return w.file.actionContent(a, device, target)
 }
 
-// actionContent returns the content of an ACTION that SetAction can write, and
-// an empty string for any other kind. The target is the id of a button or page.
+// codeName returns the element for the name of an IR code.
+func (f *File) codeName() string {
+	if f.Variant.older() {
+		return "Label"
+	}
+	return "Name"
+}
+
+// actionContent returns the content of an ACTION that SetAction can write or of a
+// new IR code, and an empty string for any other kind. The target is the id of a
+// button, a page or the name of an IR code.
 func (f *File) actionContent(a *Action, device, target int) string {
 	var line string
 	switch {
@@ -576,6 +596,11 @@ func (f *File) actionContent(a *Action, device, target int) string {
 		return fmt.Sprintf("<%s>%d</%[1]s>", pro41Delay, a.Delay.Value)
 	case a.Kind == ActionDelay:
 		return fmt.Sprintf("<Delay>%d</Delay>", a.Delay.Value)
+	case a.Kind == ActionIRCode:
+		if a.Name.Element != nil || a.Name.Target != nil {
+			line = fmt.Sprintf("<%s id=\"%d\"/>\n", f.codeName(), target)
+		}
+		return "<IRCODE>\n<BASICIRCODE>\n<Duration>\n<WhilePressed/></Duration>\n<Code>" + a.Code.Value + "</Code>" + line + "</BASICIRCODE>\n</IRCODE>"
 	case a.Device.Target == nil:
 		return ""
 	case a.Kind == ActionButtonAlias && a.Button.Target != nil:

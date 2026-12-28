@@ -13,6 +13,7 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/sif"
 )
 
 // ng is a Pronto NG, a ProntoNEO or an iPronto file. A page there has the role of a panel.
@@ -113,9 +114,32 @@ func (f *ng) sizeFixed(control ID) bool {
 
 func (f *ng) imageSized(control ID) bool { return f.sizeFixed(control) }
 
-// The form offers no Pronto Hex for a Pronto NG file.
-func (f *ng) setCommand(ID, int, Step, string) (changes, error) {
-	return nil, errors.ErrUnsupported
+// setCommand keeps the duration of an IR code. An action of another kind becomes
+// a new IR code.
+func (f *ng) setCommand(list ID, i int, s Step, hex string) (changes, error) {
+	switch {
+	case f.neo():
+		return nil, errNEOCode
+	case f.pro41():
+		return nil, errProfessionalCode
+	}
+	// This also keeps a code that has no Pronto Hex.
+	if old := f.steps(list)[i]; old.Kind == KindIRCode && strings.EqualFold(strings.Join(strings.Fields(hex), " "), old.CodeHex()) {
+		return nil, nil
+	}
+	if why := s.CodeLock(); why != "" {
+		return nil, errors.New(strings.TrimSuffix(why, "."))
+	}
+	code, err := sif.FromHex(hex)
+	if err != nil {
+		return nil, err
+	}
+	if s.page.Kind == "" {
+		s.page.Kind, s.name = pcf.ActionIRCode, string(pageText(s.CodeName()))
+	}
+	s.page.Code.Value = pcf.CodeText(code)
+	_, undo := f.setStep(list, i, s)
+	return undo, nil
 }
 
 func (f *ng) list(owner ID, index int) ID {
@@ -172,10 +196,13 @@ func (f *ng) keyList(device ID, object any) int {
 }
 
 func (f *ng) kinds(ID, int) (kinds []Kind, names []string) {
-	kinds = []Kind{KindWait, KindButton, KindKey, KindPanel}
-	names = []string{"Wait", "Press a button", "Press a key", "Go to a page"}
-	if f.ipronto() || f.pro41() { // No real file shows how an action names a hard key.
-		return []Kind{KindWait, KindButton, KindPanel}, []string{names[0], names[1], names[3]}
+	kinds = []Kind{KindIRCode, KindWait, KindButton, KindKey, KindPanel}
+	names = []string{"Send an IR code", "Wait", "Press a button", "Press a key", "Go to a page"}
+	switch {
+	case f.ipronto(), f.pro41(): // No real file shows how an action names a hard key.
+		return []Kind{KindWait, KindButton, KindPanel}, []string{names[1], names[2], names[4]}
+	case f.neo():
+		return kinds[1:], names[1:]
 	}
 	return kinds, names
 }
@@ -190,7 +217,11 @@ func (f *ng) stepNote(list ID) string {
 func (f *ng) steps(list ID) []Step {
 	var all []Step
 	for _, r := range pageSteps(list) {
-		all = append(all, pageStep(r.Target))
+		s := pageStep(r.Target)
+		if f.neo() || f.pro41() {
+			s = neoStep(s)
+		}
+		all = append(all, s)
 	}
 	return all
 }
@@ -215,11 +246,15 @@ func (f *ng) setPageSteps(list ID, steps []pcf.Ref[pcf.Action]) changes {
 }
 
 func (f *ng) insertStep(list ID, i int, s Step) (int, changes) {
-	if f.isFull(list) {
+	if s.Kind == KindIRCode && !s.HasCode() || f.isFull(list) {
 		return i, nil
 	}
 	a := s.pageAction()
-	return i, f.setPageSteps(list, slices.Insert(slices.Clone(pageSteps(list)), i, pcf.Ref[pcf.Action]{Target: &a}))
+	added, undo := &a, changes(nil)
+	if s.page.Kind != "" {
+		added, undo = f.file.CopyAction(s.page, []byte(s.name))
+	}
+	return i, append(undo, f.setPageSteps(list, slices.Insert(slices.Clone(pageSteps(list)), i, pcf.Ref[pcf.Action]{Target: added}))...)
 }
 
 func (f *ng) removeStep(list ID, i int) changes {
@@ -232,8 +267,17 @@ func (f *ng) moveStep(list ID, from, to int) (int, changes) {
 
 func (f *ng) setStep(list ID, i int, s Step) (int, changes) {
 	all := f.steps(list)
-	if len(all) == 0 || s == all[i] {
+	if len(all) == 0 || s == all[i] || s.Kind == KindIRCode && !s.HasCode() {
 		return i, nil
+	}
+	if s.page.Kind != "" {
+		if s.Kind == KindIRCode && all[i].Kind == KindIRCode && (s.page.Record == pcf.Record{} || s.page.Record == all[i].page.Record) {
+			return i, f.file.SetCode(list.record.(*pageList), i, s.page.Code.Value, []byte(s.name))
+		}
+		copied, undo := f.file.CopyAction(s.page, []byte(s.name))
+		actions := slices.Clone(pageSteps(list))
+		actions[i].Target = copied
+		return i, append(undo, f.setPageSteps(list, actions)...)
 	}
 	undo := append(keepList(list), keep(pageSteps(list)[i].Target))
 	f.file.SetAction(list.record.(*pageList), i, s.pageAction())
@@ -340,6 +384,10 @@ func pageStep(a *pcf.Action) Step {
 	}
 	s.Device = idOf(a.Device.Target)
 	switch a.Kind {
+	case pcf.ActionIRCode:
+		s.Kind, s.code, s.page, s.name = KindIRCode, nil, *a, string(a.NameBytes())
+	case pcf.ActionDatabaseCode, pcf.ActionDeviceCode: // It cannot change, but it has a CodeLock.
+		s.page = *a
 	case pcf.ActionDelay:
 		s.Kind, s.Delay = KindWait, a.Delay.Value
 	case pcf.ActionButtonAlias:
@@ -352,8 +400,8 @@ func pageStep(a *pcf.Action) Step {
 	return s
 }
 
-// pageAction returns the step for a Pronto NG file. The form offers no other
-// kind there.
+// pageAction returns the step for a Pronto NG file, but not a code, which
+// CopyAction makes. The form offers no other kind there.
 func (s Step) pageAction() pcf.Action {
 	var a pcf.Action
 	a.Device.Target, _ = s.Device.record.(*pcf.Device)
@@ -392,7 +440,8 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 		}
 		return StepText{Icon: "signal", Verb: "Send an IR code without a name"}
 	case pcf.ActionDatabaseCode:
-		return StepText{"signal", "Send the database function", a.FunctionID.Value}
+	case pcf.ActionDeviceCode:
+		return StepText{Icon: "signal", Verb: "Send the database function of this control"}
 	case pcf.ActionButtonAlias:
 		if a.Button.Target == nil {
 			return textFor("link", "Press a missing button of", device)

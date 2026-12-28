@@ -17,6 +17,17 @@ import (
 
 func (f *ng) pro41() bool { return f.file.Variant.Family() == pcf.Pro41 }
 
+// ofProfessional reports whether a format is a Professional file of any version.
+func ofProfessional(f format) bool {
+	switch f := f.(type) {
+	case *professional:
+		return true
+	case *ng:
+		return f.pro41()
+	}
+	return false
+}
+
 // needsXCF refuses a Professional file with another extension, because a gallery
 // and a file of the vendor editor have the same archive comment.
 func needsXCF(path string) error {

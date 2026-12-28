@@ -110,6 +110,7 @@ type format interface {
 
 	radioFormat
 	timerFormat
+	codeFormat
 	scriptFormat
 
 	// Text for the window.

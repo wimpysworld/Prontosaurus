@@ -335,10 +335,7 @@ func (d *Document) selectedStep() (Step, error) {
 	if d.Step < 0 || d.Step >= len(all) {
 		return Step{}, errors.New("select an action first")
 	}
-	if all[d.Step].Kind < 0 {
-		return Step{}, errors.New("Prontosaurus cannot copy this kind of action yet") //nolint:staticcheck // It starts with a name.
-	}
-	return all[d.Step], nil
+	return all[d.Step], all[d.Step].cannotCopy()
 }
 
 // CanCopyStep returns why CopyStep and DuplicateStep would refuse the selected

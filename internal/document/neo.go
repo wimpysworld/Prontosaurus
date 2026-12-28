@@ -21,6 +21,8 @@ const (
 	neoTop = 21
 )
 
+var errNEOCode = errors.New("Prontosaurus cannot write a new infrared code in this kind of file yet") //nolint:staticcheck // It starts with a name.
+
 var neoFonts = []pcf.Font{{Name: "STANDARD", Size: 8}, {Name: "STANDARD", Size: 10}, {Name: "STANDARD", Size: 12}}
 
 var iprontoFonts = append(slices.Clone(pageFonts), pcf.Font{Name: "STANDARD", Size: 18}, pcf.Font{Name: "STANDARD", Size: 20})
@@ -117,6 +119,19 @@ func (d *Document) CannotAddDevice() string {
 		return f.file.CannotAddDevice()
 	}
 	return ""
+}
+
+// neoStep changes a step so that the document only moves, copies or deletes it. It
+// does so for the infrared codes of version 4.1 too.
+// The function of a database code is in the record of its button or key.
+func neoStep(s Step) Step {
+	switch s.page.Kind {
+	case pcf.ActionIRCode:
+		s.Kind = -1
+	case pcf.ActionDatabaseCode:
+		s.page.Kind = pcf.ActionDeviceCode
+	}
+	return s
 }
 
 // checkNEOLabel refuses a label that the remote cannot show. Its font has no

@@ -427,6 +427,7 @@ func (d *decoder) action(a *Action) {
 		case ActionDatabaseCode:
 			a.FunctionID = value(d, e, "UDP_FunctionID", parseText)
 			a.Settings = ref(d, e, "ModuleExtData", d.settings)
+		case ActionDeviceCode:
 		case ActionButtonAlias, ActionJump, ActionKeyAlias:
 			a.Device = ref(d, e, "ModuleRef", d.devices)
 			a.Button = ref(d, e, "ButtonRef", d.items)

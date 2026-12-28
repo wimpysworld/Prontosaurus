@@ -38,6 +38,8 @@ func (viewOnly) copyControls(Part, []ID, image.Point) ([]ID, changes, error) { r
 
 func (viewOnly) paste(any, Part, []image.Point) ([]ID, int, changes, error) { return nil, 0, nil, nil }
 
+func (viewOnly) addCodes(ID, []namedCode) (Part, changes, error) { return Part{}, nil, nil }
+
 func (viewOnly) radio(ID) (Radio, bool)           { return Radio{}, false }
 func (viewOnly) setRadioExtender(ID, int) changes { return nil }
 func (viewOnly) setChannel(int) changes           { return nil }

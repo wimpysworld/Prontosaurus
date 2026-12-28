@@ -533,3 +533,7 @@ func (f *professional) addTimer(time.Time, Part) (ID, changes, error) {
 }
 
 var errProfessionalCode = errors.New("Prontosaurus cannot read or write the codes of a Professional file yet") //nolint:staticcheck // It starts with a name.
+
+func (f *professional) addCodes(ID, []namedCode) (Part, changes, error) {
+	return Part{}, nil, errProfessionalCode
+}

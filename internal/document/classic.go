@@ -1,6 +1,7 @@
 package document
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -670,6 +671,9 @@ func (f *classic) setCommand(list ID, i int, s Step, hex string) (changes, error
 	// This also keeps a code that the parser refuses.
 	if old.IRCode != nil && strings.EqualFold(strings.Join(strings.Fields(hex), " "), ccf.FormatProntoHex(old.IRCode.Data)) {
 		return nil, nil
+	}
+	if why := s.CodeLock(); why != "" {
+		return nil, errors.New(strings.TrimSuffix(why, "."))
 	}
 	data, err := ccf.ParseProntoHex(hex)
 	if err != nil {
