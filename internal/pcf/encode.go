@@ -224,8 +224,11 @@ func (w *writer) encode() ([]byte, error) {
 		if t == nil {
 			continue
 		}
-		if e.Name == "UserTimers" && len(f.Timers) == 0 && len(e.Children) > 0 {
-			w.cut(e, f.Root.Content.Offset) // No real file has an empty one.
+		// No real file has an empty table of timers. A record with an unknown
+		// meaning stays, so its table stays too.
+		unknown := slices.ContainsFunc(e.Children, func(r *Element) bool { return r.Name != t.record })
+		if e.Name == "UserTimers" && len(f.Timers) == 0 && len(e.Children) > 0 && !unknown {
+			w.cut(e, f.Root.Content.Offset)
 			continue
 		}
 		for _, r := range e.Children {
