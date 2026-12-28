@@ -310,6 +310,7 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.group(first, "", func() {
 			v.buildFirst(part, key)
 			v.buildSettings(part, d.TimerFields())
+			v.buildSettings(part, partFields(d, document.InFirst))
 		})
 	}
 	if fields := d.SystemFields(); part == (document.Part{}) && len(fields) > 0 {
@@ -335,7 +336,7 @@ func (v *form) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.group("Sending", "", func() { v.factsOf(d, document.InSending) })
 	}
 	v.steps.shown = false
-	if list := d.ShownActions(); !button.IsZero() || !device.IsZero() && !list.IsZero() {
+	if list := d.ShownActions(); !list.IsZero() && (!button.IsZero() || !device.IsZero()) {
 		n, ends := len(d.Steps(list)), d.TimerActions()
 		if len(ends) > 0 {
 			n = ends[0] + ends[1]
@@ -657,6 +658,10 @@ func (v *form) buildImage(control document.ID, name, text string, i int) {
 
 // buildSending shows how a device sends, and the radio channel of the file.
 func (v *form) buildSending(device document.ID, radio document.Radio) {
+	if len(radio.Channels) == 0 {
+		v.buildExtender(device, radio)
+		return
+	}
 	d, ways := v.doc, [...]string{"Infrared", "RF extender"}
 	way := min(radio.Extender, 1)
 	if locked := d.ReadOnly() != ""; locked || radio.Reason != "" {
@@ -721,6 +726,28 @@ func (v *form) buildSending(device document.ID, radio document.Radio) {
 		v.note("All devices of this file use this channel.", theme.subtle)
 	}
 	v.factsOf(d, document.InSending)
+}
+
+// buildExtender shows the extender of a device that has no radio channel.
+func (v *form) buildExtender(device document.ID, radio document.Radio) {
+	d := v.doc
+	if locked := d.ReadOnly() != ""; locked {
+		v.fact("Extender", radio.Extenders[radio.Extender], locked)
+	} else {
+		v.extender.set(radio.Extenders, radio.Extender, func(i int) {
+			if d.Settled() {
+				d.SetRadioExtender(device, i)
+			}
+		})
+		v.picker("Extender", &v.extender)
+	}
+	v.buildSettings(d.Part(), partFields(d, document.InSending))
+	v.factsOf(d, document.InSending)
+}
+
+// partFields returns the settings of the selection that belong to a group.
+func partFields(d *document.Document, in document.Group) []document.Field {
+	return slices.DeleteFunc(d.PartFields(), func(f document.Field) bool { return f.In != in })
 }
 
 // track is the ground of a choice of one.

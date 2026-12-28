@@ -74,7 +74,10 @@ func (d *Document) HasPassword() bool {
 }
 
 func (f *professional) traits() Traits {
-	return Traits{PanelWord: "page", MaxSize: math.MaxInt16, MaxPlace: math.MaxInt16, PressedNeedsNormal: true, Scripts: true}
+	return Traits{
+		PanelWord: "page", OwnerWord: "activity", FrameWord: "panel",
+		MaxSize: math.MaxInt16, MaxPlace: math.MaxInt16, PressedNeedsNormal: true, Scripts: true,
+	}
 }
 
 func (f *professional) readOnly() string { return f.locked }
@@ -507,9 +510,11 @@ func (f *professional) deviceFields(d *xcf.Device) []Field {
 	const name = "Port"
 	lowest, highest := d.Ports()
 	if d.Port < lowest || d.Port > highest {
-		return append(fields, unknownField(name, FieldChoice, strconv.Itoa(d.Port)))
+		port := unknownField(name, FieldChoice, strconv.Itoa(d.Port))
+		port.In = InSending
+		return append(fields, port)
 	}
-	port := Field{Label: name, Kind: FieldChoice, Value: FieldValue{Chosen: d.Port - lowest}}
+	port := Field{Label: name, In: InSending, Kind: FieldChoice, Value: FieldValue{Chosen: d.Port - lowest}}
 	for n := lowest; n <= highest; n++ {
 		port.Options = append(port.Options, strconv.Itoa(n))
 	}

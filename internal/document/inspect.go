@@ -277,6 +277,8 @@ func (d *Document) SizeLocked() string {
 	switch {
 	case !slices.ContainsFunc(roots, d.SizeFixed):
 		return ""
+	case slices.ContainsFunc(roots, isGroup):
+		return "The items of a group set its size."
 	case len(roots) == 1:
 		return "The image sets the size of this " + d.format.kindWord(roots[0]) + "."
 	}

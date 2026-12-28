@@ -135,6 +135,9 @@ type Traits struct {
 	// A button cannot have a pressed image without a normal one.
 	PressedNeedsNormal bool
 	Scripts            bool // The parts can have scripts.
+	// OwnerWord and FrameWord name what the window calls a device with panels and a
+	// frame, or are empty for these two words.
+	OwnerWord, FrameWord string
 }
 
 // Row is a heading, a device, a panel or a timer in the tree. A timer is in Device.

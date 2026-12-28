@@ -14,6 +14,10 @@ import (
 // ErrChanged tells that Save found another content than the known one.
 var ErrChanged = ccf.ErrChanged
 
+// ErrName tells that a Professional file would get a name with which it does not
+// open again.
+var ErrName = errors.New("the name of a Professional file must end in .xcf")
+
 var (
 	errDamaged  = errors.New("the file is damaged")
 	errNotImage = errors.New("it is not a PNG or BMP image that Prontosaurus can read")
@@ -89,6 +93,8 @@ func saveText(err error) string {
 	switch {
 	case errors.Is(err, ccf.ErrCopy):
 		text = "The disk did not keep a correct copy, so the old file is unchanged. Save a copy on another disk."
+	case errors.Is(err, ErrName):
+		text = "The name of a Professional file must end in .xcf. Save it with such a name."
 	case errors.Is(err, ccf.ErrReadOnly):
 		text = "The file is read-only. Use Save As to save a copy."
 	case errors.Is(err, ccf.ErrNotRegular):

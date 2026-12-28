@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"errors"
 	"image"
 	"math"
@@ -90,20 +91,44 @@ func (s *steps) missing() string {
 		if !a.HasCode() {
 			return "Enter the Pronto Hex"
 		}
-	case document.KindButton, document.KindKey, document.KindDevice, document.KindPanel:
+	case document.KindButton, document.KindKey, document.KindDevice, document.KindPanel, document.KindFunction:
 		ids, _ := s.doc.Keys(a.Device)
 		switch {
 		case a.Device.IsZero():
-			return "Choose a device"
+			return s.chooseOwner()
 		case a.Kind == document.KindButton && a.Button.IsZero() && s.within.IsZero(), a.Kind == document.KindPanel && a.Panel.IsZero():
 			return "Choose a " + s.doc.Traits().PanelWord
 		case a.Kind == document.KindButton && a.Button.IsZero():
 			return "Choose a button"
 		case a.Kind == document.KindKey && !slices.Contains(ids, a.Key):
 			return "Choose a key"
+		case a.Kind == document.KindFunction && a.Function.IsZero():
+			return "Choose a function"
 		}
 	}
 	return ""
+}
+
+// chooseOwner names the device or the activity that the draft needs.
+func (s *steps) chooseOwner() string {
+	if s.ownerWord() == "activity" {
+		return "Choose an activity"
+	}
+	return "Choose a device"
+}
+
+// ownerWord returns what the draft has as its device: "device" or "activity".
+func (s *steps) ownerWord() string {
+	if s.draft.Kind == document.KindFunction {
+		return "device"
+	}
+	return cmp.Or(s.doc.Traits().OwnerWord, "device")
+}
+
+// locked reports whether the format refuses each change of a list.
+func (s *steps) locked(list document.ID) bool {
+	kinds, _ := s.doc.Kinds(list, 0)
+	return len(kinds) == 0
 }
 
 // unfinished returns the widget where the draft waits for a target, and what it
@@ -168,7 +193,7 @@ func (s *steps) insert(kind document.Kind) {
 	switch kind {
 	case document.KindIRCode:
 		next = &s.code.input
-	case document.KindButton, document.KindKey, document.KindDevice, document.KindPanel:
+	case document.KindButton, document.KindKey, document.KindDevice, document.KindPanel, document.KindFunction:
 		next = &s.device
 	}
 	if kinds, _ := d.Kinds(list, 0); next != nil && len(d.Steps(list)) == 0 && !slices.Contains(kinds, document.KindWait) {
@@ -201,7 +226,7 @@ func (s *steps) pickers() []*picker {
 	switch s.draft.Kind {
 	case document.KindButton:
 		return []*picker{&s.kind, &s.device, &s.panel, &s.target}
-	case document.KindKey:
+	case document.KindKey, document.KindFunction:
 		return []*picker{&s.kind, &s.device, &s.target}
 	case document.KindDevice:
 		return []*picker{&s.kind, &s.device}
@@ -218,7 +243,8 @@ func (s *steps) edits(w guigui.Widget) bool {
 
 func (s *steps) build(r *rows) {
 	d, list := s.doc, s.doc.ShownActions()
-	locked := d.ReadOnly() != ""
+	readOnly := d.ReadOnly() != ""
+	locked := readOnly || s.locked(list)
 	texts := d.StepTexts(list)
 	s.shown = !locked
 	starts := len(texts) == 0 && s.first == list && s.at.list == list
@@ -238,7 +264,7 @@ func (s *steps) build(r *rows) {
 			top := p.take(height)
 			p.put(none, image.Rect(p.left, top, p.right, top+height))
 		})
-		if !locked {
+		if !readOnly {
 			s.buildTools(r, false)
 		}
 		return
@@ -256,6 +282,9 @@ func (s *steps) build(r *rows) {
 	if locked {
 		s.list.at, s.list.foot, s.list.pick, s.list.move = -1, 0, func(int) {}, nil
 		r.list(&s.list)
+		if note := d.StepNote(list); note != "" && !readOnly {
+			r.remark("lock", note, theme.subtle, theme.subtle)
+		}
 		return
 	}
 	if at := (stepPosition{list, d.Step}); s.at != at {
@@ -351,7 +380,7 @@ func (s *steps) choices() []menuItem {
 	for i, kind := range kinds {
 		item := menuItem{text: names[i], act: func() { s.insert(kind) }}
 		switch kind {
-		case document.KindDevice, document.KindForward, document.KindBack, document.KindDown, document.KindUp:
+		case document.KindDevice, document.KindHome, document.KindForward, document.KindBack, document.KindDown, document.KindUp:
 			special = append(special, item)
 		default:
 			usual = append(usual, item)
@@ -480,7 +509,7 @@ func (s *steps) buildPickers() []string {
 		s.use(to.step)
 	})
 
-	devices, names := d.Devices()
+	devices, names := d.DevicesFor(draft.Kind)
 	s.device.set(names, slices.Index(devices, draft.Device), func(i int) {
 		s.within = document.ID{}
 		to := document.NewStep(draft.Kind)
@@ -488,9 +517,12 @@ func (s *steps) buildPickers() []string {
 		s.use(to)
 	})
 	panelWord := document.Capital(d.Traits().PanelWord)
-	labels := []string{"Action", "Device", panelWord, "Button"}
-	if draft.Kind == document.KindKey {
+	labels := []string{"Action", document.Capital(s.ownerWord()), panelWord, "Button"}
+	switch draft.Kind {
+	case document.KindKey:
 		labels = []string{"Action", "Device", "Key"}
+	case document.KindFunction:
+		labels = []string{"Action", "Device", "Function"}
 	}
 	if draft.Device.IsZero() {
 		s.panel.set(nil, -1, nil)
@@ -498,6 +530,15 @@ func (s *steps) buildPickers() []string {
 		return labels
 	}
 
+	if draft.Kind == document.KindFunction {
+		functions, names := d.Functions(draft.Device)
+		s.target.set(names, slices.Index(functions, draft.Function), func(i int) {
+			to := document.NewStep(draft.Kind)
+			to.Device, to.Function = draft.Device, functions[i]
+			s.use(to)
+		})
+		return labels
+	}
 	panels, names := d.Panels(draft.Device)
 	shown := draft.Panel
 	if draft.Kind == document.KindButton {
@@ -551,6 +592,9 @@ func isStepCommand(id commandID) bool {
 func (w *window) stepState(_ *guigui.Context, id commandID) commandState {
 	d := &w.doc
 	n, full := len(d.Steps(d.Actions())), !w.properties.form.steps.canInsert()
+	if id != cmdCopy && n > 0 && w.properties.form.steps.locked(d.Actions()) {
+		return commandState{off: true, why: w.whyNot(d.StepNote(d.Actions()))}
+	}
 	switch id {
 	case cmdCut, cmdCopy, cmdDuplicate:
 		if err := d.CanCopyStep(); err != nil {

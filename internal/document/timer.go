@@ -38,6 +38,7 @@ type FieldValue struct {
 // Professional file.
 type Field struct {
 	Label   string // No two fields of a selection have the same one.
+	In      Group
 	Kind    FieldKind
 	Value   FieldValue
 	Options []string

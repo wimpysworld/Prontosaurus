@@ -55,6 +55,12 @@ func (w *window) use(c document.Configuration) {
 		w.doc.SetRemote(settings.Load(w.settings).Models[path])
 	}
 	w.notice, w.refused = notice{}, nil
+	if w.doc.HasPassword() {
+		w.notice = notice{
+			level: 1, title: "This file holds a Wi-Fi password.",
+			text: "Anyone who has the file can read the password. Share the file only with people who can know it.",
+		}
+	}
 	w.message, w.heard = "", w.doc.Edits
 	w.remember()
 }
@@ -91,7 +97,7 @@ func dropped(files fs.FS) (string, error) {
 			return entry.AbsPath(), nil
 		}
 	}
-	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf, .pcf, .ncf, .icf or .mcf file."}}
+	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."}}
 }
 
 // importImage replaces one image of a control with a file that the person
@@ -221,7 +227,7 @@ func (w *window) finish(o loaded) {
 }
 
 func configurations(title string) *dialog.FileBuilder {
-	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf, *.ncf, *.icf, *.mcf)", "ccf", "CCF", "pcf", "PCF", "ncf", "NCF", "icf", "ICF", "mcf", "MCF").Filter("All files", "*")
+	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf, *.ncf, *.icf, *.xcf, *.mcf)", "ccf", "CCF", "pcf", "PCF", "ncf", "NCF", "icf", "ICF", "xcf", "XCF", "mcf", "MCF").Filter("All files", "*")
 }
 
 // choose returns a function that runs show, which shows the file chooser.

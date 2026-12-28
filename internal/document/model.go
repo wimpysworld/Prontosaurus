@@ -262,10 +262,18 @@ func (d *Document) limiting() (m model, chosen bool) {
 }
 
 // withSize adds a warning to what Validate found when the file is too large for
-// its remote. It is no fault, because a wrong choice must not prevent a save.
+// its remote, or when the file holds a password. Neither is a fault, because a
+// save must stay possible.
 func (d *Document) withSize(diagnostics []ccf.Diagnostic) []ccf.Diagnostic {
 	f, ok := d.format.(*classic)
 	if !ok {
+		if d.HasPassword() {
+			diagnostics = append(diagnostics, ccf.Diagnostic{
+				Path: "file", Message: "The file holds a Wi-Fi password in clear text.",
+				Text: "This file holds a Wi-Fi password.", Fix: "Share the file only with people who can know it.",
+				Place: ccf.WholeFile,
+			})
+		}
 		return diagnostics
 	}
 	m, chosen := d.limiting()

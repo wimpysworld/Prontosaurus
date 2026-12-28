@@ -55,6 +55,9 @@ func (w *window) save(another bool, known []byte, then func()) {
 		if to != path && !sameFile(to, path) {
 			known = nil // The file chooser asked before it returned the name of another file.
 		}
+		if isXCF(name) && !isXCF(to) {
+			return nil, document.ErrName
+		}
 		err := document.Save(data, to, known)
 		if errors.Is(err, document.ErrChanged) {
 			return func() { w.askReplace(then) }, nil
@@ -69,6 +72,8 @@ func (w *window) save(another bool, known []byte, then func()) {
 		}, err
 	})
 }
+
+func isXCF(path string) bool { return strings.EqualFold(filepath.Ext(path), ".xcf") }
 
 func sameFile(a, b string) bool {
 	x, err := os.Stat(a)

@@ -685,7 +685,9 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	file, shown := !d.File().IsZero(), showsRemote(d)
 	add := func(kind document.PartKind) commandState {
 		kinds, _ := d.Adds()
-		return commandState{off: !slices.Contains(kinds, kind), why: w.whyNot("Nothing can go in the selected item.")}
+		traits := d.Traits()
+		words := map[document.PartKind]string{document.PartDevice: traits.OwnerWord, document.PartPanel: traits.PanelWord, document.PartFrame: traits.FrameWord}
+		return commandState{off: !slices.Contains(kinds, kind), text: document.Capital(words[kind]), why: w.whyNot("Nothing can go in the selected item.")}
 	}
 	theme := func(t settings.Theme) commandState {
 		return commandState{checked: c.PreferredColorMode() == colorModes[t]}
@@ -757,11 +759,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	case cmdAddMacroGroup:
 		return add(document.PartMacroGroup)
 	case cmdAddPanel:
-		s := add(document.PartPanel)
-		if word := d.Traits().PanelWord; word != "" {
-			s.text = document.Capital(word)
-		}
-		return s
+		return add(document.PartPanel)
 	case cmdAddFrame:
 		return add(document.PartFrame)
 	case cmdAddButton:
@@ -770,7 +768,11 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 		why := d.CannotAddTimer()
 		return commandState{off: why != "", why: why}
 	case cmdAddAction:
-		return commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
+		s := commandState{off: !file || w.properties.form.doc == nil || !w.properties.form.steps.canInsert()}
+		if list := d.Actions(); s.off && !list.IsZero() {
+			s.why = d.StepNote(list)
+		}
+		return s
 	}
 	return w.arrangeState(id)
 }

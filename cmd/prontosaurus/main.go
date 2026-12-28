@@ -15,7 +15,7 @@ var version = "dev"
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: prontosaurus [--version] [file.ccf | file.pcf | file.ncf | file.icf | file.mcf]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: prontosaurus [--version] [file.ccf | file.pcf | file.ncf | file.icf | file.xcf | file.mcf]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
