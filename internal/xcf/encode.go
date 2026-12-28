@@ -226,7 +226,9 @@ func (w *writer) item(record *Element, i *Item) {
 	w.image(e, "DefaultImageId", i.DefaultImage)
 	w.script(e, i.Script)
 	w.actions(e, i.ListID, i.Actions)
-	list(w, record, ItemGroup, "Item", i.Items, w.item)
+	if i.Kind == ItemGroup { // Another kind can have a group beside it, which Decode does not read.
+		list(w, record, ItemGroup, "Item", i.Items, w.item)
+	}
 }
 
 func (w *writer) key(record *Element, k *Key) {

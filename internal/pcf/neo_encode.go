@@ -119,6 +119,14 @@ func (w *writer) encodeNEO() ([]byte, error) {
 	}
 	w.each(line, end, w.number)
 	w.each(line, end, w.write)
+	if w.added != "" { // One insertion, because <Bitmaps/> accepts only one.
+		e := f.Root.Child("Bitmaps")
+		at := e.Content.Offset
+		if n := len(e.Children); n > 0 {
+			at = e.Children[n-1].Offset + e.Children[n-1].Length
+		}
+		w.Insert(e, at, w.added)
+	}
 
 	home := f.Home.Target
 	// An iPronto file has no devicemodule.
@@ -281,12 +289,7 @@ func (w *writer) write(r any, at int) {
 		text = fmt.Sprintf(`<%s id="%d">%s</%[1]s>`, record, id, text)
 	}
 	if section == "Bitmaps" {
-		e := f.Root.Child(section)
-		at = e.Content.Offset
-		if n := len(e.Children); n > 0 {
-			at = e.Children[n-1].Offset + e.Children[n-1].Length
-		}
-		w.Insert(e, at, f.layout("\n\t\t\t")+text)
+		w.added += f.layout("\n\t\t\t") + text
 		return
 	}
 	w.Patch(Span{Offset: at}, f.layout("\t\t<"+section+">\n\t\t\t")+text+f.layout("\n\t\t</"+section+">\n"))

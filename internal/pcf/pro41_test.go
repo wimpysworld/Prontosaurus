@@ -1,6 +1,7 @@
 package pcf
 
 import (
+	"bytes"
 	"os"
 	"strings"
 	"testing"
@@ -62,5 +63,22 @@ func TestPro41KeyNotInMessage(t *testing.T) {
 		if strings.Contains(messages, key) {
 			t.Errorf("a message for a copy with a damaged key quotes the key")
 		}
+	}
+}
+
+// TestDatabaseCodeWithoutIRCODE catches a save that crashes when a database code is
+// directly in its ACTION.
+func TestDatabaseCodeWithoutIRCODE(t *testing.T) {
+	f := decodePro41(t)
+	text := strings.NewReplacer("<IRCODE>\n<MYDBCODE>", "<MYDBCODE>", "</MYDBCODE>\n</IRCODE>", "</MYDBCODE>").Replace(string(f.XML))
+	if text == string(f.XML) {
+		t.Fatal("the example has no database code")
+	}
+	data, err := f.archive([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(encoded(t, decoded(t, data)), data) {
+		t.Error("a save without an edit changed the file")
 	}
 }

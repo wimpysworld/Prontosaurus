@@ -25,6 +25,7 @@ type owner struct {
 	place  string // The same in plain words.
 	page   *Page  // The page that contains the control, if any.
 	action int    // The number of the action, from 1, or 0.
+	list   int    // 1 for the actions at the end of a timer, or 0.
 }
 
 // maxLabel keeps a path short when a damaged file has a very long name.
@@ -79,7 +80,7 @@ func (c *checker) report(s ccf.Severity, o owner, text, fix, format string, args
 	}
 	d := ccf.Diagnostic{
 		Severity: s, Object: o.object, Path: o.path, Message: fmt.Sprintf(format, args...),
-		Text: text, Fix: fix, Place: o.place, Action: o.action,
+		Text: text, Fix: fix, Place: o.place, Key: o.list, Action: o.action,
 	}
 	if o.action > 0 {
 		d.Place = fmt.Sprintf("%s, action %d", o.place, o.action)
@@ -162,6 +163,7 @@ func (c *checker) file(f *File) {
 		o := owner{}.child(t, "timer", t.Label, t.ID)
 		link(c, o, "string", t.Label)
 		c.list(o, t.Start)
+		o.list = 1
 		c.list(o, t.Stop)
 	}
 	// The file can hold records that no device uses.

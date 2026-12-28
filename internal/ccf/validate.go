@@ -51,7 +51,7 @@ type Diagnostic struct {
 	Text   string // The problem in plain words.
 	Fix    string // What the person can do.
 	Place  string // For example "TV › Main › Play".
-	Key    int    // The number of a hard key of a Classic device, from 1, or 0.
+	Key    int    // The number of a hard key of a Classic device, from 1, 1 for the end of a Pronto NG timer, or 0.
 	Action int    // The number of the action, from 1, or 0.
 	Within any    // What to select when Object has no place of its own, or nil.
 }
