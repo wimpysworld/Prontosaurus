@@ -9,7 +9,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -120,12 +119,7 @@ func (f *File) AddLibrary(a *Activity, name string, js []byte) ([]func(), error)
 		m = &Member{Name: "Libraries/" + name, Data: bytes.Clone(js)}
 		undo = append(undo, f.putMember(key, m))
 	}
-	last := uint64(0)
-	for _, l := range a.Libraries {
-		id, _ := strconv.ParseUint(l.ID, 10, 31) // Only a damaged file has another id.
-		last = max(last, id)
-	}
-	l := &Library{Record: Record{ID: strconv.FormatUint(last+1, 10)}, Member: m}
+	l := &Library{Record: Record{ID: f.newID("Script")}, Member: m}
 	l.FileName.Value = path.Base(m.Name)
 	return append(undo, put(&a.Libraries, append(slices.Clip(a.Libraries), l))), nil
 }
@@ -206,7 +200,8 @@ func (f *File) changedMembers() (deleted map[string]bool, added []*Member) {
 	return deleted, added
 }
 
-// libraries writes the list of an activity. It never changes a present entry.
+// libraries writes the list of an activity. A present entry changes only when a
+// copied activity gives it another id.
 func (w *writer) libraries(a *Activity) {
 	const name = "Includes"
 	kept := map[*Element]bool{}
@@ -215,6 +210,10 @@ func (w *writer) libraries(a *Activity) {
 	for _, l := range a.Libraries {
 		if l.Element != nil {
 			kept[l.Element] = true
+			if e := l.Element; l.ID != e.Attr("Id") {
+				start := Span{Offset: e.Offset, Length: e.Content.Offset - e.Offset}
+				w.Patch(start, w.attribute(e, w.stored(start), "Id", l.ID))
+			}
 			continue
 		}
 		if list == nil || !w.canChange(a.Element, name) {

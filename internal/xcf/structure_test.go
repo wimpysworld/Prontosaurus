@@ -54,3 +54,24 @@ func TestAddActivity(t *testing.T) {
 		}
 	}
 }
+
+// TestCopiedLibraryID catches two activities that have a library entry with the
+// same id after a copy, which no real file has.
+func TestCopiedLibraryID(t *testing.T) {
+	f, err := Decode(readExample(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.CopyActivity(f.Activities[1])
+	data, err := f.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err = Decode(data); err != nil {
+		t.Fatal(err)
+	}
+	old, got := f.Activities[1].Libraries, f.Activities[2].Libraries
+	if len(old) != 1 || len(got) != 1 || old[0].ID == got[0].ID || got[0].Member != old[0].Member {
+		t.Errorf("the activities have the libraries %v and %v, want two entries with their own ids and one file", old, got)
+	}
+}

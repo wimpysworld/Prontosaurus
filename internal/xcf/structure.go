@@ -356,6 +356,13 @@ func (c *copier) activity(old *Activity) *Activity {
 	a := *old
 	a.ID = c.file.newID("Activity")
 	c.made[old] = &a
+	a.Libraries = each(old.Libraries, func(old *Library) *Library {
+		l := *old
+		if l.ID != "" { // In real files, no two activities have an entry with the same id.
+			l.ID = c.file.newID("Script")
+		}
+		return &l
+	})
 	// The keys come first, because a linked button follows its key.
 	a.Keys = each(old.Keys, func(old *Key) *Key {
 		k := *old
