@@ -77,7 +77,7 @@ func (f *ng) importClassic(from *classic, chosen []*ccf.Device) (first Part, sum
 	}
 	for _, d := range chosen {
 		m.device(d)
-		if len(f.file.Items) > maxImport {
+		if m.full() {
 			return Part{}, summary, undo, errors.New("the file has no space for the controls of these devices. Choose fewer devices")
 		}
 	}
@@ -109,6 +109,10 @@ func (f *ng) importClassic(from *classic, chosen []*ccf.Device) (first Part, sum
 	}
 	return first, *s, undo, f.file.Full()
 }
+
+// full counts what stays behind too, so a small damaged file cannot fill the
+// memory with it.
+func (m *importer) full() bool { return len(m.to.file.Items)+len(m.summary.Left) > maxImport }
 
 func (m *importer) leave(place, what, why string) {
 	m.summary.Left = append(m.summary.Left, LeftBehind{place, what + " stays behind, because " + why + ".", true})
@@ -153,7 +157,7 @@ func (m *importer) device(old *ccf.Device) {
 			m.pages[p], m.home[p] = page, old
 		}
 		m.panel(old, p, page, place+" > "+label(textOf(p.Name)))
-		if len(m.to.file.Items) > maxImport { // The caller refuses the import.
+		if m.full() { // The caller refuses the import.
 			return
 		}
 	}
