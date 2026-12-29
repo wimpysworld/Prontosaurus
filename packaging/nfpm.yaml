@@ -26,6 +26,10 @@ contents:
     dst: /usr/share/icons/hicolor/scalable/apps/prontosaurus.svg
     file_info:
       mode: 0644
+  - src: packaging/70-prontosaurus.rules
+    dst: /usr/lib/udev/rules.d/70-prontosaurus.rules
+    file_info:
+      mode: 0644
 
 # The binary loads X11, GL and GTK at run time, so no tool finds those dependencies.
 overrides:

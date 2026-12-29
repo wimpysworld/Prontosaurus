@@ -41,6 +41,7 @@ pkgs.buildGoModule {
   + pkgs.lib.optionalString isLinux ''
     install -Dm644 packaging/prontosaurus.desktop -t "$out/share/applications"
     install -Dm644 pages/icon.svg "$out/share/icons/hicolor/scalable/apps/prontosaurus.svg"
+    install -Dm644 packaging/70-prontosaurus.rules -t "$out/lib/udev/rules.d"
   '';
   meta.mainProgram = "prontosaurus";
 }

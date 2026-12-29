@@ -133,25 +133,25 @@ type Remote struct {
 // Open opens the serial port with this name. It sends nothing. The log gets a
 // line for each event of the session.
 func Open(name string, log *Log) (*Remote, error) {
-	log.add("open %q at 115200 baud, 8N1, without flow control", name)
+	log.Add("open %q at 115200 baud, 8N1, without flow control", name)
 	port, err := openPort(name)
 	if err != nil {
-		log.add("the port did not open: %v", err)
+		log.Add("the port did not open: %v", err)
 		return nil, err
 	}
 	// The serial package does not set these lines when it opens a port, although
 	// its documentation says so. Linux and macOS do, but a driver can differ. A
 	// cable can take its power from them.
 	if err := port.SetDTR(true); err != nil {
-		log.add("cannot set DTR: %v", err)
+		log.Add("cannot set DTR: %v", err)
 	}
 	if err := port.SetRTS(true); err != nil {
-		log.add("cannot set RTS: %v", err)
+		log.Add("cannot set RTS: %v", err)
 	}
 	if bits, err := port.GetModemStatusBits(); err != nil {
-		log.add("cannot read CTS and DSR: %v", err)
+		log.Add("cannot read CTS and DSR: %v", err)
 	} else {
-		log.add("CTS is %t, DSR is %t", bits.CTS, bits.DSR)
+		log.Add("CTS is %t, DSR is %t", bits.CTS, bits.DSR)
 	}
 	return &Remote{port: port, log: log}, nil
 }
@@ -209,7 +209,7 @@ func portError(err error) error {
 
 // Close closes the port.
 func (r *Remote) Close() error {
-	r.log.add("close the port")
+	r.log.Add("close the port")
 	return r.port.Close()
 }
 
@@ -272,16 +272,16 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	unreadable := checkComplete(data)
 	check := checkComplete
 	if unreadable != nil {
-		r.log.add("the copy is complete, but it is not readable: %s", copyFault(unreadable))
+		r.log.Add("the copy is complete, but it is not readable: %s", copyFault(unreadable))
 		path = freeName(path)
 		// WriteChecked still compares the file with the data.
 		check = func([]byte) error { return nil }
 	}
 	if err := ccf.WriteChecked(path, data, nil, check); err != nil {
-		r.log.add("cannot save %q: %s", filepath.Base(path), saveFault(err))
+		r.log.Add("cannot save %q: %s", filepath.Base(path), saveFault(err))
 		return fmt.Errorf("classic: %w: %w", ErrSave, err)
 	}
-	r.log.add("saved %d bytes in %q", len(data), filepath.Base(path))
+	r.log.Add("saved %d bytes in %q", len(data), filepath.Base(path))
 	if unreadable != nil {
 		return &UnreadableError{path, unreadable}
 	}
@@ -293,12 +293,12 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 func (r *Remote) readAll(ctx context.Context, purpose string, progress func(done, total int)) (data []byte, err error) {
 	// The remote does not send a damaged block again, so a retry starts again.
 	for try := range backupTries {
-		r.log.add("%s, try %d of %d", purpose, try+1, backupTries)
+		r.log.Add("%s, try %d of %d", purpose, try+1, backupTries)
 		data, err = r.upload(ctx, progress)
 		if err == nil {
 			return data, nil
 		}
-		r.log.add("the try failed: %v", err)
+		r.log.Add("the try failed: %v", err)
 		if ctx.Err() != nil || errors.Is(err, ErrLost) {
 			break
 		}
@@ -396,7 +396,7 @@ func (r *Remote) query(ctx context.Context, command string, form *regexp.Regexp)
 		if err == nil {
 			break
 		}
-		r.log.add("%s: %v", command, err)
+		r.log.Add("%s: %v", command, err)
 		if ctx.Err() != nil || errors.Is(err, ErrLost) {
 			break
 		}
@@ -406,7 +406,7 @@ func (r *Remote) query(ctx context.Context, command string, form *regexp.Regexp)
 	}
 	match := form.FindStringSubmatch(reply)
 	if match == nil {
-		r.log.add("the reply does not have the expected form")
+		r.log.Add("the reply does not have the expected form")
 		return nil, fmt.Errorf("classic: %s: the reply %s is not valid", command, r.quote([]byte(reply)))
 	}
 	return match, nil
@@ -417,7 +417,7 @@ func (r *Remote) command(ctx context.Context, command string) error {
 	if err := r.wake(ctx); err != nil {
 		return err
 	}
-	r.log.add("send %q", command)
+	r.log.Add("send %q", command)
 	return r.send([]byte(command + "\r")...)
 }
 
@@ -440,22 +440,22 @@ func (r *Remote) wake(ctx context.Context) error {
 		} else if err := r.port.Break(breakTime); err != nil {
 			// Some adapters have no break. When the port is lost, the next signal
 			// finds that.
-			r.log.add("the port cannot send a break: %v", err)
+			r.log.Add("the port cannot send a break: %v", err)
 			continue
 		}
 		answer, skipped, err := r.awaitAnswer(ctx)
 		noise += skipped
 		if skipped > 0 {
-			r.log.add("other bytes after %s: %d", signal, skipped)
+			r.log.Add("other bytes after %s: %d", signal, skipped)
 		}
 		if errors.Is(err, errTimeout) {
-			r.log.add("no answer to %s", signal)
+			r.log.Add("no answer to %s", signal)
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		r.log.add("the answer to %s is %q", signal, answer)
+		r.log.Add("the answer to %s is %q", signal, answer)
 		r.wakeBytes = bytes
 		select {
 		case <-ctx.Done():
@@ -492,7 +492,7 @@ func (r *Remote) readReply(ctx context.Context, command string) (string, error) 
 		b, err := r.readByte(ctx, replyTime)
 		if err != nil {
 			if len(line) > 0 {
-				r.log.add("the reply has no end: %s", r.quote(line))
+				r.log.Add("the reply has no end: %s", r.quote(line))
 			}
 			return "", err
 		}
@@ -500,7 +500,7 @@ func (r *Remote) readReply(ctx context.Context, command string) (string, error) 
 			line = append(line, b)
 			continue
 		}
-		r.log.add("reply %s", r.quote(line))
+		r.log.Add("reply %s", r.quote(line))
 		// An echo ends with a CR only, so the reply follows it on the same line.
 		reply := strings.TrimLeft(string(line), answers+"\r")
 		reply = strings.TrimLeft(strings.TrimPrefix(reply, command), answers+"\r")

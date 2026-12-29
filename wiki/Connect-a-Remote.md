@@ -1,18 +1,20 @@
-Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it.
+Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it. On Linux, you can also identify a Pronto NG over USB.
 
 > [!IMPORTANT]
 > These functions are experimental. Nobody has tested them with a real remote. **Identify** and **Back Up** only read. **Write** replaces the whole configuration, and a write that fails can leave the remote without a usable one.
 
-## Which remotes work
+## Which remotes it is made for
 
-The function is made for the six Classic models: TS1000, TSU2000, TSU6000, RU890, RU940 and RU970. The published description of their protocol comes from one RU890.
+**Identify**, **Back Up** and **Write** are made for the six Classic models: TS1000, TSU2000, TSU6000, RU890, RU940 and RU970. The published description of their protocol comes from one RU890.
+
+On Linux, **Identify** is also made for the eight Pronto NG models with USB: TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and RU990. Prontosaurus cannot back up or write a Pronto NG yet. See [Identify a Pronto NG over USB](#identify-a-pronto-ng-over-usb).
 
 The other models do not work:
 
 - ProntoNEO models have a serial cable too, but their protocol is not known.
-- Pronto NG and Professional models connect with USB, and iPronto models connect with Wi-Fi. A USB to serial adapter cannot reach them.
+- Professional models connect with USB, and iPronto models connect with Wi-Fi. A USB to serial adapter cannot reach them.
 
-## Before you start
+## Before you start with a Classic remote
 
 You need the serial cable of the remote. If your computer has no serial port, you also need a USB to serial adapter. The [Remote Central FAQ](https://www.remotecentral.com/pronto/pfaq-b3.htm) shows how to make a cable, and reports that not every adapter works.
 
@@ -56,9 +58,54 @@ When the remote does not confirm the write, Prontosaurus cannot tell what the re
 
 If the remote does not answer, see [The remote does not answer](#the-remote-does-not-answer).
 
+## Identify a Pronto NG over USB
+
+This needs Linux and the USB cable of the remote. It only asks questions, and it changes nothing on the remote.
+
+1. Give your account [access to the remote](#access-to-a-pronto-ng). You do this one time.
+2. Turn the remote on and connect its USB cable to the computer.
+3. Close other programs that use the remote, such as a virtual machine with a Philips editor.
+4. Choose **Remote › Identify…**. The USB remotes are at the top of the list. The list shows the kind of screen, because only the remote itself knows its model.
+5. Choose the remote and select **Identify**. The window shows the model, a battery number, and the size of the configuration. For a colour model, it also shows the start address of the configuration.
+
+Nobody knows the scale of the battery number yet, so it is not a percentage.
+
+Nobody has seen a real reply of these remotes yet. Please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
+
+### Access to a Pronto NG
+
+Linux needs a rule that gives you access to the remote. Without the rule, the window says "You do not have permission to use" and the path of the remote.
+
+| System | What to do |
+| --- | --- |
+| Debian, Ubuntu, Fedora, Arch Linux | The package of Prontosaurus installs the rule. |
+| NixOS | Add the package to `services.udev.packages`, as below. |
+| Flatpak, or a build of your own | Install the rule yourself, as below. |
+
+After the rule is there, disconnect the remote and connect it again.
+
+On NixOS, add this to your configuration, where `prontosaurus` is the input of your flake for this repository. Then rebuild:
+
+```nix
+services.udev.packages = [
+  inputs.prontosaurus.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+```
+
+Do not use `services.udev.extraRules` for this rule. NixOS puts those rules in a file that comes too late.
+
+A Flatpak cannot install a rule on your computer. Run these commands in a terminal outside the Flatpak:
+
+```sh
+curl -LO https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/70-prontosaurus.rules
+sudo install -D -m 644 70-prontosaurus.rules /etc/udev/rules.d/70-prontosaurus.rules
+```
+
 ## When it does not work
 
 ### No permission for the port
+
+This is about a serial port. For a USB remote, see [Access to a Pronto NG](#access-to-a-pronto-ng).
 
 On Linux, only the members of a group can use a serial port. The window names the group. On Debian, Ubuntu and Fedora it is `dialout`, and on Arch Linux it is `uucp`. Add yourself to the group, then log out and log in again:
 
@@ -88,4 +135,4 @@ Try these in this order:
 
 ### Report a fault
 
-Choose **Remote › Save Log…** and attach the log to an [issue](https://github.com/wimpysworld/Prontosaurus/issues). The log holds the port, the commands, the replies, times and counts. It holds nothing from your configuration except its size and its date. Do not attach the backup.
+Choose **Remote › Save Log…** and attach the log to an [issue](https://github.com/wimpysworld/Prontosaurus/issues). The log holds the port, the commands, the replies, times and counts. For a USB remote, it also holds the USB description of the connection, but not the serial number. It holds nothing from your configuration except its size, its place and its date. Do not attach the backup.

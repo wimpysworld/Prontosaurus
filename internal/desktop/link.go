@@ -22,6 +22,7 @@ import (
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/classic"
+	"github.com/wimpysworld/Prontosaurus/internal/ng"
 )
 
 // classicModels are the remotes that the transfer code is made for.
@@ -42,7 +43,7 @@ const (
 type linkOutcome struct {
 	level               int // 0 for a result, 1 for a warning, 2 for a failure.
 	title, text, detail string
-	command             string      // For a terminal, or empty.
+	command             string      // For a terminal, or a web address, or empty.
 	facts               [][2]string // Each with its label.
 	file                string      // The backup that Open opens, or empty.
 	note                string      // What became of the log.
@@ -50,8 +51,9 @@ type linkOutcome struct {
 	said                string      // For the status line, when the dialog closes without an outcome.
 }
 
-// link is the dialog that identifies a Classic remote on a serial port, copies
-// its configuration to a file, or sends a configuration to it.
+// link is the dialog that identifies a remote on a serial port or on USB. It
+// also copies the configuration of a Classic remote to a file, or sends one to
+// it.
 type link struct {
 	guigui.DefaultWidget
 	stage, shown linkStage   // shown is the stage of the last Build.
@@ -61,7 +63,8 @@ type link struct {
 	results      chan func() // What the other goroutines ask the window to do.
 
 	ports   []classic.Port
-	port    string // The path of the chosen port. It stays while the application runs.
+	remotes []ng.Device
+	port    string // The path of the chosen port or USB remote. It stays while the application runs.
 	listing bool   // A list of the ports is on its way.
 	noList  string // Why there is no list, or empty.
 
@@ -89,6 +92,7 @@ type link struct {
 	detailed bool // The detail is in view.
 
 	title, intro, models, head, label bw.Text
+	yet                               bw.Text                      // About a USB remote that Back Up cannot reach.
 	kind                              bw.Text                      // The label of the models.
 	choices                           guigui.WidgetSlice[*control] // One for each model in offers.
 	status, amount, hint              bw.Text
@@ -123,7 +127,7 @@ func (w *window) closeLink() {
 	w.focus = w.back
 }
 
-// listPorts asks for the serial ports, away from the goroutine of the window.
+// listPorts asks for the serial ports and the USB remotes, away from the goroutine of the window.
 func (v *link) listPorts() {
 	if v.listing {
 		return
@@ -134,14 +138,21 @@ func (v *link) listPorts() {
 	v.listing = true
 	go func() {
 		ports, err := classic.Ports()
+		remotes, usbErr := ng.Devices()
 		v.results <- func() {
-			v.listing, v.ports, v.noList = false, ports, ""
-			if err != nil {
-				v.ports, v.noList = nil, err.Error()
+			usb := v.remote() != nil
+			v.listing, v.ports, v.remotes, v.noList = false, ports, remotes, ""
+			if err := errors.Join(err, usbErr); err != nil {
+				v.noList = err.Error()
 			}
-			// The first USB adapter is the best guess.
-			if at := slices.IndexFunc(ports, func(p classic.Port) bool { return p.Name != "" }); v.port == "" && at >= 0 {
-				v.port = ports[at].Path
+			// A USB remote gets another path when it comes back.
+			if usb && (v.remote() == nil || !v.identifies()) {
+				v.port = ""
+			}
+			// The first USB remote or USB adapter is the best guess.
+			places := v.places()
+			if at := slices.IndexFunc(places, func(p classic.Port) bool { return p.Name != "" }); v.port == "" && at >= 0 {
+				v.port = places[at].Path
 			}
 		}
 	}()
@@ -155,11 +166,19 @@ func (w *window) startLink() {
 	if v.stage != linkAsks || port == "" { // A press and a key can come in the same tick.
 		return
 	}
+	backup := v.backup
+	var remote *ng.Device
+	if chosen := v.remote(); chosen != nil {
+		if backup { // The button is off then.
+			return
+		}
+		d := *chosen // The list can change during the work.
+		remote = &d
+	}
 	ctx, halt := context.WithCancel(context.Background())
 	v.stage, v.halt, v.halted = linkWorks, halt, false
 	v.done.Store(0)
 	v.total.Store(0)
-	backup := v.backup
 	v.chooses.Store(backup)
 	find := choose(dialog.File().Title("Back up the remote to a file").Filter("Classic Pronto configurations (*.ccf)", "ccf", "CCF").SetStartFile("backup.ccf").Save)
 	go func() {
@@ -177,6 +196,12 @@ func (w *window) startLink() {
 			o = linkOutcome{level: 2, title: "Prontosaurus cannot open the file chooser.", text: "Nothing was copied from the remote.", detail: err.Error()}
 		case ctx.Err() == nil:
 			log = &classic.Log{}
+			if remote != nil {
+				if id, failed := identifyUSB(ctx, *remote, log); failed == nil || ctx.Err() == nil {
+					o = usbOutcome(*remote, id, failed)
+				}
+				break
+			}
 			id, failed := reach(ctx, port, file, log, func(done, total int) {
 				v.done.Store(int64(done))
 				v.total.Store(int64(total))
@@ -482,7 +507,7 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		setNote(t, value)
 		setText(t, value, clr, scale, bold)
 	}
-	title, verb := "Identify a Classic remote", "Identify"
+	title, verb := "Identify a remote", "Identify"
 	switch {
 	case v.send == sendFile:
 		title, verb = "Write to a Classic remote", "Back Up and Continue…"
@@ -498,10 +523,21 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		if v.send != sendNothing {
 			v.buildSend(a, text)
 		} else {
-			text(&v.models, "Experimental. It is made for the "+classicModels+", and nobody has tested it with a real remote yet.", theme.subtle, smallText, false)
+			made := classicModels
+			if v.identifies() && usbHere {
+				made += " on a serial port, and for the " + usbModels + " on USB"
+			}
+			text(&v.models, "Experimental. It is made for the "+made+". Nobody has tested it with a real remote yet.", theme.subtle, smallText, false)
+		}
+		if v.tellsUSB() {
+			text(&v.yet, "Prontosaurus cannot back up a Pronto NG remote yet.", theme.ink, 1, false)
 		}
 		text(&v.intro, "Connect the cable to the remote and turn the remote on. Close other programs that use the port.", theme.ink, 1, false)
-		text(&v.head, "Serial port", theme.ink, 1, true)
+		head := "Serial port"
+		if v.identifies() && usbHere {
+			head = "USB remote or serial port"
+		}
+		text(&v.head, head, theme.ink, 1, true)
 		text(&v.label, "Port", theme.subtle, 1, false)
 		v.head.SetVerticalAlign(bw.VerticalAlignMiddle)
 		v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
@@ -519,6 +555,8 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	switch {
 	case strings.TrimSpace(v.port) == "":
 		v.accept.off, v.accept.hint = true, "Choose a port first."
+	case !v.identifies() && v.remote() != nil:
+		v.accept.off, v.accept.hint = true, "Choose a serial port. Prontosaurus can only identify this USB remote."
 	case v.send != sendNothing && v.model == "":
 		v.accept.off, v.accept.hint = true, "Choose the model of the remote first."
 	}
@@ -585,41 +623,45 @@ func (v *link) buildPorts(c *guigui.Context, a *guigui.ChildAdder) {
 		return guigui.HandleInputByWidget(&v.path)
 	})
 
-	if len(v.ports) == 0 {
+	if len(v.places()) == 0 {
 		a.AddWidget(&v.none)
 		v.none.icon, v.none.mark, v.none.scale = "info", theme.subtle, 1
 		setNote(&v.none.text, "")
+		things, connect := "serial ports", "the USB to serial adapter"
+		if v.identifies() && usbHere {
+			things, connect = "USB remotes or serial ports", "the USB cable of the remote or the USB to serial adapter"
+		}
 		switch {
 		case v.listing:
-			setLead(&v.none.text, "Looking for serial ports…", "", theme.ink, theme.ink)
+			setLead(&v.none.text, "Looking for "+things+"…", "", theme.ink, theme.ink)
 		case v.noList != "":
-			setLead(&v.none.text, "Prontosaurus cannot list the serial ports.", " Type the path of the port below. "+v.noList, theme.ink, theme.ink)
+			setLead(&v.none.text, "Prontosaurus cannot list the "+things+".", " Type the path of the port below. "+v.noList, theme.ink, theme.ink)
 		default:
-			setLead(&v.none.text, "No serial ports found.", " Connect the USB to serial adapter, then press List Again. You can also type the path of the port below.", theme.ink, theme.ink)
+			setLead(&v.none.text, "No "+things+" found.", " Connect "+connect+", then press List Again. You can also type the path of the port below.", theme.ink, theme.ink)
 		}
 		return
 	}
 	v.view.content = &v.list
 	a.AddWidget(&v.view)
-	if len(v.ports) > linkRows {
+	if len(v.places()) > linkRows {
 		a.AddWidget(&v.rim)
 		c.SetPassthrough(&v.rim, true)
 	}
 	list := &v.list
 	list.rows, list.ring = list.rows[:0], true
-	for _, p := range v.ports {
+	for _, p := range v.places() {
 		row := line{icon: "link", text: p.Name, note: p.Path}
 		if p.Name == "" {
 			row.text, row.note = p.Path, ""
 		}
 		list.rows = append(list.rows, row)
 	}
-	at := slices.IndexFunc(v.ports, func(p classic.Port) bool { return p.Path == strings.TrimSpace(v.port) })
+	at := slices.IndexFunc(v.places(), func(p classic.Port) bool { return p.Path == strings.TrimSpace(v.port) })
 	if at >= 0 && at != list.at {
 		v.view.show(list.row(c, at), 0)
 	}
 	list.at = at
-	list.pick = func(i int) { v.port = v.ports[i].Path }
+	list.pick = func(i int) { v.port = v.places()[i].Path }
 }
 
 // buildWork shows what happens now.
@@ -786,7 +828,7 @@ func (v *link) inBody(b *control) bool {
 func (v *link) stops() []guigui.Widget {
 	var stops []guigui.Widget
 	switch {
-	case v.stage == linkAsks && len(v.ports) > 0:
+	case v.stage == linkAsks && len(v.places()) > 0:
 		stops = append(stops, &v.list)
 	case v.stage == linkEnded && v.outcome.command != "":
 		stops = append(stops, &v.command)
@@ -810,7 +852,7 @@ func (v *link) first() guigui.Widget {
 		return &v.decline // Enter must not start a write at once.
 	case v.stage == linkEnded:
 		return v.main()
-	case len(v.ports) > 0:
+	case len(v.places()) > 0:
 		return &v.list
 	}
 	return &v.again
@@ -860,18 +902,21 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 		if v.send == sendNothing {
 			text(&v.models, px(3), left)
 		}
+		if v.tellsUSB() {
+			text(&v.yet, u/3, left)
+		}
 		head := row(u / 3)
 		head.Max.X -= button(&v.again, head, true) + u/3
 		put(&v.head, head)
 		y += px(4)
-		if len(v.ports) == 0 {
+		if len(v.places()) == 0 {
 			top := y
 			y += px(10)
 			text(&v.none, 0, left+px(10))
 			y += px(10)
 			p.box = image.Rect(left, top, right, y)
 		} else {
-			height := min(len(v.ports), linkRows)*u + 2*boxEdge(c)
+			height := min(len(v.places()), linkRows)*u + 2*boxEdge(c)
 			put(&v.view, image.Rect(left, y, right, y+height))
 			put(&v.rim, image.Rect(left, y, right, y+height))
 			y += height

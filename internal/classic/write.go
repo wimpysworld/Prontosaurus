@@ -140,7 +140,7 @@ func WriteModels(data []byte) ([]Model, error) {
 func (r *Remote) Write(ctx context.Context, data []byte, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) error {
 	// The caller cannot change this copy after the checks.
 	data = bytes.Clone(data)
-	r.log.add("write %d bytes to a %s", len(data), model)
+	r.log.Add("write %d bytes to a %s", len(data), model)
 	if err := r.prepareWrite(ctx, data, model, backup, progress, confirm); err != nil {
 		return r.nothingWritten(err)
 	}
@@ -151,7 +151,7 @@ func (r *Remote) Write(ctx context.Context, data []byte, model Model, backup str
 // *UncertainError, so it does not read the configuration in the remote, which
 // can be damaged. It follows the rules of Write in all other points.
 func (r *Remote) Restore(ctx context.Context, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) error {
-	r.log.add("restore a %s from %q", model, filepath.Base(backup))
+	r.log.Add("restore a %s from %q", model, filepath.Base(backup))
 	data, err := r.prepareRestore(ctx, model, backup, progress, confirm)
 	if err != nil {
 		return r.nothingWritten(err)
@@ -160,7 +160,7 @@ func (r *Remote) Restore(ctx context.Context, model Model, backup string, progre
 }
 
 func (r *Remote) nothingWritten(err error) error {
-	r.log.add("nothing was written")
+	r.log.Add("nothing was written")
 	return fmt.Errorf("classic: nothing was written: %w", err)
 }
 
@@ -171,7 +171,7 @@ func (r *Remote) prepareWrite(ctx context.Context, data []byte, model Model, bac
 		err = fmt.Errorf("the file with %d bytes does not fit the model %q", len(data), model)
 	}
 	if err != nil {
-		r.log.add("the file is refused: %s", copyFault(err))
+		r.log.Add("the file is refused: %s", copyFault(err))
 		return err
 	}
 	code := binary.BigEndian.Uint32(data[36:]) // Decode checked the header.
@@ -179,7 +179,7 @@ func (r *Remote) prepareWrite(ctx context.Context, data []byte, model Model, bac
 		if err == nil {
 			err = &fs.PathError{Op: "backup", Path: backup, Err: fs.ErrExist}
 		}
-		r.log.add("the path of the backup is refused: %s", saveFault(err))
+		r.log.Add("the path of the backup is refused: %s", saveFault(err))
 		return err
 	}
 	if _, err := r.identifyAs(ctx, code); err != nil {
@@ -198,7 +198,7 @@ func (r *Remote) prepareWrite(ctx context.Context, data []byte, model Model, bac
 		return fmt.Errorf("cannot compare the backup with the remote: %w", err)
 	}
 	if !bytes.Equal(saved, current) {
-		r.log.add("the second copy of %d bytes differs from the backup", len(current))
+		r.log.Add("the second copy of %d bytes differs from the backup", len(current))
 		return errors.New("the backup differs from a second copy of the remote")
 	}
 	// A transfer to the computer clears the dirty flag, so only the status after
@@ -218,7 +218,7 @@ func (r *Remote) prepareWrite(ctx context.Context, data []byte, model Model, bac
 		return err
 	}
 	if now.Status != before.Status {
-		r.log.add("the status differs from the one before the confirmation")
+		r.log.Add("the status differs from the one before the confirmation")
 		return errors.New("the remote or its configuration changed after the backup")
 	}
 	return nil
@@ -248,7 +248,7 @@ func (r *Remote) prepareRestore(ctx context.Context, model Model, backup string,
 func (r *Remote) readBackup(path string, model Model) ([]byte, error) {
 	data, err := ccf.ReadRegular(path, maxSize+1)
 	if err != nil {
-		r.log.add("cannot read the backup: %s", saveFault(err))
+		r.log.Add("cannot read the backup: %s", saveFault(err))
 		return nil, err
 	}
 	if err = checkComplete(data); err == nil {
@@ -260,7 +260,7 @@ func (r *Remote) readBackup(path string, model Model) ([]byte, error) {
 		}
 	}
 	if err != nil {
-		r.log.add("the backup is refused: %s", copyFault(err))
+		r.log.Add("the backup is refused: %s", copyFault(err))
 		return nil, fmt.Errorf("the backup %s cannot go back to the remote: %w", path, err)
 	}
 	return data, nil
@@ -268,10 +268,10 @@ func (r *Remote) readBackup(path string, model Model) ([]byte, error) {
 
 func (r *Remote) ask(confirm func(Target) bool, t Target) error {
 	if !confirm(t) {
-		r.log.add("the owner did not confirm")
+		r.log.Add("the owner did not confirm")
 		return ErrDeclined
 	}
-	r.log.add("the owner confirmed")
+	r.log.Add("the owner confirmed")
 	return nil
 }
 
@@ -299,7 +299,7 @@ func (r *Remote) checkCodes(ctx context.Context, code uint32) error {
 func (r *Remote) matchCodes(codes []uint32, code uint32) error {
 	for _, c := range codes {
 		if c != code {
-			r.log.add("the file has the model code 0x%08x, and the remote reports 0x%08x", code, c)
+			r.log.Add("the file has the model code 0x%08x, and the remote reports 0x%08x", code, c)
 			return fmt.Errorf("%w: the remote reports the model code 0x%08x, and the file has 0x%08x", ErrModel, c, code)
 		}
 	}
@@ -315,19 +315,19 @@ func (r *Remote) replace(ctx context.Context, data []byte, backup string, progre
 		err = ctx.Err()
 	}
 	if err != nil {
-		r.log.add("no write command: %v", err)
+		r.log.Add("no write command: %v", err)
 		return r.nothingWritten(err)
 	}
 	if err := r.download(context.WithoutCancel(ctx), data, progress); err != nil {
-		r.log.add("the state of the remote is uncertain: %v", err)
+		r.log.Add("the state of the remote is uncertain: %v", err)
 		return &UncertainError{backup, err}
 	}
-	r.log.add("the remote loaded the new configuration")
+	r.log.Add("the remote loaded the new configuration")
 	return nil
 }
 
 func (r *Remote) download(ctx context.Context, data []byte, progress func(s Stage, done, total int)) error {
-	r.log.add("send %q", "dl ccf")
+	r.log.Add("send %q", "dl ccf")
 	progress(Sending, 0, len(data))
 	err := r.send([]byte("dl ccf\r")...)
 	if err == nil {
@@ -342,7 +342,7 @@ func (r *Remote) download(ctx context.Context, data []byte, progress func(s Stag
 	if err := r.deliver(ctx, eot); err != nil {
 		return fmt.Errorf("the end of the transfer: %w", err)
 	}
-	r.log.add("the remote confirmed the end of the transfer")
+	r.log.Add("the remote confirmed the end of the transfer")
 	progress(Restarting, 0, 0)
 	if err := r.awaitRestart(ctx); err != nil {
 		return fmt.Errorf("the remote received all data, but did not confirm the new configuration: %w", err)
@@ -373,11 +373,11 @@ func (r *Remote) awaitRestart(ctx context.Context) error {
 func (r *Remote) logRestart(output []byte) {
 	const limit = 60 // The text in the specification has 41 lines.
 	lines := strings.FieldsFunc(string(output), func(c rune) bool { return c == '\n' || c == '\r' })
-	r.log.add("the restart gave %d bytes in %d lines", len(output), len(lines))
+	r.log.Add("the restart gave %d bytes in %d lines", len(output), len(lines))
 	for _, line := range lines[:min(len(lines), limit)] {
 		if i := strings.Index(line, "_CCF"); i >= 0 {
 			line = line[:i] + "_CCF (not in this log)"
 		}
-		r.log.add("restart %s", quote([]byte(line)))
+		r.log.Add("restart %s", quote([]byte(line)))
 	}
 }

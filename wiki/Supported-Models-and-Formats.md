@@ -46,6 +46,7 @@ How we checked the saved files:
 
 - [Tonto](https://github.com/stewartoallen/tonto) is a `.ccf` editor from another author. "Our scripts" are test programs that share no code with Prontosaurus.
 - "pass" means that the Philips editor opened, showed and saved the file. The copy that the Philips editor saves can differ.
+- The table is about files. For the models that Prontosaurus can connect to, see [Connect a Remote](Connect-a-Remote).
 - "real" is a file that we did not make, "authored" is one of our examples, "new file" is a file that Prontosaurus made, and "merged" is a file that got parts of another file.
 - The Philips editors opened files from an earlier development version, and did not try each kind of edit.
 

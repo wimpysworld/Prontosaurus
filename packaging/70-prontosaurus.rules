@@ -1,0 +1,4 @@
+# Give the person at this computer access to a Pronto NG remote on USB.
+# The number must be below 73, because 73-seat-late.rules applies the tag.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0471", ATTR{idProduct}=="0225", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0471", ATTRS{idProduct}=="160f|1600", TAG+="uaccess"
