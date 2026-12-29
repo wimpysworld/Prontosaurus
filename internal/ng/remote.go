@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -260,10 +261,14 @@ func (r *Remote) receive(ctx context.Context, limit time.Duration) ([]byte, erro
 	}
 }
 
-// quote returns a reply for the log. The exact form of the replies is not known
-// yet, so a report needs it.
+// ownText finds the text in a GCFI reply that comes from the configuration.
+var ownText = regexp.MustCompile(`CF_VersionString[^\r]*`)
+
+// quote returns a reply for the log. Nobody has seen a real reply yet, so a
+// report needs it, but without a text of the owner.
 func quote(reply []byte) string {
 	const text, other = 512, 16
+	reply = ownText.ReplaceAll(reply, []byte("CF_VersionString (not in this log)"))
 	for _, b := range reply {
 		if (b < ' ' && b != '\r' && b != '\n') || b > '~' {
 			return fmt.Sprintf("of %d bytes that are not text: % x", len(reply), reply[:min(len(reply), other)])

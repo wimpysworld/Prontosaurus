@@ -88,6 +88,28 @@ func TestIdentifyJoinsParts(t *testing.T) {
 	})
 }
 
+// A GCFI reply holds a text of the owner, which must not go into a log that people
+// share. The forms of the replies come from the firmware of the RU960.
+func TestLogHidesOwnText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		log := &session.Log{}
+		s := &script{replies: map[string][]string{
+			"DUMMY\n\r\n": {"NAK\n\r"},
+			"GPID\r\n":    {"ACK\n\r", "RU960\n\r"},
+			"GBLV\r\n":    {"ACK\n\r5 \n\r"},
+			"GCFI\r\n": {"ACK\n\rCF_Version v02.00\n\rCF_Product_ID 1\n\rCF_OEM_ID 35243\n\rCF_VersionString \"Sec", "ret\"\n\r" +
+				"CF_Size 5\n\rCF_CreationDate 01/02/03\n\rCF_CreationTime 04:05:06\n\rCF_MaximumSize 2162688\n\rCF_Location 1\n\rCurrent_CF_Size 65535\n\r"},
+		}}
+		id, err := (&Remote{s, Grey, log}).Identify(t.Context())
+		if want := (&Identity{Model: "RU960", Family: Grey, Battery: 5, Size: 65536}); err != nil || !reflect.DeepEqual(id, want) {
+			t.Errorf("Identify gives %+v and the error %v, not %+v", id, err, want)
+		}
+		if text := log.String(); strings.Contains(text, "Sec") || strings.Contains(text, "ret\\\"") || !strings.Contains(text, "Current_CF_Size 65535") {
+			t.Errorf("the log is\n%s", text)
+		}
+	})
+}
+
 // A person must be able to stop while the remote says nothing.
 func TestCancelStopsSoon(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
