@@ -122,7 +122,7 @@ To build it yourself, see [Development](#development). A macOS package is also b
 
 ## Development
 
-Enter the development shell with `nix develop`, or run `direnv allow` once. The flake defines the shell for Linux, and for macOS on Apple silicon. Then build the application and run the checks. `just lint` needs a network connection:
+Enter the development shell with `nix develop`, or run `direnv allow` once and then `nix-direnv-reload`. Run `nix-direnv-reload` again when the flake changes. The flake defines the shell for Linux, and for macOS on Apple silicon. Then build the application and run the checks. `just lint` needs a network connection:
 
 ```sh
 just build
@@ -130,7 +130,7 @@ just test
 just lint
 ```
 
-`just build` writes `bin/prontosaurus`. None of these commands needs a remote control or a display. To build the application and open its window, run `just run`, which needs a display. To open a configuration at the start, add its path: `just run file.ccf`. On Linux, the file chooser needs GTK 3, which the development shell supplies.
+`just build` writes `bin/prontosaurus`. None of these commands needs a remote control or a display. To build the application and open its window, run `just run`, which needs a display. To open a configuration at the start, add its path: `just run file.ccf`. On Linux, the file chooser needs GTK 3, which `just run` takes from the development shell.
 
 ### Packages
 

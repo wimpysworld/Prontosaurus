@@ -8,4 +8,4 @@ default:
 # Build and run Prontosaurus, with an optional file to open
 [positional-arguments]
 run *args: build
-    ./bin/prontosaurus "$@"
+    $(command -v with-gtk) ./bin/prontosaurus "$@"
