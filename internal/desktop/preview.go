@@ -38,7 +38,7 @@ func staysOn(id commandID) bool {
 		cmdPreview, cmdPreviewAgain, cmdStructurePane, cmdPropertiesPane, cmdProblems,
 		cmdZoomIn, cmdZoomOut, cmdZoomFit, cmdActualSize, cmdRemoteOutline,
 		cmdThemeSystem, cmdThemeMocha, cmdThemeLatte,
-		cmdShortcuts, cmdOpenExample, cmdAbout:
+		cmdIdentify, cmdBackUp, cmdSaveLog, cmdShortcuts, cmdOpenExample, cmdAbout:
 		return true
 	}
 	return false

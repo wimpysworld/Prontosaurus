@@ -2,6 +2,7 @@
 
 - [Home](Home)
 - [Getting Started](Getting-Started)
+- [Connect a Remote](Connect-a-Remote)
 - [Supported Models and Formats](Supported-Models-and-Formats)
 - [Keyboard Shortcuts](Keyboard-Shortcuts)
 

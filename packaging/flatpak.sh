@@ -41,9 +41,9 @@ appstreamcli compose --no-net --prefix=/ --origin="$id" --components="$id" --res
 
 # A configuration can be on any drive, and a save writes a new file beside the original.
 # The application draws with X11. On Wayland, --socket=fallback-x11 would leave it without a display.
-# It has no network and no serial or USB access, because it only edits files.
+# A USB to serial adapter has no permission of its own, so it needs --device=all. The application has no network.
 flatpak build-finish "$app" --command=prontosaurus \
-    --filesystem=host --share=ipc --socket=x11 --device=dri
+    --filesystem=host --share=ipc --socket=x11 --device=all
 flatpak build-export --arch="$arch" "$work/repo" "$app" stable
 flatpak build-bundle --arch="$arch" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
     "$work/repo" "artifacts/prontosaurus-$version-$arch.flatpak" "$id" stable

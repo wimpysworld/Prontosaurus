@@ -23,7 +23,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 ![Prontosaurus with a selected button, its properties and its actions](packaging/screenshots/main-mocha.png)
 
 > [!IMPORTANT]
-> Prontosaurus is in early development. It edits files only, and cannot send them to a remote. Nobody has loaded a saved file on a real remote, so keep a copy of your original file.
+> Prontosaurus is in early development. It can read the configuration of a Classic remote, but nobody has tested that with a real remote. It cannot write to a remote. Nobody has loaded a saved file on a real remote, so keep a copy of your original file.
 
 ## Features
 
@@ -33,6 +33,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 - **Manage infrared codes:** search, change, import and export the codes in Classic and Pronto NG files.
 - **Write scripts:** edit the scripts and script libraries in Professional files.
 - **Reuse your work:** copy devices or activities from another file, and import PNG images.
+- **Back up a Classic remote (experimental):** read the configuration of a TS1000, TSU2000, TSU6000, RU890, RU940 or RU970 over a serial port or a USB to serial adapter.
 - **Keep your file safe:** a file that you save without an edit stays identical, byte for byte. You can undo each edit, and a failed save leaves the last good file in place.
 
 <!-- tailor:social-stats:start -->
@@ -105,7 +106,7 @@ To build it yourself, see [Development](#development). A macOS package is also b
 
 ## What is not possible
 
-- Prontosaurus cannot send a file to a remote, or read a file from a remote. You need the file on your computer.
+- Prontosaurus cannot write to a remote, and it can read only the six Classic models that use a serial cable. For another model, you need the file on your computer.
 - It never runs or checks a script.
 - It cannot change a TSU9200 project.
 - It cannot change a file for one model into a file for another model.
@@ -116,6 +117,7 @@ To build it yourself, see [Development](#development). A macOS package is also b
 ## Documentation
 
 - [Getting Started](https://github.com/wimpysworld/Prontosaurus/wiki/Getting-Started): edit the built-in example, then your own file.
+- [Connect a Remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote): back up a Classic remote over a serial cable, and correct connection problems.
 - [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats): checks, features and limits for each kind of file.
 - [Keyboard Shortcuts](https://github.com/wimpysworld/Prontosaurus/wiki/Keyboard-Shortcuts): keys and mouse actions on Linux and macOS.
 - [File Formats](https://github.com/wimpysworld/Prontosaurus/wiki/File-Formats): notes for developers on how each file is built.

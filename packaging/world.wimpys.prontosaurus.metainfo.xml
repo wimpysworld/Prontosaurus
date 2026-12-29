@@ -17,7 +17,7 @@
       <li>See what each button does in a preview, and undo each edit</li>
     </ul>
     <p>When a save fails, the last good file stays in place.</p>
-    <p>Prontosaurus edits files only. It does not connect to a remote control, and nobody has loaded a saved file on a real remote.</p>
+    <p>Prontosaurus can also read the configuration of a Classic remote control over a serial port or a USB to serial adapter. This function is experimental, and nobody has tested it with a real remote. Prontosaurus does not write to a remote control.</p>
   </description>
   <launchable type="desktop-id">world.wimpys.prontosaurus.desktop</launchable>
   <screenshots>

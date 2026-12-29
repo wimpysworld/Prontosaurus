@@ -65,6 +65,8 @@ var (
 	ErrNoAnswer = errors.New("the remote did not answer the wake signals")
 	// ErrLost tells that the port went away during the session.
 	ErrLost = errors.New("the connection to the serial port is lost")
+	// ErrSave tells that the disk did not take a complete copy.
+	ErrSave = errors.New("cannot save the copy")
 )
 
 // PermissionError is an error of Open: the person has no permission to use the
@@ -280,7 +282,7 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	}
 	if err := ccf.WriteChecked(path, data, nil, check); err != nil {
 		r.log.add("cannot save %q: %s", filepath.Base(path), saveFault(err))
-		return err
+		return fmt.Errorf("classic: %w: %w", ErrSave, err)
 	}
 	r.log.add("saved %d bytes in %q", len(data), filepath.Base(path))
 	if unreadable != nil {
