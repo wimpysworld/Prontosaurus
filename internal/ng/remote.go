@@ -2,7 +2,7 @@
 // it changes nothing on the remote.
 //
 // Nothing here has run against a remote, and nobody has seen a real reply. The
-// protocol comes from an analysis of the computer side only, so an unexpected
+// protocol comes from an analysis of the Philips software, so an unexpected
 // reply is refused and its text is in the log.
 package ng
 
@@ -100,7 +100,7 @@ func (r *Remote) Close() error {
 type Identity struct {
 	Model   string
 	Family  Family
-	Battery int   // The scale is not known. It is -1 when the number is not known.
+	Battery int   // From 0 to 6, or -1 when it is not known.
 	Size    int64 // Of the configuration in bytes. It is -1 when it is not known.
 
 	// Only for a colour remote with a known size.
