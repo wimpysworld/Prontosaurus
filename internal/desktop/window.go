@@ -97,7 +97,8 @@ type window struct {
 	menu       menu          // The models, the parts to add, or the commands for a line of the tree.
 	question   question
 	merge      merge
-	modal      modal // Shows question or merge.
+	link       link
+	modal      modal // Shows question, merge or link.
 	quit       bool
 
 	left, right           int // The widths that the person wants, in the pixels of the design.
@@ -213,9 +214,13 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	w.menu.back = w.back
 	w.buildQuestion()
 	w.buildMerge()
+	w.buildLink()
 	var dialog guigui.Widget = &w.question
-	if w.merge.waits() {
+	switch {
+	case w.merge.waits():
 		dialog = &w.merge
+	case w.link.waits():
+		dialog = &w.link
 	}
 	w.modal.set(dialog, w.waits())
 	a.AddWidget(&w.modal) // Above all else.
@@ -755,6 +760,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	}
 	w.hear()
 	w.showCode(c)
+	w.tickLink()
 	if ebiten.IsWindowBeingClosed() && !w.busy() {
 		w.close()
 	}
@@ -796,7 +802,7 @@ func (w *window) state(c *guigui.Context, id commandID) commandState {
 	s := w.stateOf(c, id)
 	switch {
 	case !s.off || w.previews(): // The preview has its own reason.
-	case w.doc.File().IsZero() && id != cmdExportGallery:
+	case w.doc.File().IsZero() && id != cmdExportGallery && id != cmdSaveLog:
 		s.why = w.whyNot("")
 	case id >= cmdZoomIn && id <= cmdGridSize && (w.inCodes || w.inScript):
 		s.why = "Show the Layout view first."
@@ -843,8 +849,10 @@ func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !may || !w.forPart(), why: w.whyNot(why)}
 	}
 	switch id {
-	case cmdNew, cmdOpen, cmdQuit, cmdShortcuts, cmdOpenExample, cmdAbout:
+	case cmdNew, cmdOpen, cmdQuit, cmdIdentify, cmdBackUp, cmdShortcuts, cmdOpenExample, cmdAbout:
 		return commandState{}
+	case cmdSaveLog:
+		return commandState{off: w.link.log == nil, why: "There is no log yet. Identify or back up a remote first."}
 	case cmdSave: // A new file is not on the disk yet.
 		return commandState{off: !file || !d.Changed && d.Path != "" && !w.unfinished(), why: w.whyNot("There are no changes to save.")}
 	case cmdSaveAs, cmdFind, cmdConfig, cmdClose:
@@ -1101,6 +1109,13 @@ func (w *window) run(c *guigui.Context, id commandID) {
 			w.inScript = false // Its right pane has no actions.
 			w.rightOff, w.focus, form.steps.asks = false, &form.steps.add, true
 		}
+
+	case cmdIdentify:
+		w.askLink(false)
+	case cmdBackUp:
+		w.askLink(true)
+	case cmdSaveLog:
+		w.saveLog()
 
 	case cmdShortcuts:
 		w.question.tell(tellsKeys)

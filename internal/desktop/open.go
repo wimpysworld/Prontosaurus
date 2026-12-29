@@ -186,7 +186,7 @@ func (w *window) exportFile(chooser *dialog.FileBuilder, write func(path string)
 func (w *window) busy() bool { return w.loading != nil || w.waits() }
 
 // waits reports whether a dialog is open.
-func (w *window) waits() bool { return w.question.waits() || w.merge.waits() }
+func (w *window) waits() bool { return w.question.waits() || w.merge.waits() || w.link.waits() }
 
 // load runs find and then use with the path that it returns, away from the
 // goroutine of the window. Tick collects the result. The verb is "open",

@@ -1,13 +1,16 @@
 # Prontosaurus
 
-A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls.
+A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and reads them from Classic models over a serial port.
 
 When this file and the code disagree, follow the code and report the difference.
 
 ## Hard limits
 
-- Never open a serial or USB port, scan for devices, or run a communications test, including a simulation or a loopback. The transfer code has never run against a real remote, and a bad write can destroy the configuration in one.
-- Never import `internal/classic` from the application or a test. It holds serial transfer code that is inactive on purpose, and normal use must have no path to a transfer.
+- Never open, list or probe a real serial or USB port. Only a person starts a transfer, with their own remote, because a bad write can destroy the configuration in one.
+- Test the transfer code in `internal/classic` only against a simulated remote, in memory or on a pseudo-terminal. Take the replies of the remote from the published captures that the test names, not from our code.
+- Do not call `GetPortsList` of `go.bug.st/serial`. On Linux it opens each `/dev/ttyS*` port. `classic.Ports` opens none.
+- The application opens a port only after the person chooses an action. Never scan for a remote, and never repeat a write automatically.
+- Do not write that a model works with a transfer until a real remote of that model passes.
 - Never commit, upload or attach a vendor file, a real layout, or a screenshot of one. These files have no licence that permits it. Commit only examples and artwork that we made, or that a licence permits.
 - Never print, log or show a Wi-Fi key, a password, a host name or a network address from a file. XCF files hold passwords in clear text, so an error message must not quote file content that can hold one.
 - Do not use material that is marked confidential as a source for code or documentation.

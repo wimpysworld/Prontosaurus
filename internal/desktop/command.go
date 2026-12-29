@@ -93,6 +93,10 @@ const (
 	cmdBackward
 	cmdBack
 
+	cmdIdentify
+	cmdBackUp
+	cmdSaveLog
+
 	cmdShortcuts
 	cmdOpenExample
 	cmdAbout
@@ -219,6 +223,10 @@ var commands = [commandCount]command{
 	cmdBackward:     {text: "Send Backward", keys: []chord{{primary: true, key: ebiten.KeyBracketLeft}}},
 	cmdBack:         {text: "Send to Back", keys: []chord{{primary: true, shift: true, key: ebiten.KeyBracketLeft}}},
 
+	cmdIdentify: {text: "Identify…"},
+	cmdBackUp:   {text: "Back Up…"},
+	cmdSaveLog:  {text: "Save Log…"},
+
 	cmdShortcuts:   {text: "Keyboard Shortcuts", keys: []chord{{primary: true, key: ebiten.KeySlash}}},
 	cmdOpenExample: {text: "Open the Example"},
 	cmdAbout:       {text: "About Prontosaurus"},
@@ -232,7 +240,7 @@ type menuEntry struct {
 	rule    bool   // A separator comes before this line.
 }
 
-var menuTitles = [...]string{"File", "Edit", "View", "Insert", "Arrange", "Help"}
+var menuTitles = [...]string{"File", "Edit", "View", "Insert", "Arrange", "Remote", "Help"}
 
 var barMenus = [len(menuTitles)][]menuEntry{
 	{
@@ -316,6 +324,11 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdForward},
 		{id: cmdBackward},
 		{id: cmdBack},
+	},
+	{
+		{id: cmdIdentify},
+		{id: cmdBackUp},
+		{id: cmdSaveLog, rule: true},
 	},
 	{
 		{id: cmdShortcuts},

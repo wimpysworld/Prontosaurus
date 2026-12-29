@@ -25,6 +25,6 @@ The keys are for Linux. For macOS, see [Keyboard Shortcuts](Keyboard-Shortcuts).
 ## Edit your own file
 
 1. Find your remote in [Supported Models and Formats](Supported-Models-and-Formats). The page also lists the limits of each kind of file.
-2. Copy the configuration file of your remote to your computer. Prontosaurus cannot read it from the remote.
+2. Copy the configuration file of your remote to your computer. For a Classic remote, you can also [read it from the remote](Connect-a-Remote).
 3. Choose **File › Open** and select the copy.
 4. Make your changes, then choose **File › Save As** and give the file a new name.
