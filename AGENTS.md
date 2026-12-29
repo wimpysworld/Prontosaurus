@@ -50,5 +50,6 @@ Run commands in the shell from `nix develop`.
 - Use Conventional Commits with the scope of the package or area, for example `fix(pcf): ...`. Put a Linear key in a `Refs: WW-<number>` footer.
 - Use a branch and a pull request. Commit to `main` only when a maintainer asks for it.
 - Ask a maintainer before you push a tag or change a GitHub setting. A version tag publishes a release.
-- When the README tables describe the models or edits that you change, update them in the same change.
+- When you change a supported model, an edit, a limit or a shortcut, update its page in `wiki/` and the summary in `README.md` in the same change.
+- Edit wiki pages only in `wiki/`. A workflow publishes them from `main`, and it stops when somebody edits the published wiki.
 - A cancelled macOS job with the message "The job was not acquired by Runner" is a lack of GitHub runners, not a fault in the code. `rerun-unacquired.yml` starts it again, for at most three attempts.
