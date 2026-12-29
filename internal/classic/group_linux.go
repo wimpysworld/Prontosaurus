@@ -11,10 +11,12 @@ import (
 // does not know. Its name does not help a person.
 const overflowGroup = 65534
 
-// portGroup returns the name of the group that owns a port, or an empty text.
+// portGroup returns the name of the group that owns a port. It returns an empty
+// text when that group does not give access, or when the path is not a port. A
+// disk also has a group, and nobody must join that one for a wrong path.
 func portGroup(path string) string {
 	info, err := os.Stat(path)
-	if err != nil {
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 || info.Mode()&0o060 != 0o060 {
 		return ""
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)

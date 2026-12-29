@@ -115,6 +115,7 @@ func TestBackupHarmlessFault(t *testing.T) {
 		{"noise before block 1", func(s *sim) { s.blockNoise = "ul ccf\r\n!" }, 2, 1},
 		{"damaged block, then a good try", func(s *sim) { s.damaged = 1 }, 4, 2},
 		{"damaged block without a break on the port", func(s *sim) { s.noBreak, s.damaged = true, 1 }, 1, 2},
+		{"late text from the configuration after a damaged block", func(s *sim) { s.damaged, s.late = 1, string(regexp.MustCompile(`[ -~]{5,}`).Find(file))+"\n" }, 5, 2},
 		{"repeated block", func(s *sim) { s.repeat = true }, 2, 1},
 		{"lost confirmation", func(s *sim) { s.loseACK = true }, 2, 1},
 		{"repeated last block after the end mark", func(s *sim) { s.repeatLast = true }, 2, 1},
@@ -139,6 +140,7 @@ func TestBackupHarmlessFault(t *testing.T) {
 				if s.breaks != test.breaks || s.uploads != test.uploads {
 					t.Errorf("got %d breaks and %d uploads, want %d and %d\n%s", s.breaks, s.uploads, test.breaks, test.uploads, log)
 				}
+				checkLog(t, log.String(), filepath.Dir(path), file)
 			})
 		})
 	}
@@ -257,6 +259,22 @@ func TestBackupUnreadable(t *testing.T) {
 			t.Errorf("the log does not name the failed check:\n%s", log)
 		}
 		checkLog(t, log.String(), dir, file)
+	})
+}
+
+// TestBackupUnknownData catches the loss of data that a remote sends after the
+// end of the file in the header.
+func TestBackupUnknownData(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		data := append(example(t, "ru970-example.ccf"), bytes.Repeat([]byte{7}, 128)...)
+		path := filepath.Join(t.TempDir(), "backup.ccf")
+		err := (&Remote{port: newSim(data, ccf.CapabilityColor), log: &Log{}}).Backup(t.Context(), path, nil)
+		if unreadable := new(UnreadableError); !errors.As(err, &unreadable) {
+			t.Errorf("the error is %v", err)
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, data) {
+			t.Errorf("the copy has %d bytes, want %d (%v)", len(got), len(data), err)
+		}
 	})
 }
 

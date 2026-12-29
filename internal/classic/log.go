@@ -39,9 +39,15 @@ func (l *Log) add(format string, args ...any) {
 	l.lines = append(fmt.Appendf(l.lines, format, args...), '\n')
 }
 
-// quote returns the start of a reply, with its control characters escaped.
+// quote returns the start of a reply. For bytes that are not a line of text it
+// returns only their number, because they can come from a configuration.
 func quote(reply []byte) string {
 	const limit = 64
+	for _, b := range reply {
+		if (b < ' ' && b != '\r') || b > '~' {
+			return fmt.Sprintf("(%d bytes that are not text)", len(reply))
+		}
+	}
 	if len(reply) > limit {
 		return fmt.Sprintf("%q and %d more bytes", reply[:limit], len(reply)-limit)
 	}
