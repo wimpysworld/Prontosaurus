@@ -167,7 +167,7 @@ func sum(data []byte) (total byte) {
 
 // number32 and number16 append a number to the data of a frame. All callers have
 // checked its range.
-func number32(data []byte, n int) []byte {
+func number32(data []byte, n int64) []byte {
 	return binary.LittleEndian.AppendUint32(data, uint32(n)) //nolint:gosec // See above.
 }
 
