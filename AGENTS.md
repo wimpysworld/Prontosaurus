@@ -1,0 +1,54 @@
+# Prontosaurus
+
+A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls.
+
+When this file and the code disagree, follow the code and report the difference.
+
+## Hard limits
+
+- Never open a serial or USB port, scan for devices, or run a communications test, including a simulation or a loopback. The transfer code has never run against a real remote, and a bad write can destroy the configuration in one.
+- Never import `internal/classic` from the application or a test. It holds serial transfer code that is inactive on purpose, and normal use must have no path to a transfer.
+- Never commit, upload or attach a vendor file, a real layout, or a screenshot of one. These files have no licence that permits it. Commit only examples and artwork that we made, or that a licence permits.
+- Never print, log or show a Wi-Fi key, a password, a host name or a network address from a file. XCF files hold passwords in clear text, so an error message must not quote file content that can hold one.
+- Do not use material that is marked confidential as a source for code or documentation.
+
+## Checks
+
+Run commands in the shell from `nix develop`.
+
+| Change | Check |
+|---|---|
+| Go code | `just test` and `just lint` |
+| `go.mod` or `go.sum` | The same, then `nix build`, which fails until `vendorHash` in `nix/package.nix` is correct |
+| `packaging/` or `nix/` | `nix build`, and `bash packaging/build.sh 0.1.0` on Linux |
+| A screen | A headless picture of each changed screen in the dark and the light theme |
+| Documentation only | None |
+
+- `just lint` needs a network connection. `just lint correct` also formats the code.
+- For headless pictures, build with `-tags ebitenginevmguest` and use the `exp/vmhost` package of Ebitengine. Do not open a window on the desktop of the user.
+- The file choosers come from `github.com/hajimehoshi/dialog`. They open on the real display even in a headless run, so replace them in a temporary copy of the source.
+- Do not add a test that needs a display, a remote or a file that is not in the repository.
+
+## File formats
+
+- A file that is saved without an edit must stay identical, byte for byte. Keep unknown data as it is, because its meaning is not known.
+- Refuse an edit, with a reason that the user can read, rather than lose or guess data.
+- Treat each opened file as untrusted. Check offsets, counts and sizes before use.
+- Before you change a format, read `testdata/reference/README.md` in its package. It records what each field means, and whether a real file confirms it.
+- Do not edit the example files in `testdata` by hand. Change the script in `testdata/reference` that writes them, or the expected values stop being independent of the Go reader.
+- Keep Guigui and Ebitengine imports in `internal/desktop`, so that the file code runs and tests without a window.
+
+## Code
+
+- Keep `CGO_ENABLED=0`. The Linux and macOS packages depend on it.
+- Do not update Guigui or Ebitengine as part of other work. Both are pinned to alpha versions, and their interfaces change.
+- `Document.Encode` ends a drag that is in progress. Do not call it to inspect a document during one.
+- Tailor owns the files that start with `Managed by Tailor`. Change `.tailor.yml` instead, because `tailor alter` replaces the files.
+
+## Git and releases
+
+- Use Conventional Commits with the scope of the package or area, for example `fix(pcf): ...`. Put a Linear key in a `Refs: WW-<number>` footer.
+- Use a branch and a pull request. Commit to `main` only when a maintainer asks for it.
+- Ask a maintainer before you push a tag or change a GitHub setting. A version tag publishes a release.
+- When the README tables describe the models or edits that you change, update them in the same change.
+- A cancelled macOS job with the message "The job was not acquired by Runner" is a lack of GitHub runners, not a fault in the code. `rerun-unacquired.yml` starts it again, for at most three attempts.
