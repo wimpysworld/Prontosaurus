@@ -26,78 +26,179 @@ const (
 const (
 	// Tonto waits 30 seconds for the first block.
 	startTries = 20
-	// blockTime is the wait for the next block, as in Tonto.
+	// blockTime is our own limit for the next block. Tonto waits for more than 30
+	// seconds.
 	blockTime = 7500 * time.Millisecond
 	// maxRepeats and stopTime are our own limits. No source gives one.
 	maxRepeats = 10
 	stopTime   = 5 * time.Second
+	// maxExtra is the largest padding of the last block.
+	maxExtra = 1023
 	// requestTime is how long Tonto waits before it sends the first block.
 	requestTime = 12 * time.Second
 	sendTries   = 6 // For one block, as in Tonto.
 )
 
-// receive reads a configuration of this size. It returns an error at the first
-// damaged block, because Majoor found that the remote ignores a NAK for one.
-func (r *Remote) receive(ctx context.Context, size int) ([]byte, error) {
-	var data []byte
-	next, repeats, ended := byte(1), 0, false
-	first, err := r.startTransfer(ctx)
+// transfer is the state of one reception.
+type transfer struct {
+	size int // From the remote.
+	data []byte
+	next byte // The number of the next block.
+
+	// These counts are for the log.
+	large, small, repeats, skipped int
+}
+
+// length finds the length without the padding. The boolean is false when the
+// data is not complete.
+func (t *transfer) length() (int, bool) {
+	// The header holds the offset of the checksum, which ends the file. A correct
+	// checksum there proves the length.
+	const field = 40
+	if len(t.data) >= field+4 {
+		end := int64(binary.BigEndian.Uint32(t.data[field:]))
+		if end >= field+4 && end+2 <= int64(len(t.data)) &&
+			ccf.CRC16(t.data[:end]) == binary.BigEndian.Uint16(t.data[end:]) {
+			return int(end) + 2, true
+		}
+	}
+	return t.size, len(t.data) >= t.size
+}
+
+// repeated reports whether a block is the last one again. The remote sends it
+// again when it missed the ACK.
+func (t *transfer) repeated(number byte, block []byte) bool {
+	if number != t.next-1 || !bytes.HasSuffix(t.data, block) || t.repeats == maxRepeats {
+		return false
+	}
+	t.repeats++
+	return true
+}
+
+// receive reads a configuration of this size, and logs the counts.
+func (r *Remote) receive(ctx context.Context, size int, progress func(done, total int)) ([]byte, error) {
+	began := time.Now()
+	t := &transfer{size: size, next: 1}
+	err := r.receiveBlocks(ctx, t, progress)
+	r.log.add("received %d bytes in %d ms, and the remote reported %d: %d blocks of 1024, %d blocks of 128, %d repeats, %d other bytes before block 1",
+		len(t.data), time.Since(began).Milliseconds(), size, t.large, t.small, t.repeats, t.skipped)
+	if err != nil {
+		return nil, err
+	}
+	length, _ := t.length()
+	if length != size {
+		r.log.add("the header gives a length of %d bytes with a correct checksum", length)
+	}
+	return t.data[:length], nil
+}
+
+// receiveBlocks returns an error at the first damaged block, because Majoor
+// found that the remote ignores a NAK for one.
+func (r *Remote) receiveBlocks(ctx context.Context, t *transfer, progress func(done, total int)) error {
+	first, err := r.startTransfer(ctx, t)
 	for ; err == nil; first, err = r.readByte(ctx, blockTime) {
 		blockSize := 128
-		switch {
-		case first == eot && !ended:
-			// Both sides confirm the end with a NAK and a second EOT.
-			ended = true
-			if err := r.send(nak); err != nil {
-				return nil, err
-			}
-			continue
-		case first == eot && len(data) < size:
-			return nil, fmt.Errorf("the remote sent %d of %d bytes", len(data), size)
-		case first == eot:
-			// The sources do not give the value of the padding in the last
-			// block, so only the size from the remote can remove it.
-			return data[:size], r.send(ack)
-		case first == can:
-			return nil, errors.New("the remote cancelled the transfer")
-		case ended || first != soh && first != stx:
-			return nil, fmt.Errorf("byte 0x%02x does not start a block", first)
-		case first == stx:
+		switch first {
+		case soh:
+		case stx:
 			blockSize = 1024
+		case eot:
+			if _, complete := t.length(); !complete {
+				return fmt.Errorf("the remote sent %d of %d bytes", len(t.data), t.size)
+			}
+			return r.finish(ctx, t)
+		case can:
+			return errors.New("the remote cancelled the transfer")
+		default:
+			return fmt.Errorf("byte 0x%02x does not start a block", first)
 		}
 
 		number, block, err := r.readBlock(ctx, blockSize)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		switch {
-		case number == next && len(data) >= size:
-			return nil, fmt.Errorf("the remote sent more than %d bytes", size)
-		case number == next:
-			data = append(data, block...)
-			next++
-		case number == next-1 && bytes.HasSuffix(data, block) && repeats < maxRepeats:
-			// The remote missed the ACK and sent the block again.
-			repeats++
-		default:
-			return nil, fmt.Errorf("block %d came instead of block %d", number, next)
+		case number == t.next && len(t.data)+blockSize > t.size+maxExtra:
+			return fmt.Errorf("the remote sent more than %d bytes", t.size+maxExtra)
+		case number == t.next:
+			t.data = append(t.data, block...)
+			t.next++
+			if blockSize == 128 {
+				t.small++
+			} else {
+				t.large++
+			}
+			if progress != nil {
+				progress(min(len(t.data), t.size), t.size)
+			}
+		case !t.repeated(number, block):
+			return fmt.Errorf("block %d came instead of block %d", number, t.next)
 		}
 		if err := r.send(ack); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return nil, err
+	return err
 }
 
-// startTransfer asks for the first block and returns its first byte.
-func (r *Remote) startTransfer(ctx context.Context) (byte, error) {
+// finish confirms the end mark. Both sides do that with a NAK and a second EOT.
+// All bytes are here already, so only a cancellation is an error.
+func (r *Remote) finish(ctx context.Context, t *transfer) error {
+	err := r.send(nak)
+	for err == nil {
+		var first byte
+		if first, err = r.readByte(ctx, blockTime); err != nil {
+			break
+		}
+		blockSize := 128
+		switch first {
+		case eot:
+			if err = r.send(ack); err == nil {
+				return nil
+			}
+			continue
+		case soh:
+		case stx:
+			blockSize = 1024
+		default:
+			err = fmt.Errorf("byte 0x%02x came after the end mark", first)
+			continue
+		}
+		number, block, blockErr := r.readBlock(ctx, blockSize)
+		switch {
+		case blockErr != nil:
+			err = blockErr
+		case t.repeated(number, block): // The NAK looked like one for the last block.
+			err = r.send(ack)
+		default:
+			err = fmt.Errorf("block %d came after the end mark", number)
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	r.log.add("all bytes are here, but the end has no confirmation: %v", err)
+	return nil
+}
+
+// startTransfer asks for the first block and returns its first byte. It skips
+// other bytes, such as an echo of the command.
+func (r *Remote) startTransfer(ctx context.Context, t *transfer) (byte, error) {
 	for range startTries {
 		if err := r.send(start); err != nil {
 			return 0, err
 		}
-		first, err := r.readByte(ctx, replyTime)
-		if !errors.Is(err, errTimeout) {
-			return first, err
+		for {
+			first, err := r.readByte(ctx, replyTime)
+			if errors.Is(err, errTimeout) {
+				break
+			}
+			if err != nil || slices.Contains([]byte{soh, stx, eot, can}, first) {
+				return first, err
+			}
+			if t.skipped++; t.skipped > maxReply {
+				return 0, fmt.Errorf("%d bytes came, but no block", t.skipped)
+			}
 		}
 	}
 	return 0, errTimeout
@@ -175,6 +276,8 @@ func (r *Remote) abort() {
 	if r.send(can, can, can, can, can) != nil {
 		return
 	}
+	discarded := 0
+	defer func() { r.log.add("cancelled the transfer and discarded %d bytes", discarded) }()
 	buf := make([]byte, 1024)
 	silent := time.Now().Add(replyTime)
 	for stop := time.Now().Add(stopTime); time.Now().Before(stop); {
@@ -182,6 +285,7 @@ func (r *Remote) abort() {
 		if err != nil {
 			return
 		}
+		discarded += n
 		if n > 0 {
 			silent = time.Now().Add(replyTime)
 		} else if time.Now().After(silent) {

@@ -11,9 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"go.bug.st/serial"
@@ -36,6 +40,8 @@ const (
 	backupTries = 3 // As in Tonto.
 	maxReply    = 128
 
+	answers = "!*~" // The answers to a wake signal.
+
 	// maxSize is the memory of the TSU6000, the largest model that ccf reads.
 	maxSize = ccf.TSU6000Memory
 )
@@ -48,13 +54,104 @@ var (
 	errTimeout = errors.New("the remote did not answer in time")
 )
 
+// The errors that a person can correct.
+var (
+	// ErrBusy is an error of Open: another program has the port.
+	ErrBusy = errors.New("another program uses the port")
+	// ErrNoPort is an error of Open: the path is not a serial port of this
+	// computer.
+	ErrNoPort = errors.New("this is not a serial port of this computer")
+	// ErrNoAnswer tells that nothing came after either wake signal.
+	ErrNoAnswer = errors.New("the remote did not answer the wake signals")
+	// ErrLost tells that the port went away during the session.
+	ErrLost = errors.New("the connection to the serial port is lost")
+)
+
+// PermissionError is an error of Open: the person has no permission to use the
+// port.
+type PermissionError struct {
+	Port  string
+	Group string // The group that owns the port, or empty.
+	Err   error
+}
+
+func (e *PermissionError) Error() string {
+	return fmt.Sprintf("classic: no permission to open %s: %v", e.Port, e.Err)
+}
+
+func (e *PermissionError) Unwrap() error { return e.Err }
+
+// UnreadableError tells that Backup saved a complete copy that ccf cannot read.
+type UnreadableError struct {
+	Path string // The path of the copy. It is a new name when the chosen file exists.
+	Err  error
+}
+
+func (e *UnreadableError) Error() string {
+	return fmt.Sprintf("classic: the copy in %s is complete, but it is not a configuration that Prontosaurus can read: %v", e.Path, e.Err)
+}
+
+func (e *UnreadableError) Unwrap() error { return e.Err }
+
+// Models returns the Classic models with this capability code, or nil for an
+// unknown code. The codes come from Tonto. Early files of the Philips models
+// also have the code 1.
+func Models(code uint32) []string {
+	switch code {
+	case 0x00000001:
+		return []string{"TS1000", "RU890", "TSU2000", "RU940", "RC5000", "RC5000i"}
+	case 0x00000a01:
+		return []string{"RC5200"}
+	case 0x00000b01:
+		return []string{"RC9200"}
+	case ccf.CapabilityGrey:
+		return []string{"TS1000", "RU890", "RU940"}
+	case ccf.CapabilityTSU2000:
+		return []string{"TSU2000", "RAV2000", "RAV2000Z"}
+	case 0x00060201:
+		return []string{"USR5"}
+	case ccf.CapabilityColor:
+		return []string{"TSU6000", "RU970"}
+	}
+	return nil
+}
+
 // Remote is a connection to a remote. It is not safe for concurrent use.
 type Remote struct {
 	port serial.Port
+	log  *Log
+	// wakeBytes tells that the bytes of Tonto woke the remote last time, and
+	// not a break.
+	wakeBytes bool
 }
 
-// Open opens the serial port with this name. It sends nothing.
-func Open(name string) (*Remote, error) {
+// Open opens the serial port with this name. It sends nothing. The log gets a
+// line for each event of the session.
+func Open(name string, log *Log) (*Remote, error) {
+	log.add("open %q at 115200 baud, 8N1, without flow control", name)
+	port, err := openPort(name)
+	if err != nil {
+		log.add("the port did not open: %v", err)
+		return nil, err
+	}
+	// The serial package does not set these lines when it opens a port, although
+	// its documentation says so. Linux and macOS do, but a driver can differ. A
+	// cable can take its power from them.
+	if err := port.SetDTR(true); err != nil {
+		log.add("cannot set DTR: %v", err)
+	}
+	if err := port.SetRTS(true); err != nil {
+		log.add("cannot set RTS: %v", err)
+	}
+	if bits, err := port.GetModemStatusBits(); err != nil {
+		log.add("cannot read CTS and DSR: %v", err)
+	} else {
+		log.add("CTS is %t, DSR is %t", bits.CTS, bits.DSR)
+	}
+	return &Remote{port: port, log: log}, nil
+}
+
+func openPort(name string) (serial.Port, error) {
 	// The specification permits 1 or 2 stop bits, and Tonto uses 1. Tonto also
 	// uses RTS/CTS flow control, which the serial package always disables.
 	port, err := serial.Open(name, &serial.Mode{
@@ -64,17 +161,52 @@ func Open(name string) (*Remote, error) {
 		StopBits: serial.OneStopBit,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("classic: open %s: %w", name, err)
+		return nil, openError(name, err)
 	}
 	if err := port.SetReadTimeout(pollTime); err != nil {
 		_ = port.Close()
 		return nil, fmt.Errorf("classic: open %s: %w", name, err)
 	}
-	return &Remote{port}, nil
+	return port, nil
+}
+
+func openError(name string, err error) error {
+	code := serial.PortErrorCode(-1)
+	var port *serial.PortError
+	if errors.As(err, &port) {
+		code = port.Code()
+	}
+	switch {
+	case code == serial.PermissionDenied:
+		return &PermissionError{name, portGroup(name), err}
+	case code == serial.PortBusy:
+		err = fmt.Errorf("%w: %w", ErrBusy, err)
+	case code == serial.InvalidSerialPort, code == serial.PortNotFound,
+		errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENXIO), errors.Is(err, syscall.ENODEV),
+		errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.EISDIR):
+		err = fmt.Errorf("%w: %w", ErrNoPort, err)
+	}
+	return fmt.Errorf("classic: open %s: %w", name, err)
+}
+
+// portError marks the errors that a port gives after somebody unplugs it.
+func portError(err error) error {
+	var port *serial.PortError
+	lost := errors.As(err, &port) && port.Code() == serial.PortClosed
+	for _, gone := range []error{syscall.EIO, syscall.ENXIO, syscall.ENODEV, syscall.EBADF} {
+		lost = lost || errors.Is(err, gone)
+	}
+	if lost {
+		return fmt.Errorf("%w: %w", ErrLost, err)
+	}
+	return err
 }
 
 // Close closes the port.
-func (r *Remote) Close() error { return r.port.Close() }
+func (r *Remote) Close() error {
+	r.log.add("close the port")
+	return r.port.Close()
+}
 
 // Status is the reply to "q ccf".
 type Status struct {
@@ -113,22 +245,60 @@ func (r *Remote) Identify(ctx context.Context) (*Identity, error) {
 // existing file only after it has received and checked a complete copy. The
 // file holds the bytes that the remote sent, without the transfer padding.
 //
+// When the copy is complete but ccf cannot read it, Backup saves it beside an
+// existing file and returns an *UnreadableError. After each block it calls
+// progress with the received bytes and the size from the remote. A new try
+// starts at zero again.
+//
 // After a cancellation it tells the remote to stop and waits for silence, so
 // it can take some seconds to return.
-func (r *Remote) Backup(ctx context.Context, path string) error {
+func (r *Remote) Backup(ctx context.Context, path string, progress func(done, total int)) error {
 	var data []byte
 	var err error
 	// The remote does not send a damaged block again, so a retry starts again.
-	for range backupTries {
-		data, err = r.upload(ctx)
-		if err == nil || ctx.Err() != nil {
+	for try := range backupTries {
+		r.log.add("backup, try %d of %d", try+1, backupTries)
+		data, err = r.upload(ctx, progress)
+		if err == nil {
+			break
+		}
+		r.log.add("the try failed: %v", err)
+		if ctx.Err() != nil || errors.Is(err, ErrLost) {
 			break
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("classic: the backup failed, so %s is unchanged: %w", path, err)
 	}
-	return ccf.WriteChecked(path, data, nil, checkComplete)
+	unreadable := checkComplete(data)
+	check := checkComplete
+	if unreadable != nil {
+		r.log.add("the copy is complete, but it is not readable: %s", copyFault(unreadable))
+		path = freeName(path)
+		// WriteChecked still compares the file with the data.
+		check = func([]byte) error { return nil }
+	}
+	if err := ccf.WriteChecked(path, data, nil, check); err != nil {
+		r.log.add("cannot save %q: %s", filepath.Base(path), saveFault(err))
+		return err
+	}
+	r.log.add("saved %d bytes in %q", len(data), filepath.Base(path))
+	if unreadable != nil {
+		return &UnreadableError{path, unreadable}
+	}
+	return nil
+}
+
+// freeName returns path, or a name with a number when that file exists.
+func freeName(path string) string {
+	ext := filepath.Ext(path)
+	free := path
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(free); err != nil {
+			return free
+		}
+		free = fmt.Sprintf("%s %d%s", strings.TrimSuffix(path, ext), n, ext)
+	}
 }
 
 // checkComplete accepts a configuration that ccf.File.Validate rejects, because
@@ -145,7 +315,8 @@ func checkComplete(data []byte) error {
 	return nil
 }
 
-func (r *Remote) upload(ctx context.Context) ([]byte, error) {
+// upload receives the configuration once. The progress can be nil.
+func (r *Remote) upload(ctx context.Context, progress func(done, total int)) ([]byte, error) {
 	status, err := r.status(ctx)
 	if err != nil {
 		return nil, err
@@ -153,7 +324,7 @@ func (r *Remote) upload(ctx context.Context) ([]byte, error) {
 	if err := r.command(ctx, "ul ccf"); err != nil {
 		return nil, err
 	}
-	data, err := r.receive(ctx, status.Size)
+	data, err := r.receive(ctx, status.Size, progress)
 	if err != nil {
 		r.abort()
 		return nil, err
@@ -201,9 +372,13 @@ func (r *Remote) query(ctx context.Context, command string, form *regexp.Regexp)
 	var err error
 	for range queryTries {
 		if err = r.command(ctx, command); err == nil {
-			reply, err = r.readLine(ctx)
+			reply, err = r.readReply(ctx, command)
 		}
-		if err == nil || ctx.Err() != nil {
+		if err == nil {
+			break
+		}
+		r.log.add("%s: %v", command, err)
+		if ctx.Err() != nil || errors.Is(err, ErrLost) {
 			break
 		}
 	}
@@ -212,7 +387,8 @@ func (r *Remote) query(ctx context.Context, command string, form *regexp.Regexp)
 	}
 	match := form.FindStringSubmatch(reply)
 	if match == nil {
-		return nil, fmt.Errorf("classic: %s: the reply %q is not valid", command, reply)
+		r.log.add("the reply does not have the expected form")
+		return nil, fmt.Errorf("classic: %s: the reply %s is not valid", command, quote([]byte(reply)))
 	}
 	return match, nil
 }
@@ -222,52 +398,103 @@ func (r *Remote) command(ctx context.Context, command string) error {
 	if err := r.wake(ctx); err != nil {
 		return err
 	}
+	r.log.add("send %q", command)
 	return r.send([]byte(command + "\r")...)
 }
 
-// wake makes the remote ready for a command.
+// wake makes the remote ready for a command. It tries both wake signals, and
+// first the one that worked last time.
 func (r *Remote) wake(ctx context.Context) error {
-	if err := r.port.ResetInputBuffer(); err != nil {
-		return err
+	noise := 0
+	for _, bytes := range [2]bool{r.wakeBytes, !r.wakeBytes} {
+		if err := r.reset(); err != nil {
+			return err
+		}
+		// Majoor reports that a break wakes the remote with its screen on or off,
+		// and that a byte works only with the screen off. Tonto sends bytes.
+		signal := "a break"
+		if bytes {
+			signal = "five 0x18 bytes"
+			if err := r.send(can, can, can, can, can); err != nil {
+				return err
+			}
+		} else if err := r.port.Break(breakTime); err != nil {
+			// Some adapters have no break. When the port is lost, the next signal
+			// finds that.
+			r.log.add("the port cannot send a break: %v", err)
+			continue
+		}
+		answer, skipped, err := r.awaitAnswer(ctx)
+		noise += skipped
+		if skipped > 0 {
+			r.log.add("other bytes after %s: %d", signal, skipped)
+		}
+		if errors.Is(err, errTimeout) {
+			r.log.add("no answer to %s", signal)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		r.log.add("the answer to %s is %q", signal, answer)
+		r.wakeBytes = bytes
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(settleTime):
+		}
+		// A remote sends another "!" when its cable is plugged in.
+		return r.reset()
 	}
-	// Majoor reports that a break wakes the remote with its screen on or off,
-	// and that a byte works only with the screen off. Tonto sends bytes.
-	if err := r.port.Break(breakTime); err != nil {
-		return err
+	if noise > 0 {
+		return fmt.Errorf("the wake signals gave %d bytes, but no answer of a Classic remote", noise)
 	}
-	answer, err := r.readByte(ctx, replyTime)
-	if err != nil {
-		return err
-	}
-	// Majoor lists "!" and "*". Only Tonto accepts "~".
-	if !strings.ContainsRune("!*~", rune(answer)) {
-		return fmt.Errorf("the answer to the wake signal is 0x%02x, so this is not a Classic remote", answer)
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(settleTime):
-	}
-	// A remote sends another "!" when its cable is plugged in.
-	return r.port.ResetInputBuffer()
+	return ErrNoAnswer
 }
 
-// readLine reads a reply without its CR and LF. A reply without an LF is an
-// error, because a cut number looks like a valid one.
-func (r *Remote) readLine(ctx context.Context) (string, error) {
+// awaitAnswer waits for the answer to a wake signal. It skips and counts other
+// bytes, because an adapter can add noise.
+func (r *Remote) awaitAnswer(ctx context.Context) (answer byte, skipped int, err error) {
+	for deadline := time.Now().Add(replyTime); ; skipped++ {
+		answer, err = r.readByte(ctx, time.Until(deadline))
+		// Majoor lists "!" and "*". Only Tonto accepts "~".
+		if err != nil || strings.IndexByte(answers, answer) >= 0 {
+			return answer, skipped, err
+		}
+	}
+}
+
+// readReply reads the reply to a command. It ignores an empty line, a late
+// answer to a wake signal and an echo of the command. A reply without an LF is
+// an error, because a cut number looks like a valid one.
+func (r *Remote) readReply(ctx context.Context, command string) (string, error) {
 	var line []byte
-	for len(line) < maxReply {
+	for range maxReply {
 		b, err := r.readByte(ctx, replyTime)
 		if err != nil {
+			if len(line) > 0 {
+				r.log.add("the reply has no end: %s", quote(line))
+			}
 			return "", err
 		}
-		if b == '\n' {
-			return strings.TrimSuffix(string(line), "\r"), nil
+		if b != '\n' {
+			line = append(line, b)
+			continue
 		}
-		line = append(line, b)
+		r.log.add("reply %s", quote(line))
+		// An echo ends with a CR only, so the reply follows it on the same line.
+		reply := strings.TrimLeft(string(line), answers+"\r")
+		reply = strings.TrimLeft(strings.TrimPrefix(reply, command), answers+"\r")
+		if reply = strings.TrimRight(reply, "\r"); reply != "" {
+			return reply, nil
+		}
+		line = line[:0]
 	}
 	return "", fmt.Errorf("the reply is longer than %d bytes", maxReply)
 }
+
+// reset discards the input that is waiting.
+func (r *Remote) reset() error { return portError(r.port.ResetInputBuffer()) }
 
 func (r *Remote) readByte(ctx context.Context, limit time.Duration) (byte, error) {
 	var b [1]byte
@@ -287,7 +514,7 @@ func (r *Remote) read(ctx context.Context, p []byte, limit time.Duration) error 
 		}
 		n, err := r.port.Read(p) // It returns 0 after pollTime.
 		if err != nil {
-			return err
+			return portError(err)
 		}
 		p = p[n:]
 	}
@@ -299,5 +526,5 @@ func (r *Remote) send(p ...byte) error {
 	if err == nil && n < len(p) {
 		err = io.ErrShortWrite
 	}
-	return err
+	return portError(err)
 }
