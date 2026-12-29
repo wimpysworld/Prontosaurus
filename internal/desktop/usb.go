@@ -100,12 +100,12 @@ func usbFacts(id *ng.Identity) [][2]string {
 	const unknown = "Not known. The log has the reply."
 	battery, size := unknown, unknown
 	if id.Battery >= 0 {
-		battery = strconv.Itoa(id.Battery) + " (nobody knows the scale)"
+		battery = strconv.Itoa(id.Battery) + " (from 0 to 6)"
 	}
 	if id.Size >= 0 {
 		size = sizeText(id.Size)
 	}
-	facts := [][2]string{{"Model", id.Model}, {"Battery number", battery}, {"Configuration size", size}}
+	facts := [][2]string{{"Model", id.Model}, {"Battery level", battery}, {"Configuration size", size}}
 	if id.Family == ng.Colour && id.Size >= 0 {
 		facts = append(facts, [2]string{"Start address", fmt.Sprintf("0x%08x", id.Start)})
 	}

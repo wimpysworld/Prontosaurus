@@ -66,9 +66,7 @@ This needs Linux and the USB cable of the remote. It only asks questions, and it
 2. Turn the remote on and connect its USB cable to the computer.
 3. Close other programs that use the remote, such as a virtual machine with a Philips editor.
 4. Choose **Remote › Identify…**. The USB remotes are at the top of the list. The list shows the kind of screen, because only the remote itself knows its model.
-5. Choose the remote and select **Identify**. The window shows the model, a battery number, and the size of the configuration. For a colour model, it also shows the start address of the configuration.
-
-Nobody knows the scale of the battery number yet, so it is not a percentage.
+5. Choose the remote and select **Identify**. The window shows the model, the battery level from 0 to 6, and the size of the configuration. For a colour model, it also shows the start address of the configuration.
 
 Nobody has seen a real reply of these remotes yet. Please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
 

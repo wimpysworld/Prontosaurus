@@ -15,8 +15,8 @@ var (
 
 	errForm = errors.New("the reply does not have the expected form")
 	// errDigit refuses a number of GCFI or GVCF that can be wrong: the Philips
-	// software drops the character before each CR of these two replies, and nobody
-	// knows yet what a remote sends there.
+	// software drops the character before each CR of these two replies, because the
+	// remote sends an LF there.
 	errDigit = errors.New("a digit is directly before the end of a value")
 )
 
