@@ -47,13 +47,30 @@
         in
         {
           default = pkgs.mkShell {
-            shellHook = import ./nix/hooks.nix { inherit pkgs; };
+            shellHook =
+              import ./nix/hooks.nix { inherit pkgs; }
+              # The file chooser loads GTK at run time, and GTK stops the
+              # application when it cannot find its settings schemas.
+              + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                tailor_prepend_path LD_LIBRARY_PATH "${
+                  pkgs.lib.makeLibraryPath [
+                    pkgs.glib
+                    pkgs.gtk3
+                  ]
+                }"
+                tailor_prepend_path XDG_DATA_DIRS "$GSETTINGS_SCHEMAS_PATH"
+              '';
             packages =
               with pkgs;
               [
                 actionlint
                 gh
                 just
+              ]
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                adwaita-icon-theme
+                gtk3
+                wrapGAppsHook3
               ]
               ++ import ./nix/loader.nix { inherit pkgs; };
           };
