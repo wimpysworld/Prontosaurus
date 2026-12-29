@@ -1,7 +1,7 @@
-Prontosaurus is an editor for the configuration files of Philips Pronto remote controls. It can also read the configuration of a Classic remote over a serial cable.
+Prontosaurus is an editor for the configuration files of Philips Pronto remote controls. It can also back up a Classic remote over a serial cable, and write to it.
 
 - [Getting Started](Getting-Started): edit the built-in example and save a copy.
-- [Connect a Remote](Connect-a-Remote): back up a Classic remote over a serial cable or a USB to serial adapter.
+- [Connect a Remote](Connect-a-Remote): back up a Classic remote over a serial cable or a USB to serial adapter, and write to it.
 - [Supported Models and Formats](Supported-Models-and-Formats): find your remote, what you can edit in its files, and the limits.
 - [Keyboard Shortcuts](Keyboard-Shortcuts): keys and mouse actions on Linux and macOS.
 - [File Formats](File-Formats): notes and code for each kind of file, for developers.

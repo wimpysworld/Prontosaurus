@@ -851,6 +851,8 @@ func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 	switch id {
 	case cmdNew, cmdOpen, cmdQuit, cmdIdentify, cmdBackUp, cmdShortcuts, cmdOpenExample, cmdAbout:
 		return commandState{}
+	case cmdWrite:
+		return w.writeState()
 	case cmdSaveLog:
 		return commandState{off: w.link.log == nil, why: "There is no log yet. Identify or back up a remote first."}
 	case cmdSave: // A new file is not on the disk yet.
@@ -1114,6 +1116,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.askLink(false)
 	case cmdBackUp:
 		w.askLink(true)
+	case cmdWrite:
+		w.askWrite()
 	case cmdSaveLog:
 		w.saveLog()
 
