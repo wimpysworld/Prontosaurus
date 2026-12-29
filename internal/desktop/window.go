@@ -2,9 +2,11 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/color"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
+	"github.com/wimpysworld/Prontosaurus/internal/appearance"
 	"github.com/wimpysworld/Prontosaurus/internal/document"
 	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/settings"
@@ -33,9 +36,11 @@ func Run(version, path string) error {
 	_ = w.readGallery() // The gallery shows the error.
 	kept := settings.Load(w.settings)
 	w.showRecent(kept.Recent)
-	if mode := colorModes[kept.Theme]; mode != ebiten.ColorModeUnknown {
-		ebiten.SetPreferredColorMode(mode)
-	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.theme = kept.Theme
+	w.followSystem(ctx)
+	ebiten.SetPreferredColorMode(w.colorMode())
 	if path != "" {
 		w.openPath(path)
 	}
@@ -47,8 +52,47 @@ func Run(version, path string) error {
 	})
 }
 
-var colorModes = map[settings.Theme]ebiten.ColorMode{
-	settings.System: ebiten.ColorModeUnknown, settings.Mocha: ebiten.ColorModeDark, settings.Latte: ebiten.ColorModeLight,
+// followSystem finds the colour mode of a Linux desktop. Without a preferred
+// mode, Guigui runs gsettings to find it.
+func (w *window) followSystem(ctx context.Context) {
+	w.system = ebiten.PreferredColorMode() // GUIGUI_COLOR_MODE sets it.
+	if runtime.GOOS != "linux" || w.system != ebiten.ColorModeUnknown {
+		return
+	}
+	w.system = ebiten.ColorModeLight
+	w.dark = appearance.Watch(ctx)
+	if w.theme != settings.System {
+		return
+	}
+	// A portal that runs answers at once, and then the window does not change
+	// its colours after it opens.
+	select {
+	case dark, open := <-w.dark:
+		w.hearSystem(dark, open)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func (w *window) hearSystem(dark, open bool) {
+	switch {
+	case !open:
+		w.dark = nil
+	case dark:
+		w.system = ebiten.ColorModeDark
+	default:
+		w.system = ebiten.ColorModeLight
+	}
+}
+
+func (w *window) colorMode() ebiten.ColorMode {
+	switch w.theme {
+	case settings.Mocha:
+		return ebiten.ColorModeDark
+	case settings.Latte:
+		return ebiten.ColorModeLight
+	default:
+		return w.system
+	}
 }
 
 // The default widths of the side panes, in the pixels of the design.
@@ -68,6 +112,9 @@ type window struct {
 	heard      uint64              // The value of Edits that message belongs to.
 	recent     []recentFile        // The last one first.
 	checked    <-chan []recentFile // Tells which recent files are missing.
+	theme      settings.Theme      // The choice of the person.
+	system     ebiten.ColorMode    // For settings.System.
+	dark       <-chan bool         // Tells what the desktop prefers. Nil when nothing more comes.
 	settings   string              // The path of the settings file.
 	noSettings error               // Why there is no such path.
 
@@ -141,6 +188,10 @@ func (w *window) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 }
 
 func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
+	if runtime.GOOS == "linux" {
+		// Without a preferred mode, Guigui runs gsettings or xfconf-query.
+		c.SetPreferredKeyBindingMode(guigui.KeyBindingModeControlDefault)
+	}
 	usePalette(c.ColorMode())
 	c.SetButtonInputReceptive(w, true) // For the keys before anything has the focus.
 	w.actions = actions{state: w.state, run: w.run}
@@ -755,6 +806,12 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 	case w.recent = <-w.checked:
 	default:
 	}
+	select {
+	case dark, open := <-w.dark:
+		w.hearSystem(dark, open)
+		c.SetPreferredColorMode(w.colorMode())
+	default:
+	}
 	if files := ebiten.DroppedFiles(); files != nil {
 		w.openFile(func() (string, error) { return dropped(files) })
 	}
@@ -833,7 +890,7 @@ func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 		return commandState{off: !slices.Contains(kinds, kind), why: w.whyNot(d.CannotAdd(kind))}
 	}
 	theme := func(t settings.Theme) commandState {
-		return commandState{checked: c.PreferredColorMode() == colorModes[t]}
+		return commandState{checked: w.theme == t}
 	}
 	move := func(down bool, why string) commandState {
 		_, ok := d.Neighbour(down)
@@ -1165,7 +1222,8 @@ func (w *window) hide() {
 
 // useTheme changes the colours, and keeps the choice for the next session.
 func (w *window) useTheme(c *guigui.Context, t settings.Theme) {
-	c.SetPreferredColorMode(colorModes[t])
+	w.theme = t
+	c.SetPreferredColorMode(w.colorMode())
 	w.message = ""
 	w.keep(func(s *settings.Settings) { s.Theme = t })
 }

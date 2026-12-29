@@ -5,6 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/guigui-gui/guigui v0.2.0-alpha.0.20261213083211-215086d5f85d
 	github.com/hajimehoshi/dialog v0.0.0-20260703050910-dfca0e7cf198
 	github.com/hajimehoshi/ebiten/v2 v2.11.0-alpha.0.20261105142445-ab7a373dc140
