@@ -27,6 +27,7 @@ type control struct {
 	off      bool // There is nothing to do now.
 	flat     bool // No fill and no border until the pointer is over it.
 	primary  bool // The main action of its place.
+	danger   bool // The action cannot be undone, and can do harm.
 	wash     bool // It is on a message bar, where edge is too weak.
 	opens    bool // An arrow after the text: the control opens a menu.
 	view     bool // A tab of the toolbar: a small icon, and bold text while it is chosen.
@@ -41,6 +42,7 @@ func (v *control) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteBool(v.off)
 	k.WriteBool(v.flat)
 	k.WriteBool(v.primary)
+	k.WriteBool(v.danger)
 	k.WriteBool(v.wash)
 	k.WriteBool(v.opens)
 	k.WriteBool(v.view)
@@ -53,7 +55,7 @@ func (v *control) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		a.AddWidget(&v.tip)
 	}
 	c.SetPassthrough(&v.label, true)
-	setText(&v.label, v.text, v.ink(), 1, v.selected || v.primary || v.view && !v.flat)
+	setText(&v.label, v.text, v.ink(), 1, v.selected || v.primary || v.danger || v.view && !v.flat)
 	v.label.SetHorizontalAlign(bw.HorizontalAlignCenter)
 	v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
 	return nil
@@ -65,6 +67,8 @@ func (v *control) ink() color.RGBA {
 		return theme.faint
 	case v.primary:
 		return theme.onTone
+	case v.danger:
+		return theme.failure.text
 	}
 	return theme.ink
 }
@@ -196,6 +200,9 @@ func (v *control) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Im
 		surface, edge = theme.accent.text, theme.accent.text
 	case v.over:
 		surface = theme.hover
+	}
+	if v.danger && !v.off {
+		edge = theme.failure.text
 	}
 	if v.wash && !v.flat && !v.off {
 		edge = theme.ink
