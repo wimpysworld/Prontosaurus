@@ -20,6 +20,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
+	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/classic"
 )
 
@@ -233,7 +234,9 @@ func logFiles() *dialog.FileBuilder {
 // first line is about the application. It names no computer and no person.
 func (w *window) logWriter() func(path string) error {
 	text := fmt.Sprintf("%s %s, %s, %s\n", appName, w.question.version, runtime.GOOS, runtime.GOARCH) + w.link.log.String()
-	return func(path string) error { return os.WriteFile(path, []byte(text), 0o600) }
+	return func(path string) error {
+		return ccf.WriteChecked(path, []byte(text), nil, func([]byte) error { return nil })
+	}
 }
 
 // saveLog is the command of the menu.
