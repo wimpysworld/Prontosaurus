@@ -101,6 +101,8 @@ type Header struct {
 	ReservedTail []byte // 2 bytes, or 4 when Tonto wrote the file. In colour 8, and RFChannel reads the last.
 
 	attrPos uint32 // It selects the form of the header.
+	// noFirstCRCPos tells that the first of the two CRC positions is 0.
+	noFirstCRCPos bool
 }
 
 // String is a length-prefixed string without its length byte.

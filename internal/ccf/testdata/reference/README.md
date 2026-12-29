@@ -29,7 +29,7 @@ Prontosaurus wrote the labels, bitmaps, layout and infrared codes. Clause 6 of T
 | RU940 header | Listed under both grey headers | The writer always sets `attrPos` to 64 | Write 64 |
 | Capability bits | "bit 1 timers, bit 2 UDB, bit 16 always set, bit 24 colour, bit 25, bit 27" | Timers `1<<17`, UDB `1<<18`, always set `1<<0`, colour `1<<8`, `1<<9`, Marantz `1<<11` | Java values. The schema counts with the two 16-bit halves swapped. |
 | Attributes | Bit 1 configuration read only, bit 2 home read only | The same, zero-based (`0x02`, `0x04`), plus bit 0 factory CCF (`0x01`) | Java values |
-| `crc1Pos`, `crc2Pos` | No description | Both are the CRC offset. The file length is that offset plus 2. | Require both to be equal and to match the length |
+| `crc1Pos`, `crc2Pos` | No description | Both are the CRC offset. The file length is that offset plus 2. | Require both to match the length, but accept and keep 0 in `crc1Pos`. The [transfer that H. Majoor published](https://majority.nl/files/pronto.pdf) of an RU890 file has 0 there. |
 | Date | Not described | Local time with no zone. Month is 1 to 12. The comment "day of week" is wrong. | Day of the month |
 | `reserved2`, `reserved3` | Unused | CUSTOM model only: transparent colour and screen size | Preserve |
 
