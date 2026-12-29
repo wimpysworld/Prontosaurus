@@ -1,6 +1,6 @@
 # Prontosaurus
 
-A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port. On Linux, it also identifies Pronto NG models over USB.
+A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port. On Linux, it also identifies Pronto NG models over USB, and copies their raw data to a file.
 
 When this file and the code disagree, follow the code and report the difference.
 
@@ -9,7 +9,7 @@ When this file and the code disagree, follow the code and report the difference.
 - Never open, list or probe a real serial port, USB device or HID device. Only a person starts a transfer, with their own remote, because a bad write can destroy the configuration in one.
 - Test the transfer code in `internal/classic` only against a simulated remote, in memory or on a pseudo-terminal. Take the replies of the remote from the published captures that the test names, not from our code.
 - Test `internal/ng` only against a simulated remote in memory and a temporary folder as sysfs. Never call `ng.Devices` or `ng.Open` in a test. No capture of its replies exists yet.
-- `internal/ng` sends only the queries of its fixed list. Never add a command that can erase, program or restart a remote. Never detach a kernel driver, reset a device or set its configuration.
+- `internal/ng` identifies and backs up a remote. It sends only the commands of its fixed list: the queries, and the commands of the read. `GAPV` comes from the Philips updater, and is permitted only for the check of the firmware version. Never add a command, and never repeat a frame of the read. This includes each command that can erase, program or restart a remote. Never detach a kernel driver, reset a device or set its configuration.
 - Do not call `GetPortsList` of `go.bug.st/serial`. On Linux it opens each `/dev/ttyS*` port. `classic.Ports` opens none.
 - The application opens a port or a USB device only after the person chooses an action. Never scan for a remote, and never repeat a write automatically.
 - Do not write that a model works with a transfer until a real remote of that model passes.

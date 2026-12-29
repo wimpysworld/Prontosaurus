@@ -23,7 +23,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 ![Prontosaurus with a selected button, its properties and its actions](packaging/screenshots/main-mocha.png)
 
 > [!IMPORTANT]
-> Prontosaurus is in early development. It can back up a Classic remote and write to it, but nobody has tested that with a real remote, and a write that fails can leave the remote without a usable configuration. It can also identify a Pronto NG remote over USB on Linux, which nobody has tested with a real remote either. Nobody has loaded a saved file on a real remote, so keep a copy of your original file.
+> Prontosaurus is in early development. It can back up a Classic remote and write to it, but nobody has tested that with a real remote, and a write that fails can leave the remote without a usable configuration. On Linux, it can also identify a Pronto NG remote over USB and back up its raw data, which nobody has tested with a real remote either. Nobody has loaded a saved file on a real remote, so keep a copy of your original file.
 
 ## Features
 
@@ -34,7 +34,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 - **Write scripts:** edit the scripts and script libraries in Professional files.
 - **Reuse your work:** copy devices or activities from another file, and import PNG images.
 - **Back up a Classic remote and write to it (experimental):** use a serial port or a USB to serial adapter with a TS1000, TSU2000, TSU6000, RU890, RU940 or RU970. Prontosaurus makes a backup before each write.
-- **Identify a Pronto NG remote (experimental):** on Linux, connect it with its USB cable to see its model and the size of its configuration.
+- **Identify and back up a Pronto NG remote (experimental):** on Linux, connect it with its USB cable to see its model and the size of its configuration, and to save its raw data for safe keeping. Prontosaurus cannot open that file yet. Read [the effects on the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#back-up-a-pronto-ng-over-usb) first.
 - **Keep your file safe:** a file that you save without an edit stays identical, byte for byte. You can undo each edit, and a failed save leaves the last good file in place.
 
 <!-- tailor:social-stats:start -->
@@ -107,7 +107,9 @@ To build it yourself, see [Development](#development). A macOS package is also b
 
 ## What is not possible
 
-- Prontosaurus can back up and write only the six Classic models that use a serial cable. It can only identify a Pronto NG model. For each model that is not Classic, you need the file on your computer, and other software to load it.
+- Prontosaurus can write only to the six Classic models that use a serial cable. For each model that is not Classic, you need the file on your computer, and other software to load it.
+- Its backup of a Pronto NG model holds raw data. It is not a `.pcf` file, and Prontosaurus cannot open it or send it back to the remote. The backup works only on Linux, and only with the firmware `App. 3.9.12` (grey screen) or `App. 3.8.17` with `Boot V4.31` (colour screen).
+- It cannot connect to a ProntoNEO, iPronto or Professional model.
 - It never runs or checks a script.
 - It cannot change a TSU9200 project.
 - It cannot change a file for one model into a file for another model.
@@ -118,7 +120,7 @@ To build it yourself, see [Development](#development). A macOS package is also b
 ## Documentation
 
 - [Getting Started](https://github.com/wimpysworld/Prontosaurus/wiki/Getting-Started): edit the built-in example, then your own file.
-- [Connect a Remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote): back up a Classic remote over a serial cable, write to it, identify a Pronto NG remote over USB, and correct connection problems.
+- [Connect a Remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote): back up a Classic remote over a serial cable, write to it, identify and back up a Pronto NG remote over USB, and correct connection problems.
 - [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats): checks, features and limits for each kind of file.
 - [Keyboard Shortcuts](https://github.com/wimpysworld/Prontosaurus/wiki/Keyboard-Shortcuts): keys and mouse actions on Linux and macOS.
 - [File Formats](https://github.com/wimpysworld/Prontosaurus/wiki/File-Formats): notes for developers on how each file is built.

@@ -23,11 +23,15 @@ type script struct {
 	sent    []string
 	parts   []string
 	begun   bool
+	frame   func(p []byte) []string // The replies to the frames of a read.
 }
 
 func (s *script) write(p []byte) error {
 	s.sent = append(s.sent, string(p))
 	s.parts, s.begun = s.replies[string(p)], false
+	if p[0] == 0x68 {
+		s.parts = s.frame(p)
+	}
 	return nil
 }
 
@@ -47,25 +51,62 @@ func (s *script) read(limit time.Duration) ([]byte, error) {
 	return []byte(part), nil
 }
 
+func (s *script) loaderMode() error { return nil }
+
 func (s *script) close() error { return nil }
 
-// A command outside the list can erase a remote or restart it.
+// A command or a frame outside the list can erase a remote or restart it. ULCF
+// starts a read of a grey remote, but it restarts a colour one.
 func TestSendRefusesOtherCommands(t *testing.T) {
-	s := &script{}
-	r := &Remote{s, Grey, &session.Log{}}
-	for _, c := range []command{"DLCF", "BOOT", "PARK DN", "STIM", "", "DUMMY", "gpid", "GPID\r\nBOOT"} {
-		if err := r.send(c); err == nil || len(s.sent) > 0 {
-			t.Fatalf("send(%q) gives the error %v, and the remote got %q", c, err, s.sent)
+	for family, want := range map[Family][]string{
+		Grey: {
+			"DUMMY\n\r\n", "GPID\r\n", "GBLV\r\n", "GAPV\r\n", "GCFI\r\n", "ULCF\r\n",
+			"\x00", "\x0b", "\x0c\x00\x00\xc0\x00\x01\x00\x00\x00", "\x0c\x00\x00\xc0\x00\xf0\xff\x00\x00",
+			"\x0d\x00\x00\x00\x00\x01\x00", "\x0d\x00\x00\x00\x00\x78\x00",
+		},
+		Colour: {
+			"DUMMY\n\r\n", "GPID\r\n", "GBLV\r\n", "GBOV\r\n", "GAPV\r\n", "GVCF\r\n", "PARK UP\r\n",
+			"\x00", "\x08\x00\x00\x00\x00\x01\x00", "\x08\x00\x00\x00\x00\xa0\x0f",
+		},
+	} {
+		s := &script{frame: func([]byte) []string { return nil }}
+		r := &Remote{s, family, &session.Log{}}
+		var got []string
+		// try notes what the remote got. A refusal must write nothing.
+		try := func(what string, err error) {
+			if (err == nil) != (len(s.sent) == 1) {
+				t.Errorf("%s: %q gives the error %v, and the remote got %q", family, what, err, s.sent)
+			}
+			if len(s.sent) > 0 {
+				got = append(got, what)
+			}
+			s.sent = nil
 		}
-	}
-	for _, c := range []command{dummy, gpid, gblv, gbov, gcfi, gvcf} {
-		if err := r.send(c); err != nil {
-			t.Error(err)
+		for _, c := range []command{
+			"DUMMY\n", "GPID", "GBLV", "GBOV", "GAPV", "GCFI", "GVCF", "ULCF", "PARK UP",
+			"DLCF", "PARK DN", "PARK XX", "FVMS", "TNOR", "TNAN", "CBER", "CBPR", "RCAL", "BOOT", "STIM", "SDAT",
+			"TRIR", "TRDB", "STTR", "LEAR", "", "DUMMY", "gpid", "GPID\r\nBOOT",
+		} {
+			try(string(c)+"\r\n", r.send(c))
 		}
-	}
-	want := []string{"DUMMY\n\r\n", "GPID\r\n", "GBLV\r\n", "GBOV\r\n", "GCFI\r\n", "GVCF\r\n"}
-	if !reflect.DeepEqual(s.sent, want) {
-		t.Errorf("the remote got %q, not %q", s.sent, want)
+		for number := range 256 {
+			for _, data := range []string{
+				"", "\x00", "\x00\x00\xc0\x00", "\x00\x00\x00\x00\x01\x00\x00\x00",
+				"\x00\x00\xc0\x00\x00\x00\x00\x00", "\x00\x00\xc0\x00\x01\x00\x00\x00", // The sizes of 0C.
+				"\x00\x00\xc0\x00\xf0\xff\x00\x00", "\x00\x00\xc0\x00\xf1\xff\x00\x00",
+				"\x00\x00\x00\x00\x00\x00", "\x00\x00\x00\x00\x01\x00", // The counts of 0D and 08.
+				"\x00\x00\x00\x00\x78\x00", "\x00\x00\x00\x00\x79\x00",
+				"\x00\x00\x00\x00\xa0\x0f", "\x00\x00\x00\x00\xa1\x0f",
+			} {
+				if number == 8 && strings.ContainsAny(data, "\x78\x79") {
+					continue // Ordinary lengths for 08.
+				}
+				try(string([]byte{byte(number)})+data, r.sendFrame(byte(number), []byte(data)))
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("the %s remote got %q, not %q", family, got, want)
+		}
 	}
 }
 
@@ -91,23 +132,30 @@ func TestIdentifyJoinsParts(t *testing.T) {
 // A GCFI reply holds a text of the owner, which must not go into a log that people
 // share. The forms of the replies come from the firmware of the RU960.
 func TestLogHidesOwnText(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		log := &session.Log{}
-		s := &script{replies: map[string][]string{
-			"DUMMY\n\r\n": {"NAK\n\r"},
-			"GPID\r\n":    {"ACK\n\r", "RU960\n\r"},
-			"GBLV\r\n":    {"ACK\n\r5 \n\r"},
-			"GCFI\r\n": {"ACK\n\rCF_Version v02.00\n\rCF_Product_ID 1\n\rCF_OEM_ID 35243\n\rCF_VersionString \"Sec", "ret\"\n\r" +
-				"CF_Size 5\n\rCF_CreationDate 01/02/03\n\rCF_CreationTime 04:05:06\n\rCF_MaximumSize 2162688\n\rCF_Location 1\n\rCurrent_CF_Size 65535\n\r"},
-		}}
-		id, err := (&Remote{s, Grey, log}).Identify(t.Context())
-		if want := (&Identity{Model: "RU960", Family: Grey, Battery: 5, Size: 65536}); err != nil || !reflect.DeepEqual(id, want) {
-			t.Errorf("Identify gives %+v and the error %v, not %+v", id, err, want)
-		}
-		if text := log.String(); strings.Contains(text, "Sec") || strings.Contains(text, "ret\\\"") || !strings.Contains(text, "Current_CF_Size 65535") {
-			t.Errorf("the log is\n%s", text)
-		}
-	})
+	for name, reply := range map[string][]string{
+		"labels": {"ACK\n\rCF_Version v02.00\n\rCF_Product_ID 1\n\rCF_OEM_ID 35243\n\rCF_VersionString \"Sec", "ret\"\n\r" +
+			"CF_Size 5\n\rCF_CreationDate 01/02/03\n\rCF_CreationTime 04:05:06\n\rCF_MaximumSize 2162688\n\rCF_Location 1\n\rCurrent_CF_Size 65535\n\r"},
+		"no labels": {"ACK\n\rv02.00\n\r1\n\r35243\n\rSec", "ret 1\n\r5\n\r01/02/03\n\r04:05:06\n\r2162688\n\r1\n\r65535\n\r"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				log := &session.Log{}
+				s := &script{replies: map[string][]string{
+					"DUMMY\n\r\n": {"NAK\n\r"},
+					"GPID\r\n":    {"ACK\n\r", "RU960\n\r"},
+					"GBLV\r\n":    {"ACK\n\r5 \n\r"},
+					"GCFI\r\n":    reply,
+				}}
+				id, err := (&Remote{s, Grey, log}).Identify(t.Context())
+				if want := (&Identity{Model: "RU960", Family: Grey, Battery: 5, Size: 65536}); err != nil || !reflect.DeepEqual(id, want) {
+					t.Errorf("Identify gives %+v and the error %v, not %+v", id, err, want)
+				}
+				if text := log.String(); strings.Contains(text, "Sec") || strings.Contains(text, "ret") || !strings.Contains(text, "65535") || !strings.Contains(text, "04:05:06") {
+					t.Errorf("the log is\n%s", text)
+				}
+			})
+		})
+	}
 }
 
 // A person must be able to stop while the remote says nothing.

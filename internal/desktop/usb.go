@@ -20,12 +20,16 @@ const usbModels = "TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and R
 // usbHere tells whether Prontosaurus can reach a USB remote on this system.
 const usbHere = runtime.GOOS == "linux"
 
-func (v *link) identifies() bool { return !v.backup && v.send == sendNothing }
+// noBackup is part of each failure of Back Up.
+const noBackup = "No backup was saved."
+
+// takesUSB reports whether the person can choose a USB remote.
+func (v *link) takesUSB() bool { return usbHere && v.send == sendNothing }
 
 // places returns what the person can choose: the serial ports, and for Identify
-// the USB remotes before them.
+// and Back Up the USB remotes before them.
 func (v *link) places() []classic.Port {
-	if !v.identifies() {
+	if !v.takesUSB() {
 		return v.ports
 	}
 	var all []classic.Port
@@ -44,22 +48,67 @@ func (v *link) remote() *ng.Device {
 	return &v.remotes[at]
 }
 
-// tellsUSB reports whether Back Up must say why a connected USB remote is not in
-// its list.
-func (v *link) tellsUSB() bool { return v.backup && v.send == sendNothing && len(v.remotes) > 0 }
+// warnsUSB reports whether the first step shows the warning of usbWarning.
+func (v *link) warnsUSB() bool { return v.backup && v.takesUSB() && v.remote() != nil }
 
-// identifyUSB opens a USB remote and asks for its identity.
-func identifyUSB(ctx context.Context, d ng.Device, log *session.Log) (*ng.Identity, error) {
+// usbWarning returns what a person must know before a backup of a USB remote.
+func usbWarning(f ng.Family) (title, rest string) {
+	if f == ng.Colour {
+		return "Charge the battery first, and leave it in during the backup.",
+			"The remote can repair a block of its storage during a read, as it also does in normal use. When the power fails at that moment, that block is lost."
+	}
+	return "The remote restarts after the backup, and its clock can lose the time.",
+		"Charge the battery first, and leave it in during the backup. The read uses only commands that erase nothing."
+}
+
+// usbTexts returns what a backup of a USB remote does now, and what the person
+// must know about it. The progress covers two reads.
+func (v *link) usbTexts() (status, hint string) {
+	const alone = "A large configuration can take many minutes. Leave the remote alone, because it does not react to its keys during the read. Keep the cable connected and the battery in."
+	if v.chooses.Load() {
+		return "Choose a name for the backup in the file chooser.", "Prontosaurus connects to the remote after that."
+	}
+	if v.percent() < 0 {
+		return "Waiting for the remote to answer on " + strings.TrimSpace(v.port) + "…", alone
+	}
+	status = "First read: copying the configuration from the remote…"
+	if v.percent() >= 50 {
+		status = "Second read: comparing the configuration with the first read…"
+	}
+	return status, fmt.Sprintf("%d of %d KiB for both reads. ", v.done.Load()>>10, (v.total.Load()+1023)>>10) + alone
+}
+
+// reachUSB opens a USB remote and does the work: a backup to file, or the
+// questions of Identify when file is empty.
+func reachUSB(ctx context.Context, d ng.Device, file string, log *session.Log, progress func(done, total int)) (*ng.Identity, error) {
 	r, err := ng.Open(d, log)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = r.Close() }()
-	return r.Identify(ctx)
+	if file == "" {
+		return r.Identify(ctx)
+	}
+	return r.Backup(ctx, file, progress)
 }
 
-// usbOutcome returns what the dialog shows after Identify of a USB remote.
-func usbOutcome(d ng.Device, id *ng.Identity, err error) linkOutcome {
+// usbOutcome returns what the dialog shows after the work with a USB remote. The
+// file is the backup, or empty for Identify.
+func usbOutcome(d ng.Device, file string, id *ng.Identity, err error) linkOutcome {
+	if err == nil && file != "" {
+		// Without the file, because Open cannot read it.
+		o := linkOutcome{
+			title: "The backup is complete.",
+			text:  "The file holds the raw data of the remote. It is not a PCF, and Prontosaurus cannot open it yet. Keep it in a safe place.",
+			facts: append([][2]string{{"Model", id.Model}}, fileFacts(file)...),
+		}
+		if id.Family == ng.Colour {
+			o.facts = append(o.facts, startFact(id))
+		} else {
+			o.text += " The remote now restarts. Check its clock after that."
+		}
+		return o
+	}
 	if err == nil {
 		return linkOutcome{
 			title: "A Pronto NG remote answered on " + d.Path + ".",
@@ -69,6 +118,8 @@ func usbOutcome(d ng.Device, id *ng.Identity, err error) linkOutcome {
 	}
 	o := linkOutcome{level: 2, detail: err.Error()}
 	var other *ng.DescriptorError
+	var version *ng.VersionError
+	var form *ng.FormError
 	switch {
 	case errors.Is(err, ng.ErrPermission):
 		o.title = "You do not have permission to use " + d.Path + "."
@@ -89,11 +140,53 @@ func usbOutcome(d ng.Device, id *ng.Identity, err error) linkOutcome {
 	case errors.As(err, &other):
 		o.title = "Prontosaurus does not know the USB connection of this remote."
 		o.text = "Nothing was sent to the remote. Save the log and send it with your report."
+	case errors.As(err, &version):
+		o.title = "Prontosaurus does not know the firmware of this remote."
+		o.text = "Back Up works only with the firmware " + usbFirmware(d.Family) + " on this kind of remote. The read did not start. Save the log and send it with your report."
+		found := version.Version
+		if found == "" {
+			found = "Not known."
+		}
+		o.facts = [][2]string{{"Firmware", found}}
+	case errors.As(err, &form):
+		o.level = 1
+		o.title = "Prontosaurus does not know the data of this remote."
+		o.text = "The copy is in the file below, so that it cannot replace a good backup. Keep it, save the log, and send only the log with your report."
+		o.facts = fileFacts(form.Path)
+	case errors.Is(err, ng.ErrBattery):
+		o.title = "The battery is too low, or its level is not known."
+		o.text = "A backup needs battery level 2 or more of 6. Charge the remote, then try again. If it fails again, save the log and send it with your report."
+	case errors.Is(err, ng.ErrWorks):
+		o.title = "The remote is busy."
+		o.text = "It does an action of its own. Wait until that ends, then try again."
+	case errors.Is(err, ng.ErrDiffer):
+		o.title = "The two reads of the remote are not the same."
+		o.text = "Try again, and leave the remote alone during the read. If it fails again, save the log and send it with your report."
+	case errors.Is(err, ng.ErrSave):
+		o.title = "Prontosaurus cannot save the copy."
+		o.text = "The disk is full, or you cannot write to this folder. Make free space or choose another folder, then try again."
 	default:
 		o.title = "Prontosaurus cannot identify the remote."
+		if file != "" {
+			o.title = "Prontosaurus cannot back up the remote."
+		}
 		o.text = "Try again. If it fails again, save the log and send it with your report."
 	}
+	if file != "" && form == nil {
+		o.text = noBackup + " " + o.text // First, because a text can end with a colon.
+	}
+	if errors.Is(err, ng.ErrStopped) {
+		o.text += " The remote returns to its normal screen by itself. Wait until it does, for at least 10 seconds, before you try again."
+	}
 	return o
+}
+
+// usbFirmware returns the version that Back Up accepts for a family.
+func usbFirmware(f ng.Family) string {
+	if f == ng.Colour {
+		return "App. 3.8.17 with Boot V4.31"
+	}
+	return "App. 3.9.12"
 }
 
 func usbFacts(id *ng.Identity) [][2]string {
@@ -107,7 +200,11 @@ func usbFacts(id *ng.Identity) [][2]string {
 	}
 	facts := [][2]string{{"Model", id.Model}, {"Battery level", battery}, {"Configuration size", size}}
 	if id.Family == ng.Colour && id.Size >= 0 {
-		facts = append(facts, [2]string{"Start address", fmt.Sprintf("0x%08x", id.Start)})
+		facts = append(facts, startFact(id))
 	}
 	return facts
+}
+
+func startFact(id *ng.Identity) [2]string {
+	return [2]string{"Start address", fmt.Sprintf("0x%08x", id.Start)}
 }

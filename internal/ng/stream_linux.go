@@ -48,8 +48,7 @@ func connect(d Device, found description) (stream, error) {
 		return nil, err
 	}
 	if d.Family == Grey {
-		mode := append([]byte{0}, textMode[:]...) // The number 0 of the report comes first.
-		if _, err = control(fd, setFeature, unsafe.Pointer(&mode[0])); err == nil {
+		if err = setMode(fd, textMode); err == nil {
 			return &hidStream{fd}, nil
 		}
 	} else {
@@ -99,8 +98,24 @@ func control(fd int, request uint, argument unsafe.Pointer) (int, error) {
 	}
 }
 
+// setMode sends a feature report to a grey remote.
+func setMode(fd int, mode [5]byte) error {
+	report := append([]byte{0}, mode[:]...) // The number 0 of the report comes first.
+	_, err := control(fd, setFeature, unsafe.Pointer(&report[0]))
+	return err
+}
+
 // hidStream is the connection to a grey remote.
 type hidStream struct{ fd int }
+
+func (s *hidStream) loaderMode() error {
+	for _, mode := range loaderModes {
+		if err := setMode(s.fd, mode); err != nil {
+			return streamError(err)
+		}
+	}
+	return nil
+}
 
 func (s *hidStream) write(p []byte) error {
 	for part := range slices.Chunk(p, reportData) {
@@ -196,6 +211,8 @@ func (s *bulkStream) read(limit time.Duration) ([]byte, error) {
 		}
 	}
 }
+
+func (s *bulkStream) loaderMode() error { return nil }
 
 func (s *bulkStream) close() error {
 	_, err := control(s.fd, releaseInterface, unsafe.Pointer(&s.number))

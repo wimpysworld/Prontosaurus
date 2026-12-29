@@ -52,8 +52,8 @@ type linkOutcome struct {
 }
 
 // link is the dialog that identifies a remote on a serial port or on USB. It
-// also copies the configuration of a Classic remote to a file, or sends one to
-// it.
+// also copies the configuration of a remote to a file, or sends one to a Classic
+// remote.
 type link struct {
 	guigui.DefaultWidget
 	stage, shown linkStage   // shown is the stage of the last Build.
@@ -71,6 +71,7 @@ type link struct {
 	halt        context.CancelFunc // Stops the work.
 	halted      bool               // The person asked for that.
 	leaving     bool               // The window closes after the work.
+	usb         bool               // The work is with a USB remote.
 	chooses     atomic.Bool        // The file chooser for the backup is open.
 	done, total atomic.Int64       // The bytes of the backup, or of the part of a write.
 
@@ -92,7 +93,6 @@ type link struct {
 	detailed bool // The detail is in view.
 
 	title, intro, models, head, label bw.Text
-	yet                               bw.Text                      // About a USB remote that Back Up cannot reach.
 	kind                              bw.Text                      // The label of the models.
 	choices                           guigui.WidgetSlice[*control] // One for each model in offers.
 	status, amount, hint              bw.Text
@@ -146,7 +146,7 @@ func (v *link) listPorts() {
 				v.noList = err.Error()
 			}
 			// A USB remote gets another path when it comes back.
-			if usb && (v.remote() == nil || !v.identifies()) {
+			if usb && (v.remote() == nil || !v.takesUSB()) {
 				v.port = ""
 			}
 			// The first USB remote or USB adapter is the best guess.
@@ -169,18 +169,25 @@ func (w *window) startLink() {
 	backup := v.backup
 	var remote *ng.Device
 	if chosen := v.remote(); chosen != nil {
-		if backup { // The button is off then.
-			return
-		}
 		d := *chosen // The list can change during the work.
 		remote = &d
 	}
 	ctx, halt := context.WithCancel(context.Background())
-	v.stage, v.halt, v.halted = linkWorks, halt, false
+	v.stage, v.halt, v.halted, v.usb = linkWorks, halt, false, remote != nil
 	v.done.Store(0)
 	v.total.Store(0)
 	v.chooses.Store(backup)
-	find := choose(dialog.File().Title("Back up the remote to a file").Filter("Classic Pronto configurations (*.ccf)", "ccf", "CCF").SetStartFile("backup.ccf").Save)
+	files := dialog.File().Title("Back up the remote to a file")
+	if remote != nil {
+		files = files.Filter("Raw Pronto NG data (*.bin)", "bin", "BIN").SetStartFile("backup.bin")
+	} else {
+		files = files.Filter("Classic Pronto configurations (*.ccf)", "ccf", "CCF").SetStartFile("backup.ccf")
+	}
+	find := choose(files.Save)
+	progress := func(done, total int) {
+		v.done.Store(int64(done))
+		v.total.Store(int64(total))
+	}
 	go func() {
 		var file string
 		var err error
@@ -194,18 +201,18 @@ func (w *window) startLink() {
 		case errors.Is(err, dialog.ErrCancelled): // The dialog asks for the port again.
 		case err != nil:
 			o = linkOutcome{level: 2, title: "Prontosaurus cannot open the file chooser.", text: "Nothing was copied from the remote.", detail: err.Error()}
+			if remote != nil {
+				o.text += " " + noBackup
+			}
 		case ctx.Err() == nil:
 			log = &classic.Log{}
 			if remote != nil {
-				if id, failed := identifyUSB(ctx, *remote, log); failed == nil || ctx.Err() == nil {
-					o = usbOutcome(*remote, id, failed)
+				if id, failed := reachUSB(ctx, *remote, file, log, progress); failed == nil || ctx.Err() == nil {
+					o = usbOutcome(*remote, file, id, failed)
 				}
 				break
 			}
-			id, failed := reach(ctx, port, file, log, func(done, total int) {
-				v.done.Store(int64(done))
-				v.total.Store(int64(total))
-			})
+			id, failed := reach(ctx, port, file, log, progress)
 			if failed == nil || ctx.Err() == nil { // A stop is not a failure.
 				o = outcomeOf(port, file, id, failed)
 			}
@@ -251,7 +258,10 @@ func (w *window) endLink(log *classic.Log, o linkOutcome) {
 	case stopped:
 		w.closeLink()
 		if w.message = "Stopped."; v.backup {
-			w.message = "Stopped. No backup was saved."
+			w.message = "Stopped. " + noBackup
+			if v.usb {
+				w.message += " Wait at least 10 seconds, until the remote shows its normal screen."
+			}
 		}
 	default:
 		v.stage = linkAsks
@@ -353,7 +363,7 @@ func outcomeOf(port, file string, id *classic.Identity, err error) linkOutcome {
 		o.text = "Try again. If it fails again, save the log and send it with your report."
 	}
 	if file != "" {
-		o.text += " No backup was saved."
+		o.text += " " + noBackup
 	}
 	return o
 }
@@ -513,6 +523,8 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		title, verb = "Write to a Classic remote", "Back Up and Continue…"
 	case v.send == sendBackup:
 		title, verb = "Restore the backup to a Classic remote", "Continue…"
+	case v.backup && usbHere:
+		title, verb = "Back up a remote", "Back Up…"
 	case v.backup:
 		title, verb = "Back up a Classic remote", "Back Up…"
 	}
@@ -524,17 +536,18 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 			v.buildSend(a, text)
 		} else {
 			made := classicModels
-			if v.identifies() && usbHere {
+			if v.takesUSB() {
 				made += " on a serial port, and for the " + usbModels + " on USB"
 			}
 			text(&v.models, "Experimental. It is made for the "+made+". Nobody has tested it with a real remote yet.", theme.subtle, smallText, false)
 		}
-		if v.tellsUSB() {
-			text(&v.yet, "Prontosaurus cannot back up a Pronto NG remote yet.", theme.ink, 1, false)
+		if v.warnsUSB() {
+			title, rest := usbWarning(v.remote().Family)
+			v.tell(a, 1, title, rest)
 		}
 		text(&v.intro, "Connect the cable to the remote and turn the remote on. Close other programs that use the port.", theme.ink, 1, false)
 		head := "Serial port"
-		if v.identifies() && usbHere {
+		if v.takesUSB() {
 			head = "USB remote or serial port"
 		}
 		text(&v.head, head, theme.ink, 1, true)
@@ -555,8 +568,8 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	switch {
 	case strings.TrimSpace(v.port) == "":
 		v.accept.off, v.accept.hint = true, "Choose a port first."
-	case !v.identifies() && v.remote() != nil:
-		v.accept.off, v.accept.hint = true, "Choose a serial port. Prontosaurus can only identify this USB remote."
+	case v.send != sendNothing && v.remote() != nil:
+		v.accept.off, v.accept.hint = true, "Choose a serial port. Prontosaurus cannot write to a USB remote."
 	case v.send != sendNothing && v.model == "":
 		v.accept.off, v.accept.hint = true, "Choose the model of the remote first."
 	}
@@ -628,7 +641,7 @@ func (v *link) buildPorts(c *guigui.Context, a *guigui.ChildAdder) {
 		v.none.icon, v.none.mark, v.none.scale = "info", theme.subtle, 1
 		setNote(&v.none.text, "")
 		things, connect := "serial ports", "the USB to serial adapter"
-		if v.identifies() && usbHere {
+		if v.takesUSB() {
 			things, connect = "USB remotes or serial ports", "the USB cable of the remote or the USB to serial adapter"
 		}
 		switch {
@@ -678,8 +691,11 @@ func (v *link) buildWork(text linkText) {
 		status = "Copying the configuration from the remote…"
 		hint = fmt.Sprintf("%d of %d KiB. Keep the cable connected. A full RU940 takes about two minutes.", done>>10, (total+1023)>>10)
 	}
-	if v.send != sendNothing {
+	switch {
+	case v.send != sendNothing:
 		status, hint = v.sendTexts()
+	case v.backup && v.usb && !v.halted:
+		status, hint = v.usbTexts()
 	}
 	text(&v.status, status, theme.ink, 1, false)
 	if v.sent { // The person cannot stop now, and must see why.
@@ -902,9 +918,6 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 		if v.send == sendNothing {
 			text(&v.models, px(3), left)
 		}
-		if v.tellsUSB() {
-			text(&v.yet, u/3, left)
-		}
 		head := row(u / 3)
 		head.Max.X -= button(&v.again, head, true) + u/3
 		put(&v.head, head)
@@ -925,6 +938,9 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 		put(&v.label, image.Rect(left, path.Min.Y, left+2*u, path.Max.Y))
 		path.Min.X += 2 * u
 		put(&v.path, path)
+		if v.warnsUSB() {
+			text(&v.lead, u/3, left)
+		}
 		if v.send != sendNothing {
 			kind := row(px(9))
 			put(&v.kind, image.Rect(left, kind.Min.Y, left+2*u, kind.Max.Y))
