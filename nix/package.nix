@@ -18,7 +18,7 @@ pkgs.buildGoModule {
   src = self;
   # A vendor directory omits the third-party notices of Ebitengine.
   proxyVendor = true;
-  vendorHash = "sha256-yLR463aD1f3zSexELAyRNcEaxj0v+pVL5x/DkaYx5EQ=";
+  vendorHash = "sha256-He1yix7me4BYb4vAE7UxeCwItFVRl3Vr/MYrb5dwNvk=";
   subPackages = [ "cmd/prontosaurus" ];
   env.CGO_ENABLED = 0;
   ldflags = [

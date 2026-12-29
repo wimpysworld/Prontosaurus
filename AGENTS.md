@@ -46,6 +46,7 @@ Run commands in the shell from `nix develop`.
 ## Code
 
 - Keep `CGO_ENABLED=0`. The Linux and macOS packages depend on it.
+- Start no other program from the application. Use D-Bus, `purego` or a Go package. Without a preferred colour mode and key binding mode, Guigui runs `gsettings` or `xfconf-query` on Linux, so set both. The `glxinfo` check of Ebitengine is the one exception.
 - Do not update Guigui or Ebitengine as part of other work. Both are pinned to alpha versions, and their interfaces change.
 - `Document.Encode` ends a drag that is in progress. Do not call it to inspect a document during one.
 - Tailor owns the files that start with `Managed by Tailor`. Change `.tailor.yml` instead, because `tailor alter` replaces the files.
