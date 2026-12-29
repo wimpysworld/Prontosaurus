@@ -125,6 +125,9 @@ type Remote struct {
 	// wakeBytes tells that the bytes of Tonto woke the remote last time, and
 	// not a break.
 	wakeBytes bool
+	// broken tells that the last upload stopped before its end. A late part of
+	// the configuration can then look like a reply, so the log must not hold it.
+	broken bool
 }
 
 // Open opens the serial port with this name. It sends nothing. The log gets a
@@ -328,9 +331,11 @@ func (r *Remote) upload(ctx context.Context, progress func(done, total int)) ([]
 	}
 	data, err := r.receive(ctx, status.Size, progress)
 	if err != nil {
+		r.broken = true
 		r.abort()
 		return nil, err
 	}
+	r.broken = false
 	return data, nil
 }
 
@@ -390,7 +395,7 @@ func (r *Remote) query(ctx context.Context, command string, form *regexp.Regexp)
 	match := form.FindStringSubmatch(reply)
 	if match == nil {
 		r.log.add("the reply does not have the expected form")
-		return nil, fmt.Errorf("classic: %s: the reply %s is not valid", command, quote([]byte(reply)))
+		return nil, fmt.Errorf("classic: %s: the reply %s is not valid", command, r.quote([]byte(reply)))
 	}
 	return match, nil
 }
@@ -475,7 +480,7 @@ func (r *Remote) readReply(ctx context.Context, command string) (string, error) 
 		b, err := r.readByte(ctx, replyTime)
 		if err != nil {
 			if len(line) > 0 {
-				r.log.add("the reply has no end: %s", quote(line))
+				r.log.add("the reply has no end: %s", r.quote(line))
 			}
 			return "", err
 		}
@@ -483,7 +488,7 @@ func (r *Remote) readReply(ctx context.Context, command string) (string, error) 
 			line = append(line, b)
 			continue
 		}
-		r.log.add("reply %s", quote(line))
+		r.log.add("reply %s", r.quote(line))
 		// An echo ends with a CR only, so the reply follows it on the same line.
 		reply := strings.TrimLeft(string(line), answers+"\r")
 		reply = strings.TrimLeft(strings.TrimPrefix(reply, command), answers+"\r")
@@ -493,6 +498,14 @@ func (r *Remote) readReply(ctx context.Context, command string) (string, error) 
 		line = line[:0]
 	}
 	return "", fmt.Errorf("the reply is longer than %d bytes", maxReply)
+}
+
+// quote returns a reply for the log and for an error.
+func (r *Remote) quote(reply []byte) string {
+	if r.broken {
+		return fmt.Sprintf("(%d bytes)", len(reply))
+	}
+	return quote(reply)
 }
 
 // reset discards the input that is waiting.

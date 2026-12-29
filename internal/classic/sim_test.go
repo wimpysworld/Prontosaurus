@@ -32,6 +32,7 @@ type sim struct {
 	noBreak     bool   // The port cannot send a break.
 	noise       string // Comes before each answer to a wake signal.
 	replyNoise  string // Comes before each reply.
+	late        string // Comes once, before the first reply after a damaged block.
 	blockNoise  string // Comes before block 1.
 	cut         int    // The number of bytes to remove from the end of a reply.
 	damaged     int    // The number of uploads with a damaged block 3.
@@ -175,6 +176,9 @@ func (s *sim) command(command string) {
 		return
 	default: // The specification does not show a reply to an unknown command.
 		return
+	}
+	if s.uploads > 0 && s.late != "" {
+		reply, s.late = s.late+reply, ""
 	}
 	s.emit(delay, []byte(s.replyNoise+reply[:len(reply)-s.cut])...)
 }

@@ -43,6 +43,7 @@ const (
 type transfer struct {
 	size int // From the remote.
 	data []byte
+	last int  // The size of the last block.
 	next byte // The number of the next block.
 
 	// These counts are for the log.
@@ -53,11 +54,12 @@ type transfer struct {
 // data is not complete.
 func (t *transfer) length() (int, bool) {
 	// The header holds the offset of the checksum, which ends the file. A correct
-	// checksum there proves the length.
+	// checksum there proves the length, but only the last block has padding. More
+	// bytes than that are data that this application does not know.
 	const field = 40
 	if len(t.data) >= field+4 {
 		end := int64(binary.BigEndian.Uint32(t.data[field:]))
-		if end >= field+4 && end+2 <= int64(len(t.data)) &&
+		if end >= field+4 && end+2 <= int64(len(t.data)) && end+2 > int64(len(t.data)-t.last) &&
 			ccf.CRC16(t.data[:end]) == binary.BigEndian.Uint16(t.data[end:]) {
 			return int(end) + 2, true
 		}
@@ -122,6 +124,7 @@ func (r *Remote) receiveBlocks(ctx context.Context, t *transfer, progress func(d
 			return fmt.Errorf("the remote sent more than %d bytes", t.size+maxExtra)
 		case number == t.next:
 			t.data = append(t.data, block...)
+			t.last = blockSize
 			t.next++
 			if blockSize == 128 {
 				t.small++
