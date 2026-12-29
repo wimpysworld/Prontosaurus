@@ -1,15 +1,17 @@
 # Prontosaurus
 
-A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port.
+A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port. On Linux, it also identifies Pronto NG models over USB.
 
 When this file and the code disagree, follow the code and report the difference.
 
 ## Hard limits
 
-- Never open, list or probe a real serial or USB port. Only a person starts a transfer, with their own remote, because a bad write can destroy the configuration in one.
+- Never open, list or probe a real serial port, USB device or HID device. Only a person starts a transfer, with their own remote, because a bad write can destroy the configuration in one.
 - Test the transfer code in `internal/classic` only against a simulated remote, in memory or on a pseudo-terminal. Take the replies of the remote from the published captures that the test names, not from our code.
+- Test `internal/ng` only against a simulated remote in memory and a temporary folder as sysfs. Never call `ng.Devices` or `ng.Open` in a test. No capture of its replies exists yet.
+- `internal/ng` sends only the queries of its fixed list. Never add a command that can erase, program or restart a remote. Never detach a kernel driver, reset a device or set its configuration.
 - Do not call `GetPortsList` of `go.bug.st/serial`. On Linux it opens each `/dev/ttyS*` port. `classic.Ports` opens none.
-- The application opens a port only after the person chooses an action. Never scan for a remote, and never repeat a write automatically.
+- The application opens a port or a USB device only after the person chooses an action. Never scan for a remote, and never repeat a write automatically.
 - Do not write that a model works with a transfer until a real remote of that model passes.
 - Never commit, upload or attach a vendor file, a real layout, or a screenshot of one. These files have no licence that permits it. Commit only examples and artwork that we made, or that a licence permits.
 - Never print, log or show a Wi-Fi key, a password, a host name or a network address from a file. XCF files hold passwords in clear text, so an error message must not quote file content that can hold one.

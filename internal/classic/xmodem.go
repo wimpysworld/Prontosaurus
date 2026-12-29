@@ -83,14 +83,14 @@ func (r *Remote) receive(ctx context.Context, size int, progress func(done, tota
 	began := time.Now()
 	t := &transfer{size: size, next: 1}
 	err := r.receiveBlocks(ctx, t, progress)
-	r.log.add("received %d bytes in %d ms, and the remote reported %d: %d blocks of 1024, %d blocks of 128, %d repeats, %d other bytes before block 1",
+	r.log.Add("received %d bytes in %d ms, and the remote reported %d: %d blocks of 1024, %d blocks of 128, %d repeats, %d other bytes before block 1",
 		len(t.data), time.Since(began).Milliseconds(), size, t.large, t.small, t.repeats, t.skipped)
 	if err != nil {
 		return nil, err
 	}
 	length, _ := t.length()
 	if length != size {
-		r.log.add("the header gives a length of %d bytes with a correct checksum", length)
+		r.log.Add("the header gives a length of %d bytes with a correct checksum", length)
 	}
 	return t.data[:length], nil
 }
@@ -181,7 +181,7 @@ func (r *Remote) finish(ctx context.Context, t *transfer) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	r.log.add("all bytes are here, but the end has no confirmation: %v", err)
+	r.log.Add("all bytes are here, but the end has no confirmation: %v", err)
 	return nil
 }
 
@@ -232,7 +232,7 @@ func (r *Remote) sendBlocks(ctx context.Context, data []byte, progress func(done
 	}
 	size, began := len(data), time.Now()
 	defer func() {
-		r.log.add("sent %d of %d bytes in %d ms", size-len(data), size, time.Since(began).Milliseconds())
+		r.log.Add("sent %d of %d bytes in %d ms", size-len(data), size, time.Since(began).Milliseconds())
 	}()
 	for number := byte(1); len(data) > 0; number++ {
 		kind, blockSize := byte(stx), 1024
@@ -262,7 +262,7 @@ func (r *Remote) awaitRequest(ctx context.Context) error {
 		case err != nil:
 			return fmt.Errorf("no request for the first block: %w", err)
 		case first == start:
-			r.log.add("the remote asks for the first block, after %d other bytes", skipped)
+			r.log.Add("the remote asks for the first block, after %d other bytes", skipped)
 			return nil
 		case !strings.ContainsRune(answers+"dl ccf\r\n", rune(first)):
 			return fmt.Errorf("byte 0x%02x came instead of a request for the first block", first)
@@ -283,7 +283,7 @@ func (r *Remote) deliver(ctx context.Context, packet ...byte) error {
 		for err == nil && reply == start {
 			// The remote can ask again before it sees the first block. Majoor also
 			// saw this byte in the place of an ACK, but it does not prove one.
-			r.log.add("skip a request that came as a reply")
+			r.log.Add("skip a request that came as a reply")
 			reply, err = r.readByte(ctx, time.Until(deadline))
 		}
 		switch {
@@ -297,7 +297,7 @@ func (r *Remote) deliver(ctx context.Context, packet ...byte) error {
 			return fmt.Errorf("the reply 0x%02x is not valid", reply)
 		}
 		if len(packet) > 1 { // The remote always refuses the first EOT.
-			r.log.add("the remote refused block %d", packet[1])
+			r.log.Add("the remote refused block %d", packet[1])
 		}
 	}
 	return fmt.Errorf("the remote refused it %d times", sendTries)
@@ -310,7 +310,7 @@ func (r *Remote) abort() {
 		return
 	}
 	discarded := 0
-	defer func() { r.log.add("cancelled the transfer and discarded %d bytes", discarded) }()
+	defer func() { r.log.Add("cancelled the transfer and discarded %d bytes", discarded) }()
 	buf := make([]byte, 1024)
 	silent := time.Now().Add(replyTime)
 	for stop := time.Now().Add(stopTime); time.Now().Before(stop); {

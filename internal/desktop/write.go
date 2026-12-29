@@ -99,7 +99,7 @@ func (v *link) askRestore() {
 func (w *window) startSend() {
 	v := &w.link
 	port := strings.TrimSpace(v.port)
-	if v.stage != linkAsks || port == "" || v.model == "" { // A press and a key can come in the same tick.
+	if v.stage != linkAsks || port == "" || v.model == "" || v.remote() != nil { // A press and a key can come in the same tick.
 		return
 	}
 	ctx, halt := context.WithCancel(context.Background())
