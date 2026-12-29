@@ -183,17 +183,23 @@ pages:
 
 # Social assets are opt-in. Omission or enabled: false leaves social assets unmanaged.
 social:
-  enabled: false
+  enabled: true
   theme: dark
+  accent: "#f0826a"
+  background: "#26152f"
+  platforms: "Linux · macOS"
   og:
     output: pages/og.png
     include_preview: false
   readme:
     header: true
-    preferred_links: []
+    preferred_links:
+      - bluesky
+      - mastodon
+      - linkedin
     community: auto
     packages: []
-    demo: true
+    demo: false
     stats: true
     star_history:
       enabled: true

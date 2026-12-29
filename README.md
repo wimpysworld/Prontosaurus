@@ -1,36 +1,107 @@
-# Prontosaurus
+<!-- tailor:social-header:start -->
+<p align="center">
+  <a href="https://github.com/wimpysworld/Prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/hero-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/hero-light.svg" alt="Prontosaurus"></picture></a>
+</p>
+<!-- tailor:social-header:end -->
 
-Edit Philips Pronto remote control configurations on your computer.
+<!-- tailor:social-links:start -->
+<p align="center">
+  <a href="https://bsky.app/profile/wimpys.world"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/link-bluesky-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/link-bluesky-light.svg" alt="Bluesky"></picture></a>
+  <a href="https://wimpysworld.social/@martin"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/link-mastodon-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/link-mastodon-light.svg" alt="Mastodon"></picture></a>
+  <a href="https://linkedin.com/in/martinwimpress"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/link-linkedin-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/link-linkedin-light.svg" alt="LinkedIn"></picture></a>
+</p>
+<!-- tailor:social-links:end -->
+
+<!-- tailor:social-community:start -->
+<p align="center">
+  <a href="https://discord.com/invite/vUsydfP"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/community-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/community-light.svg" alt="Discord community"></picture></a>
+</p>
+<!-- tailor:social-community:end -->
+
+Prontosaurus is an open source editor for Philips Pronto remote controls. The Philips editors run only on Windows. With Prontosaurus, you can open the configuration file of your remote on Linux, change its buttons, pages and actions, and save it again.
 
 ![Prontosaurus with a selected button, its properties and its actions](packaging/screenshots/main-mocha.png)
 
-Prontosaurus is an offline editor for the layout of a Philips Pronto remote. Open a configuration file, change its buttons, pages and actions, then save it. Prontosaurus runs on Linux. A macOS package is also built, but nobody has checked its window on a Mac. The project is in early development, and no release exists yet.
-
 > [!IMPORTANT]
-> Prontosaurus edits files only. It connects to no remote and sends no infrared or radio signals. Nobody has loaded a saved file on a real remote, so keep a copy of your original file.
+> Prontosaurus is in early development. It edits files only, and cannot send them to a remote. Nobody has loaded a saved file on a real remote, so keep a copy of your original file.
 
-## Models
+## Features
 
-| Files | Models | New | Open, edit and save |
-| --- | --- | --- | --- |
-| Classic, `.ccf` | TS1000, TSU2000, TSU6000, RU890, RU940, RU970 | Yes | Yes |
-| Pronto NG, `.pcf` | TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980, RU990 | Yes | Yes |
-| ProntoNEO, `.ncf` | TSU500, TSU501, RU930, RC3200 | TSU500 and RU930 | Yes |
-| iPronto, `.icf` | TSi6400 | No | Yes |
-| Professional 4.1, `.xcf` | TSU9400, TSU9600, RC9001 | No | Yes |
-| Professional 5.0 to 6.1, `.xcf` | TSU9300, TSU9400, TSU9600, TSU9800, TSW9500 | TSU9400, TSU9600 and TSU9800 | Yes |
-| TSU9200, `.mcf` and `.mtf` | TSU9200 | No | View only |
+- **Edit what you see:** move, resize, align and restyle buttons and frames on a picture of the remote's screen.
+- **Use one editor for every generation:** open files from the first grey TS1000 to the Professional TSU9800.
+- **Build actions:** give each button and hard key a list of steps, then try them in the preview.
+- **Manage infrared codes:** search, change, import and export the codes in Classic and Pronto NG files.
+- **Write scripts:** edit the scripts and script libraries in Professional files.
+- **Reuse your work:** copy devices or activities from another file, and import PNG images.
+- **Keep your file safe:** a file that you save without an edit stays identical, byte for byte. You can undo each edit, and a failed save leaves the last good file in place.
 
-A file that you save without an edit stays identical, byte for byte. [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats) shows how we checked each model, what you can edit in each kind of file, and the limits.
+<!-- tailor:social-stats:start -->
+<p align="center">
+  <a href="https://github.com/wimpysworld/Prontosaurus/pulse"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/stats-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/stats-light.svg" alt="Prontosaurus statistics"></picture></a>
+</p>
+<!-- tailor:social-stats:end -->
 
-## Documentation
+## Will it work with my remote?
 
-- [Getting Started](https://github.com/wimpysworld/Prontosaurus/wiki/Getting-Started): edit the built-in example and save a copy.
-- [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats): checks, features and limits for each kind of file.
-- [Keyboard Shortcuts](https://github.com/wimpysworld/Prontosaurus/wiki/Keyboard-Shortcuts): keys and mouse actions on Linux and macOS.
-- [File Formats](https://github.com/wimpysworld/Prontosaurus/wiki/File-Formats): notes for developers on how each file is built.
+| Model | File | Make a new file | Edit and save | Philips editor opened a saved file |
+| --- | --- | --- | --- | --- |
+| RC3200 | `.ncf` | No | Yes | Not tested |
+| RC9001 | `.xcf` | No | Yes | Not tested |
+| RU890 | `.ccf` | Yes | Yes | Yes |
+| RU930 | `.ncf` | Yes | Yes | Yes |
+| RU940 | `.ccf` | Yes | Yes | Yes |
+| RU950 | `.pcf` | Yes | Yes | Yes, as RU980 |
+| RU960 | `.pcf` | Yes | Yes | Yes, as RU980 |
+| RU970 | `.ccf` | Yes | Yes | Yes |
+| RU980 | `.pcf` | Yes | Yes | Yes |
+| RU990 | `.pcf` | Yes | Yes | Yes |
+| TS1000 | `.ccf` | Yes | Yes | Yes |
+| TSi6400 | `.icf` | No | Yes | Yes |
+| TSU500 | `.ncf` | Yes | Yes | Yes |
+| TSU501 | `.ncf` | No | Yes | Not tested |
+| TSU2000 | `.ccf` | Yes | Yes | Yes |
+| TSU3000 | `.pcf` | Yes | Yes | Yes, as TSU7000 |
+| TSU3500 | `.pcf` | Yes | Yes | Yes, as TSU7000 |
+| TSU6000 | `.ccf` | Yes | Yes | Yes |
+| TSU7000 | `.pcf` | Yes | Yes | Yes |
+| TSU7500 | `.pcf` | Yes | Yes | Yes |
+| TSU9200 | `.mcf` | No | **View only** | Not tested |
+| TSU9300 | `.xcf` | No | Yes | Not tested |
+| TSU9400 | `.xcf` | Yes | Yes | Yes, but not version 4.1 |
+| TSU9600 | `.xcf` | Yes | Yes | Yes |
+| TSU9800 | `.xcf` | Yes | Yes | Yes |
+| TSW9500 | `.xcf` | No | Yes | Not tested |
+
+The last column shows whether a Philips editor opened a file that Prontosaurus saved. It is not a test on a remote.
+
+[Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats) has the details of each check, what you can edit in each kind of file, and the limits.
+
+## Install
+
+No release exists yet. On Linux with [Nix](https://nixos.org/), run Prontosaurus without an installation:
+
+```sh
+nix run github:wimpysworld/Prontosaurus
+```
+
+To build it yourself, see [Development](#development). A macOS package is also built, but nobody has checked its window on a Mac.
+
+<!-- tailor:social-sponsors:start -->
+<p align="center">
+  <a href="https://github.com/sponsors/flexiondotorg"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/sponsors-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/sponsors-light.svg" alt="Prontosaurus sponsors"></picture></a>
+</p>
+<!-- tailor:social-sponsors:end -->
+
+## Quick start
+
+1. Choose **Help › Open the Example**, so that you need no file of your own.
+2. In the tree, open **TV**, then **Main**, and select the button **Power**.
+3. Change its **Label**, then press <kbd>Enter</kbd>.
+4. Press <kbd>Ctrl</kbd>+<kbd>4</kbd> for the preview, and click the button to see what it does.
 
 ![The preview of a Pronto NG example, with the list of steps for one button press](packaging/screenshots/preview.png)
+
+[Getting Started](https://github.com/wimpysworld/Prontosaurus/wiki/Getting-Started) continues from here, and shows how to edit a file of your own.
 
 ## What is not possible
 
@@ -41,6 +112,13 @@ A file that you save without an edit stays identical, byte for byte. [Supported 
 - It writes no new infrared codes in ProntoNEO, iPronto and Professional files.
 - It adds no timers to ProntoNEO, iPronto and Professional files, and its gallery is empty for them.
 - It cannot merge files for different kinds of remote. The exception is a `.ccf` file into a `.pcf` file.
+
+## Documentation
+
+- [Getting Started](https://github.com/wimpysworld/Prontosaurus/wiki/Getting-Started): edit the built-in example, then your own file.
+- [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats): checks, features and limits for each kind of file.
+- [Keyboard Shortcuts](https://github.com/wimpysworld/Prontosaurus/wiki/Keyboard-Shortcuts): keys and mouse actions on Linux and macOS.
+- [File Formats](https://github.com/wimpysworld/Prontosaurus/wiki/File-Formats): notes for developers on how each file is built.
 
 ## Development
 
@@ -62,3 +140,25 @@ just lint
 - On macOS, it makes a `.zip` that holds the application.
 
 `nix build` makes the Nix package. The workflow `build-go.yml` publishes a release only for a pushed version tag, such as `v0.1.0`.
+
+## Support and contributing
+
+Read [Support](SUPPORT.md) to get help, and [Contributing](CONTRIBUTING.md) before you send a change. Do not attach a configuration file to a public issue, because it can hold your Wi-Fi password.
+
+<!-- tailor:social-stars:start -->
+<p align="center">
+  <a href="https://github.com/wimpysworld/Prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/stars-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/stars-light.svg" alt="Prontosaurus star history"></picture></a>
+</p>
+<!-- tailor:social-stars:end -->
+
+<!-- tailor:social-contributors:start -->
+<p align="center">
+  <a href="https://github.com/wimpysworld/Prontosaurus/graphs/contributors"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/contributors-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/contributors-light.svg" alt="Prontosaurus contributors"></picture></a>
+</p>
+<!-- tailor:social-contributors:end -->
+
+<!-- tailor:social-footer:start -->
+<p align="center">
+  <a href="https://tailor.wimpys.world"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/footer-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/footer-light.svg" alt="Fitted by Tailor"></picture></a>
+</p>
+<!-- tailor:social-footer:end -->
