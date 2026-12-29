@@ -130,7 +130,7 @@ just test
 just lint
 ```
 
-`just build` writes `bin/prontosaurus`. None of these commands needs a remote control or a display. Run `bin/prontosaurus` to open the window, which needs a display. To open a configuration at the start, add its path: `bin/prontosaurus file.ccf`. On Linux, the file chooser needs GTK 3.
+`just build` writes `bin/prontosaurus`. None of these commands needs a remote control or a display. To build the application and open its window, run `just run`, which needs a display. To open a configuration at the start, add its path: `just run file.ccf`. On Linux, the file chooser needs GTK 3, which the development shell supplies.
 
 ### Packages
 
