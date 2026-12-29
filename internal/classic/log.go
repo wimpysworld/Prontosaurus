@@ -73,12 +73,16 @@ func saveFault(err error) string {
 	return fmt.Sprintf("an error of the type %T", err)
 }
 
-// copyFault describes an error of checkComplete without the name of a record,
+// copyFault describes an error of a configuration without the name of a record,
 // because that name is content.
 func copyFault(err error) string {
 	var format *ccf.FormatError
 	if errors.As(err, &format) {
 		return fmt.Sprintf("offset %d, %s is %d: %s", format.Offset, format.Field, format.Value, format.Reason)
+	}
+	var invalid *ccf.ValidationError
+	if errors.As(err, &invalid) {
+		return fmt.Sprintf("it has %d faults", len(invalid.Faults))
 	}
 	return err.Error()
 }

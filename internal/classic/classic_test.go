@@ -34,6 +34,11 @@ func newFile(t *testing.T, code uint32, unused int) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return extend(data, unused)
+}
+
+// extend adds unused bytes before the checksum of a configuration.
+func extend(data []byte, unused int) []byte {
 	data = append(data[:len(data)-2], make([]byte, unused)...)
 	end := uint32(len(data)) //nolint:gosec // The tests need small files.
 	binary.BigEndian.PutUint32(data[16:], end)

@@ -235,15 +235,22 @@ func (r *Remote) Identify(ctx context.Context) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	capable, err := r.codes(ctx, "cap ccf", capableForm)
+	capable, possible, err := r.capability(ctx)
 	if err != nil {
 		return nil, err
 	}
-	possible, err := r.codes(ctx, "possible ccf", possibleForm)
-	if err != nil {
-		return nil, err
+	return &Identity{status, capable, possible}, nil
+}
+
+func (r *Remote) capability(ctx context.Context) (capable []uint32, possible uint32, err error) {
+	if capable, err = r.codes(ctx, "cap ccf", capableForm); err != nil {
+		return nil, 0, err
 	}
-	return &Identity{status, capable, possible[0]}, nil
+	codes, err := r.codes(ctx, "possible ccf", possibleForm)
+	if err != nil {
+		return nil, 0, err
+	}
+	return capable, codes[0], nil
 }
 
 // Backup copies the configuration of the remote to path. It replaces an
@@ -258,20 +265,7 @@ func (r *Remote) Identify(ctx context.Context) (*Identity, error) {
 // After a cancellation it tells the remote to stop and waits for silence, so
 // it can take some seconds to return.
 func (r *Remote) Backup(ctx context.Context, path string, progress func(done, total int)) error {
-	var data []byte
-	var err error
-	// The remote does not send a damaged block again, so a retry starts again.
-	for try := range backupTries {
-		r.log.add("backup, try %d of %d", try+1, backupTries)
-		data, err = r.upload(ctx, progress)
-		if err == nil {
-			break
-		}
-		r.log.add("the try failed: %v", err)
-		if ctx.Err() != nil || errors.Is(err, ErrLost) {
-			break
-		}
-	}
+	data, err := r.readAll(ctx, "backup", progress)
 	if err != nil {
 		return fmt.Errorf("classic: the backup failed, so %s is unchanged: %w", path, err)
 	}
@@ -292,6 +286,24 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 		return &UnreadableError{path, unreadable}
 	}
 	return nil
+}
+
+// readAll receives the configuration, with some tries. The purpose is for the
+// log.
+func (r *Remote) readAll(ctx context.Context, purpose string, progress func(done, total int)) (data []byte, err error) {
+	// The remote does not send a damaged block again, so a retry starts again.
+	for try := range backupTries {
+		r.log.add("%s, try %d of %d", purpose, try+1, backupTries)
+		data, err = r.upload(ctx, progress)
+		if err == nil {
+			return data, nil
+		}
+		r.log.add("the try failed: %v", err)
+		if ctx.Err() != nil || errors.Is(err, ErrLost) {
+			break
+		}
+	}
+	return nil, err
 }
 
 // freeName returns path, or a name with a number when that file exists.

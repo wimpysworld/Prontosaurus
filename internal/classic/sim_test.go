@@ -26,6 +26,7 @@ type sim struct {
 	code string // The capability code as text, such as 0x20001.
 
 	// Faults.
+	dirty       bool   // The configuration changed after its last upload.
 	size        int    // The size to report, when it is not that of the file.
 	silent      bool   // No answer to any wake signal, only the noise.
 	noAnswer    bool   // No answer to a break.
@@ -42,16 +43,28 @@ type sim struct {
 	noSecondEOT bool   // Says nothing after the NAK.
 	extra       int    // The number of bytes to send after the file.
 	unplug      int    // The port is lost instead of this block.
+	onCommand   func(command string)
+
+	// Faults of a download, which is a write of the remote.
+	damagedState bool   // Only the capability commands and a download work.
+	requestNoise string // Comes before the C.
+	refuse       int    // Sends one NAK for this block.
+	mute         int    // Sends no ACK for this block.
+	unplugAt     int    // The port is lost after this block.
+	silentEnd    bool   // No answer to an EOT.
+	noText       bool   // The restart does not name the new configuration.
 
 	// What the test can check.
 	breaks, uploads int
+	downloads       int
 	idle            bool // The remote is not in an upload.
 
 	ready    bool
 	answered time.Time // When the last answer to a wake signal ends.
 	line     []byte
 	blocks   [][]byte
-	current  int // The index of the block that waits for its ACK.
+	incoming *incoming // Nil when there is no download.
+	current  int       // The index of the block that waits for its ACK.
 	lost     bool
 	timeout  time.Duration
 	free     time.Time // When the line has sent the queue.
@@ -135,6 +148,8 @@ func (s *sim) Write(p []byte) (int, error) {
 	}
 	for _, b := range p {
 		switch {
+		case s.incoming != nil:
+			s.receive(b)
 		case !s.idle:
 			s.transfer(b)
 		case b == can: // Tonto sends five of them before each command, for one answer.
@@ -154,7 +169,16 @@ func (s *sim) Write(p []byte) (int, error) {
 
 func (s *sim) command(command string) {
 	s.ready = false
-	size := s.size
+	if s.onCommand != nil {
+		s.onCommand(command)
+	}
+	if s.damagedState && (command == "q ccf" || command == "ul ccf") {
+		return
+	}
+	size, dirty := s.size, 0
+	if s.dirty {
+		dirty = 1
+	}
 	if size == 0 {
 		size = len(s.file)
 	}
@@ -162,7 +186,7 @@ func (s *sim) command(command string) {
 	delay := 21 * time.Millisecond // Lines 90 and 104.
 	switch command {
 	case "q ccf": // Lines 73 to 78.
-		reply = fmt.Sprintf("0 %d 20001206 231247\r\n", size)
+		reply = fmt.Sprintf("%d %d 20001206 231247\r\n", dirty, size)
 	case "cap ccf": // Lines 94 to 97.
 		reply = fmt.Sprintf("cap:%s %s\r\n", s.code, s.code)
 	case "possible ccf": // Lines 108 to 111, and line 118 for the delay.
@@ -173,6 +197,11 @@ func (s *sim) command(command string) {
 		s.idle = false
 		s.current = -1
 		s.split()
+		return
+	case "dl ccf": // Lines 135 and 136, and line 306 for the delay.
+		s.downloads++
+		s.incoming = &incoming{next: 1}
+		s.emit(28*time.Millisecond, []byte(s.requestNoise+"C")...)
 		return
 	default: // The specification does not show a reply to an unknown command.
 		return
@@ -216,7 +245,7 @@ func (s *sim) transfer(b byte) {
 	case b == ack && s.current == 3 && s.repeat: // The ACK of the second copy.
 		s.repeat = false
 	case b == ack && s.current > last: // Lines 219, 220 and 504.
-		s.idle = true
+		s.idle, s.dirty = true, false // Lines 81 and 82.
 	case b == ack:
 		s.send(s.current + 1)
 	case b == nak && s.current > last && s.repeatLast:
@@ -247,4 +276,75 @@ func (s *sim) send(index int) {
 			s.emit(2*time.Millisecond, s.blocks[index]...)
 		}
 	}
+}
+
+// incoming is a download in progress.
+type incoming struct {
+	packet, data []byte
+	next         byte
+	blocks, ends int
+}
+
+// receive is the side of the remote in lines 475 to 504. The delays come from
+// lines 307 to 309.
+func (s *sim) receive(b byte) {
+	in := s.incoming
+	if len(in.packet) == 0 {
+		switch b {
+		case can:
+			s.incoming = nil
+			return
+		case eot:
+			if in.ends++; s.silentEnd {
+				return
+			}
+			if in.ends == 1 {
+				s.emit(15*time.Millisecond, nak)
+				return
+			}
+			s.emit(2*time.Millisecond, ack)
+			s.incoming = nil
+			s.restart(in.data)
+			return
+		}
+	}
+	in.packet = append(in.packet, b)
+	size := 128
+	if in.packet[0] == stx {
+		size = 1024
+	}
+	if len(in.packet) < 3+size+2 {
+		return
+	}
+	packet, block := in.packet, in.packet[3:3+size]
+	in.packet = nil
+	if packet[1] != in.next || packet[2] != ^in.next || ccf.CRC16(block) != binary.BigEndian.Uint16(packet[3+size:]) || in.blocks+1 == s.refuse {
+		s.refuse = 0
+		s.emit(15*time.Millisecond, nak)
+		return
+	}
+	in.data = append(in.data, block...)
+	in.next++
+	in.blocks++
+	if in.blocks != s.mute {
+		s.emit(27*time.Millisecond, ack)
+	}
+	s.lost = in.blocks == s.unplugAt
+}
+
+// restart is a short form of the text in lines 357 to 450, with the delays of
+// lines 455 to 469. Its end is in lines 147 to 157, and only a download has the
+// line "freshly loaded CCF".
+func (s *sim) restart(data []byte) {
+	s.file = data[:binary.BigEndian.Uint32(data[40:])+2]
+	loaded := "freshly loaded CCF\n\rupdating aliases... done\n\r"
+	if s.noText {
+		loaded = ""
+	}
+	s.emit(105*time.Millisecond, []byte("\n\r\n\rBooting...")...)
+	s.emit(2006*time.Millisecond, []byte("\n\rBOOT,400000[00],V1.3.2 AMD          ,10/13/1999,08:34:25,CRC OK\n\r20\n\r")...)
+	s.emit(508*time.Millisecond, []byte("PSOS,404000[02],V1.0                ,03/17/2000,12:53:50,CRC OK\n\r30\n\r")...)
+	s.emit(4416*time.Millisecond, []byte("_APP,440000[11],App V4.85           ,03/17/2000,12:55:00,CRC OK\n\r40\n\r")...)
+	s.emit(170*time.Millisecond, []byte("_CCF,RU890 V1.0 [01/12/2001 12:10]\n\r"+loaded)...)
+	s.emit(3312*time.Millisecond, '!')
 }

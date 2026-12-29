@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -224,30 +225,49 @@ func (r *Remote) readBlock(ctx context.Context, size int) (byte, []byte, error) 
 }
 
 // sendBlocks waits for the request of the remote and sends a configuration.
-func (r *Remote) sendBlocks(ctx context.Context, data []byte) error {
-	// Tonto ignores other bytes here. An error is safer, because a remote that
-	// does not expect blocks could read them as commands.
-	first, err := r.readByte(ctx, requestTime)
-	if err != nil {
-		return fmt.Errorf("no request for the first block: %w", err)
+// After each block it calls progress with the number of bytes.
+func (r *Remote) sendBlocks(ctx context.Context, data []byte, progress func(done int)) error {
+	if err := r.awaitRequest(ctx); err != nil {
+		return err
 	}
-	if first != start {
-		return fmt.Errorf("byte 0x%02x came instead of a request for the first block", first)
-	}
+	size, began := len(data), time.Now()
+	defer func() {
+		r.log.add("sent %d of %d bytes in %d ms", size-len(data), size, time.Since(began).Milliseconds())
+	}()
 	for number := byte(1); len(data) > 0; number++ {
-		kind, size := byte(stx), 1024
-		if len(data) < size {
-			kind, size = soh, 128
+		kind, blockSize := byte(stx), 1024
+		if len(data) < blockSize {
+			kind, blockSize = soh, 128
 		}
-		block := make([]byte, size) // Tonto also pads the last block with zeros.
-		data = data[copy(block, data):]
+		block := make([]byte, blockSize) // Tonto also pads the last block with zeros.
+		sent := copy(block, data)
 		packet := slices.Concat([]byte{kind, number, ^number}, block)
 		packet = binary.BigEndian.AppendUint16(packet, ccf.CRC16(block))
 		if err := r.deliver(ctx, packet...); err != nil {
 			return fmt.Errorf("block %d: %w", number, err)
 		}
+		data = data[sent:]
+		progress(size - len(data))
 	}
 	return nil
+}
+
+// awaitRequest waits for the "C" of the remote. It skips a late answer to a wake
+// signal and an echo of the command. Tonto skips all bytes, but a remote that
+// does not expect blocks could read them as commands.
+func (r *Remote) awaitRequest(ctx context.Context) error {
+	for deadline, skipped := time.Now().Add(requestTime), 0; ; skipped++ {
+		first, err := r.readByte(ctx, time.Until(deadline))
+		switch {
+		case err != nil:
+			return fmt.Errorf("no request for the first block: %w", err)
+		case first == start:
+			r.log.add("the remote asks for the first block, after %d other bytes", skipped)
+			return nil
+		case !strings.ContainsRune(answers+"dl ccf\r\n", rune(first)):
+			return fmt.Errorf("byte 0x%02x came instead of a request for the first block", first)
+		}
+	}
 }
 
 // deliver sends a block or an EOT until the remote confirms it. It sends again
@@ -258,7 +278,14 @@ func (r *Remote) deliver(ctx context.Context, packet ...byte) error {
 		if err := r.send(packet...); err != nil {
 			return err
 		}
+		deadline := time.Now().Add(blockTime)
 		reply, err := r.readByte(ctx, blockTime)
+		for err == nil && reply == start {
+			// The remote can ask again before it sees the first block. Majoor also
+			// saw this byte in the place of an ACK, but it does not prove one.
+			r.log.add("skip a request that came as a reply")
+			reply, err = r.readByte(ctx, time.Until(deadline))
+		}
 		switch {
 		case err != nil:
 			return err
@@ -268,6 +295,9 @@ func (r *Remote) deliver(ctx context.Context, packet ...byte) error {
 			return errors.New("the remote cancelled the transfer")
 		case reply != nak:
 			return fmt.Errorf("the reply 0x%02x is not valid", reply)
+		}
+		if len(packet) > 1 { // The remote always refuses the first EOT.
+			r.log.add("the remote refused block %d", packet[1])
 		}
 	}
 	return fmt.Errorf("the remote refused it %d times", sendTries)
