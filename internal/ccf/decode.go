@@ -208,7 +208,11 @@ func checkFormat(data []byte) error {
 		return fail(0, "file size", int64(len(data)), "the file is too short for a header and a CRC")
 	}
 	for _, offset := range []int{firstCRCPos, secondCRCPos} {
-		if v := int64(u32(offset)); v != int64(len(data)-crcSize) {
+		v := int64(u32(offset))
+		if offset == firstCRCPos && v == 0 {
+			continue // A published transfer of an RU890 file has 0 here.
+		}
+		if v != int64(len(data)-crcSize) {
 			return fail(offset, "CRC position", v, "does not match the file of %d bytes", len(data))
 		}
 	}

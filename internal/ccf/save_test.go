@@ -2,6 +2,7 @@ package ccf
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -40,6 +41,25 @@ func TestSaveLongerLabel(t *testing.T) {
 	want = strings.Replace(want, `name="Play"`, `name="`+label+`"`, 1)
 	if got, want := withoutOffsets(dump(saved, data)), withoutOffsets(want); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestSaveNoFirstCRCPos catches a refusal of a file with 0 as the first CRC
+// position, as an RU890 can send it, and a save that changes the 0.
+func TestSaveNoFirstCRCPos(t *testing.T) {
+	data := readTestdata(t, "ru940-example.ccf")
+	clear(data[firstCRCPos : firstCRCPos+4])
+	end := len(data) - crcSize
+	binary.BigEndian.PutUint16(data[end:], CRC16(data[:end]))
+	f, err := Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.ComputeCRC() != f.StoredCRC {
+		t.Errorf("the computed CRC is 0x%04x, not 0x%04x", f.ComputeCRC(), f.StoredCRC)
+	}
+	if got, err := f.encode(); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("an unchanged file differs from the source (%v)", err)
 	}
 }
 

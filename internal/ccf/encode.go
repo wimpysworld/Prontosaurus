@@ -115,7 +115,9 @@ func (f *File) encode() ([]byte, error) {
 		}
 	}
 	end := uint32(len(out)) //nolint:gosec // The size check in Validate limits offsets.
-	binary.BigEndian.PutUint32(out[firstCRCPos:], end)
+	if !f.Header.noFirstCRCPos {
+		binary.BigEndian.PutUint32(out[firstCRCPos:], end)
+	}
 	binary.BigEndian.PutUint32(out[secondCRCPos:], end)
 	return binary.BigEndian.AppendUint16(out, CRC16(out)), nil
 }
@@ -209,7 +211,11 @@ func (h *Header) encode(e *encoded) {
 	e.string(h.Version)
 	e.u32(h.Reserved1)
 	e.buf = append(e.buf, firstMagic...)
-	e.u32(h.CRCPos)
+	if h.noFirstCRCPos {
+		e.u32(0)
+	} else {
+		e.u32(h.CRCPos)
+	}
 	e.u16(h.Year)
 	e.u8(h.Month)
 	e.u8(h.Day)

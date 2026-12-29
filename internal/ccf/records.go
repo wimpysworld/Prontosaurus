@@ -90,7 +90,7 @@ func (h *Header) decode(c *cursor) {
 	h.Version = c.ref("version").string()
 	h.Reserved1 = c.u32()
 	c.pos += 8 // First magic.
-	h.CRCPos = c.u32()
+	h.noFirstCRCPos = c.u32() == 0
 	h.Year = c.u16()
 	h.Month = c.u8()
 	h.Day = c.u8()
@@ -99,7 +99,9 @@ func (h *Header) decode(c *cursor) {
 	h.Minute = c.u8()
 	h.Second = c.u8()
 	h.Reserved3 = c.u32()
-	c.pos += 16 // Second magic, capability, CRC position and attribute position.
+	c.pos += 8 // Second magic and capability.
+	h.CRCPos = c.u32()
+	c.pos += 4 // Attribute position.
 	h.FirstHome = c.ref("first home").device()
 	h.FirstDevice = c.ref("first device").device()
 	h.FirstMacro = c.ref("first macro").device()
