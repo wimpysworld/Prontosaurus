@@ -1,13 +1,13 @@
-Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it. On Linux, you can also identify a Pronto NG over USB.
+Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it. On Linux, you can also identify a Pronto NG over USB and back up its raw data.
 
 > [!IMPORTANT]
-> These functions are experimental. Nobody has tested them with a real remote. **Identify** and **Back Up** only read. **Write** replaces the whole configuration, and a write that fails can leave the remote without a usable one.
+> These functions are experimental. Nobody has tested them with a real remote. **Identify** only reads. **Back Up** only reads too, but on a Pronto NG the read has [effects that you must know](#what-the-backup-does-to-the-remote). **Write** replaces the whole configuration, and a write that fails can leave the remote without a usable one.
 
 ## Which remotes it is made for
 
 **Identify**, **Back Up** and **Write** are made for the six Classic models: TS1000, TSU2000, TSU6000, RU890, RU940 and RU970. The published description of their protocol comes from one RU890.
 
-On Linux, **Identify** is also made for the eight Pronto NG models with USB: TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and RU990. Prontosaurus cannot back up or write a Pronto NG yet. See [Identify a Pronto NG over USB](#identify-a-pronto-ng-over-usb).
+On Linux, **Identify** and **Back Up** are also made for the eight Pronto NG models with USB: TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and RU990. Prontosaurus cannot write to a Pronto NG. See [Identify a Pronto NG over USB](#identify-a-pronto-ng-over-usb) and [Back up a Pronto NG over USB](#back-up-a-pronto-ng-over-usb).
 
 The other models do not work:
 
@@ -23,7 +23,7 @@ You need the serial cable of the remote. If your computer has no serial port, yo
 3. Push the cable into the remote quickly and fully. The Remote Central FAQ reports that a slow push can give a bad connection.
 4. Close other programs that use the port.
 
-## Back up the remote
+## Back up a Classic remote
 
 1. Choose **Remote › Identify…** and choose the port. The list shows the name of a USB adapter when the computer gives one. You can also type the path of a port, such as `/dev/ttyUSB0`.
 2. Select **Identify**. The window shows the models that match, the size of the configuration, and its date.
@@ -34,7 +34,7 @@ Keep the first backup, and make your changes in a copy.
 
 When the copy stops or is damaged, Prontosaurus tries again, three times at most. A copy that is not complete never replaces a file.
 
-## Write to the remote
+## Write to a Classic remote
 
 First identify the remote and back it up. When both work, try a write.
 
@@ -70,7 +70,49 @@ This needs Linux and the USB cable of the remote. It only asks questions, and it
 
 Nobody has seen a real reply of these remotes yet. Please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
 
-### Access to a Pronto NG
+## Back up a Pronto NG over USB
+
+This needs Linux and the USB cable of the remote. Nobody has tested it with a real remote.
+
+### What the backup does to the remote
+
+The read uses only commands that erase nothing. It still has an effect that depends on the screen of the remote:
+
+| Models | What can happen |
+| --- | --- |
+| TSU3000, TSU3500, RU950, RU960 (grey) | The remote restarts after the backup, and its clock can lose the time. |
+| TSU7000, TSU7500, RU980, RU990 (colour) | The remote can repair a block of its storage during a read, as it also does in normal use. When the power fails at that moment, that block is lost. |
+
+So charge the battery first, and do not take it out during the backup. Prontosaurus needs battery level 2 or more of 6.
+
+### Make the backup
+
+**Back Up** works only with the firmware that we analysed: `App. 3.9.12` for a grey model, and `App. 3.8.17` with `Boot V4.31` for a colour model. Prontosaurus checks the version before the read starts.
+
+1. [Identify the remote](#identify-a-pronto-ng-over-usb), and check that the battery level is 2 or more.
+2. Do not let the computer go to sleep.
+3. Choose **Remote › Back Up…**, then choose the remote at the top of the list. Read the warning for your remote.
+4. Select **Back Up…** and choose a file name. The window proposes `backup.bin`.
+5. Leave the remote alone until the window shows the result. The remote does not react to its keys during the read. Prontosaurus reads the configuration two times and compares the reads, so a large configuration can take many minutes.
+6. For a grey model, wait until the remote has restarted, then check its clock.
+
+Prontosaurus saves the file only when both reads are the same. When the data does not start as a known configuration, the window tells you. The copy then gets a name that ends with `.unknown`, and the file that you chose stays as it was.
+
+### What the file is
+
+The file holds the raw data of the remote, and it is for safe keeping. It is not a `.pcf` file. Prontosaurus cannot open it yet, and it cannot send it back to the remote. For a colour model, the window also shows the start address of the data.
+
+### When the backup stops
+
+When you select **Cancel** or the read fails, no backup is saved, and a file that you chose to replace stays as it was.
+
+1. Leave the battery in. The remote returns to its normal screen by itself.
+2. Wait until it does, for at least 10 seconds.
+3. Select **Try Again**, or choose **Remote › Back Up…** again after **Cancel**.
+
+If Prontosaurus does not know the firmware of the remote, the read does not start, and the window shows the version. Please [send the log](#report-a-fault).
+
+## Access to a Pronto NG
 
 Linux needs a rule that gives you access to the remote. Without the rule, the window says "You do not have permission to use" and the path of the remote.
 
@@ -133,4 +175,4 @@ Try these in this order:
 
 ### Report a fault
 
-Choose **Remote › Save Log…** and attach the log to an [issue](https://github.com/wimpysworld/Prontosaurus/issues). The log holds the port, the commands, the replies, times and counts. For a USB remote, it also holds the USB description of the connection, but not the serial number. It holds nothing from your configuration except its size, its place and its date. Do not attach the backup.
+Choose **Remote › Save Log…** and attach the log to an [issue](https://github.com/wimpysworld/Prontosaurus/issues). The log holds the port, the commands, the replies, times and counts. For a USB remote, it also holds the USB description of the connection, but not the serial number. It holds nothing from your configuration except its size, its place and its date. For a backup of a Pronto NG, it also holds the firmware version and the name of the backup file. Do not attach the backup.

@@ -1,5 +1,10 @@
-// Package ng identifies a Pronto NG remote over USB. It sends only queries, and
-// it changes nothing on the remote.
+// Package ng identifies a Pronto NG remote over USB, and copies its configuration
+// to a file. It sends only the commands and the frames of a fixed list, and none
+// of them erases or programs the configuration.
+//
+// Identify changes nothing on the remote. A backup has two effects: a grey remote
+// restarts after it and can lose the time of its clock, and a colour remote
+// writes a block again when it corrects a bit error in it.
 //
 // Nothing here has run against a remote, and nobody has seen a real reply. The
 // protocol comes from an analysis of the Philips software, so an unexpected
@@ -7,6 +12,7 @@
 package ng
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -49,6 +55,9 @@ var (
 // that send accepts, because other commands erase or restart a remote.
 type command string
 
+// nak is the complete reply to an unknown command.
+const nak = "NAK\n\r"
+
 const (
 	dummy command = "DUMMY\n" // It has this extra LF.
 	gpid  command = "GPID"    // The model.
@@ -56,7 +65,20 @@ const (
 	gbov  command = "GBOV"    // The maker, only for a colour remote.
 	gcfi  command = "GCFI"    // The configuration of a grey remote.
 	gvcf  command = "GVCF"    // The configuration of a colour remote.
+	gapv  command = "GAPV"    // The firmware, only for a backup.
+
+	// These two start the read mode of a backup.
+	ulcf   command = "ULCF"    // Only for a grey remote. It restarts a colour one.
+	parkUp command = "PARK UP" // Only for a colour remote.
 )
+
+// commands returns the commands that a remote of the family can get.
+func (f Family) commands() []command {
+	if f == Colour {
+		return []command{dummy, gpid, gblv, gbov, gapv, gvcf, parkUp}
+	}
+	return []command{dummy, gpid, gblv, gapv, gcfi, ulcf}
+}
 
 // Remote is a connection to a remote. It is not safe for concurrent use.
 type Remote struct {
@@ -96,6 +118,10 @@ func (r *Remote) Close() error {
 	return r.stream.close()
 }
 
+// headColour is the size of the header before the configuration of a colour
+// remote. The remote adds it to the size, but not to the largest size.
+const headColour = 56
+
 // Identity is what a remote reports about itself.
 type Identity struct {
 	Model   string
@@ -105,37 +131,42 @@ type Identity struct {
 
 	// Only for a colour remote with a known size.
 	Start   int64 // The address of the configuration.
-	Largest int64 // The largest size of a configuration in bytes.
+	Largest int64 // The largest size of a configuration in bytes, without its header.
 }
 
 // Identify asks the remote for its model, its battery and the size of its
 // configuration.
 func (r *Remote) Identify(ctx context.Context) (*Identity, error) {
+	id, _, err := r.identify(ctx)
+	return id, err
+}
+
+// identify also returns the text about the boot loader of a colour remote.
+func (r *Remote) identify(ctx context.Context) (id *Identity, boot string, err error) {
 	if err := r.wake(ctx); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if r.family == Colour {
-		reply, err := r.query(ctx, gbov)
-		if err != nil {
-			return nil, err
+		if boot, err = r.query(ctx, gbov); err != nil {
+			return nil, "", err
 		}
-		if err := checkMaker(reply); err != nil {
-			return nil, err
+		if err := checkMaker(boot); err != nil {
+			return nil, "", err
 		}
 	}
 	reply, err := r.query(ctx, gpid)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	id := &Identity{Family: r.family, Battery: -1, Size: -1}
+	id = &Identity{Family: r.family, Battery: -1, Size: -1}
 	if id.Model, err = parseModel(reply, r.family); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if reply, err = r.query(ctx, gblv); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if refused(reply) {
-		return nil, errors.New("ng: the remote refuses the question about its battery")
+		return nil, "", errors.New("ng: the remote refuses the question about its battery")
 	}
 	if level, err := parseBattery(reply); err != nil {
 		r.log.Add("the battery number is not known: %v", err)
@@ -148,13 +179,13 @@ func (r *Remote) Identify(ctx context.Context) (*Identity, error) {
 	}
 	reply, err = r.query(ctx, question)
 	if err != nil && !errors.Is(err, ErrNoAnswer) {
-		return nil, err
+		return nil, "", err
 	}
 	if err == nil && r.family == Colour && strings.TrimSpace(reply) == "ACK" {
 		// The remote probably sends ACK alone, so the numbers can come late.
 		rest, failed := r.receive(ctx, answerTime)
 		if failed != nil {
-			return nil, failed
+			return nil, "", failed
 		}
 		r.log.Add("then %s", quote(rest))
 		reply += string(rest)
@@ -165,7 +196,7 @@ func (r *Remote) Identify(ctx context.Context) (*Identity, error) {
 	if err != nil {
 		r.log.Add("the size of the configuration is not known: %v", err)
 	}
-	return id, nil
+	return id, boot, nil
 }
 
 // wake sends the first command of a session and checks its answer.
@@ -193,11 +224,17 @@ func (r *Remote) wake(ctx context.Context) error {
 	return err
 }
 
-// query sends a command and returns its reply. It asks again only when nothing
-// came.
+// query sends a command and returns its reply. It asks again when nothing came.
+// It also asks a grey remote again after a NAK, one time. That remote ends a
+// command at the CR, so the LF can become a part of the next command.
 func (r *Remote) query(ctx context.Context, c command) (string, error) {
+	again := r.family == Grey
 	for range tries {
 		reply, err := r.ask(ctx, c)
+		if err == nil && again && string(reply) == nak {
+			again = false
+			reply, err = r.ask(ctx, c)
+		}
 		if err != nil || len(reply) > 0 {
 			return string(reply), err
 		}
@@ -214,18 +251,25 @@ func (r *Remote) ask(ctx context.Context, c command) ([]byte, error) {
 		return nil, err
 	}
 	reply, err := r.receive(ctx, answerTime)
-	r.log.Add("reply %s", quote(reply))
+	text := quote(reply)
+	switch {
+	case c == gcfi:
+		text = quote(hideText(reply))
+	case c == gapv && !appForm.Match(reply): // It can be a late part of the GCFI reply.
+		text = fmt.Sprintf("of %d bytes with another text", len(reply))
+	}
+	r.log.Add("reply %s", text)
 	if err != nil {
 		r.log.Add("the read failed: %v", err)
 	}
 	return reply, err
 }
 
-// send is the only function that writes to a remote. It refuses each command
-// that is not a constant of this package.
+// send and sendFrame are the only functions that write to a remote. It refuses
+// each command that is not in the list of the family.
 func (r *Remote) send(c command) error {
-	if !slices.Contains([]command{dummy, gpid, gblv, gbov, gcfi, gvcf}, c) {
-		return fmt.Errorf("ng: %q is not a permitted command", string(c))
+	if !slices.Contains(r.family.commands(), c) {
+		return fmt.Errorf("ng: %q is not a permitted command for the %s family", string(c), r.family)
 	}
 	r.log.Add("send %q", string(c))
 	if err := r.stream.write([]byte(c + "\r\n")); err != nil {
@@ -261,14 +305,26 @@ func (r *Remote) receive(ctx context.Context, limit time.Duration) ([]byte, erro
 	}
 }
 
-// ownText finds the text in a GCFI reply that comes from the configuration.
-var ownText = regexp.MustCompile(`CF_VersionString[^\r]*`)
+// openItem is an item of a GCFI reply that the log can show: a number, a date or a
+// version, with or without its label.
+var openItem = regexp.MustCompile(`^\s*(?:ACK|NAK|(?:(?:Current_)?CF_[A-Za-z_]+ )?v?-?[0-9][0-9.:/]*)?\s*$`)
+
+// hideText removes the other items from a GCFI reply, because one of them is a
+// text of the owner.
+func hideText(reply []byte) []byte {
+	items := bytes.Split(reply, []byte("\r"))
+	for i, item := range items {
+		if !openItem.Match(item) {
+			items[i] = fmt.Appendf(nil, "(%d bytes, not in this log)", len(item))
+		}
+	}
+	return bytes.Join(items, []byte("\r"))
+}
 
 // quote returns a reply for the log. Nobody has seen a real reply yet, so a
-// report needs it, but without a text of the owner.
+// report needs it.
 func quote(reply []byte) string {
 	const text, other = 512, 16
-	reply = ownText.ReplaceAll(reply, []byte("CF_VersionString (not in this log)"))
 	for _, b := range reply {
 		if (b < ' ' && b != '\r' && b != '\n') || b > '~' {
 			return fmt.Sprintf("of %d bytes that are not text: % x", len(reply), reply[:min(len(reply), other)])

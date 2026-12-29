@@ -108,7 +108,7 @@ func (id *Identity) parseSize(reply string) error {
 			return err
 		}
 	}
-	if numbers[1] > numbers[2] {
+	if numbers[1] > numbers[2]+headColour {
 		return errors.New("the size is more than the largest size")
 	}
 	id.Start, id.Size, id.Largest = numbers[0], numbers[1], numbers[2]
