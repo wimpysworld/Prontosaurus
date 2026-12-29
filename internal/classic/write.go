@@ -139,7 +139,7 @@ func (r *Remote) checkBackup(ctx context.Context, path string) (int, error) {
 	if err := checkComplete(saved); err != nil {
 		return 0, err
 	}
-	current, err := r.upload(ctx)
+	current, err := r.upload(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("cannot compare it with the remote: %w", err)
 	}
