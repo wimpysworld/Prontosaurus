@@ -100,7 +100,8 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	if found := appForm.FindStringSubmatch(reply); found != nil {
 		version = found[1]
 	}
-	if err := id.mayRead(version, boot); err != nil {
+	size, err := id.mayRead(version, boot)
+	if err != nil {
 		r.log.Add("the read does not start: %v", err)
 		return nil, err
 	}
@@ -109,7 +110,7 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 			return nil, err
 		}
 	}
-	data, err := r.readTwice(ctx, id, progress)
+	data, err := r.readTwice(ctx, id.Start, size, progress)
 	if errors.Is(err, ErrWorks) {
 		return nil, fmt.Errorf("ng: %w", err) // The read did not start.
 	}
@@ -124,9 +125,10 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	return id, nil
 }
 
-// mayRead refuses a remote for which the read is not known or not safe. The
-// version comes from GAPV, and boot is the reply to GBOV.
-func (id *Identity) mayRead(version, boot string) error {
+// mayRead refuses a remote for which the read is not known or not safe, and
+// returns the size of its configuration. The version comes from GAPV, and boot is
+// the reply to GBOV.
+func (id *Identity) mayRead(version, boot string) (int, error) {
 	want, largest := "App. 3.9.12", int64(maxRU)
 	if strings.HasPrefix(id.Model, "TSU") {
 		largest = maxTSU
@@ -136,30 +138,32 @@ func (id *Identity) mayRead(version, boot string) error {
 		want, smallest, largest = "App. 3.8.17", 1, min(id.Largest+headColour, maxColour)
 	}
 	if version != want {
-		return &VersionError{version}
+		return 0, &VersionError{version}
 	}
 	if found := bootForm.FindString(boot); id.Family == Colour && found != "Boot V4.31" {
 		if found == "" {
 			found = "without a boot version"
 		}
-		return &VersionError{version + " " + found}
+		return 0, &VersionError{version + " " + found}
 	}
 	if id.Battery < minBattery || id.Battery > maxBattery {
-		return fmt.Errorf("ng: %w: a read needs %d or more, and the level is %d", ErrBattery, minBattery, id.Battery)
+		return 0, fmt.Errorf("ng: %w: a read needs %d or more, and the level is %d", ErrBattery, minBattery, id.Battery)
 	}
-	if id.Size < smallest || id.Size > largest || id.Start+id.Size > 1<<32 {
-		return fmt.Errorf("ng: the size of the configuration is %d bytes, and a read needs %d to %d", id.Size, smallest, largest)
+	size := id.Size
+	// largest is never more than maxColour, but CodeQL sees only the constant.
+	if size < smallest || size > largest || size > maxColour || id.Start+size > 1<<32 {
+		return 0, fmt.Errorf("ng: the size of the configuration is %d bytes, and a read needs %d to %d", size, smallest, largest)
 	}
-	return nil
+	return int(size), nil
 }
 
 // readTwice starts the read mode, and reads the configuration two times in one
 // session. It sends nothing after the last read, because no command ends the
 // mode.
-func (r *Remote) readTwice(ctx context.Context, id *Identity, progress func(done, total int)) ([]byte, error) {
-	start, read, size := r.startColour, r.readColour, int(id.Size)
+func (r *Remote) readTwice(ctx context.Context, address int64, size int, progress func(done, total int)) ([]byte, error) {
+	start, read := r.startColour, r.readColour
 	if r.family == Grey {
-		start, read, size = r.startGrey, r.readGrey, int(id.Size)-1
+		start, read, size = r.startGrey, r.readGrey, size-1
 	}
 	if err := start(ctx); err != nil {
 		return nil, err
@@ -167,7 +171,7 @@ func (r *Remote) readTwice(ctx context.Context, id *Identity, progress func(done
 	var reads [2][]byte
 	for i := range reads {
 		r.log.Add("read %d of %d, %d bytes", i+1, len(reads), size)
-		data, err := read(ctx, int(id.Start), size, func(done int) {
+		data, err := read(ctx, address, size, func(done int) {
 			progress(i*size+done, len(reads)*size)
 		})
 		if err != nil {
@@ -291,7 +295,7 @@ func (r *Remote) contact(ctx context.Context) error {
 
 // readGrey reads size bytes from the start of the flash. Between two frames it
 // must do nothing slow, because the remote restarts after a pause of 0.4 s.
-func (r *Remote) readGrey(ctx context.Context, _, size int, received func(done int)) ([]byte, error) {
+func (r *Remote) readGrey(ctx context.Context, _ int64, size int, received func(done int)) ([]byte, error) {
 	data := make([]byte, 0, size+1) // The caller adds the last byte.
 	for len(data) < size {
 		begin := time.Now()
@@ -310,7 +314,7 @@ func (r *Remote) readGrey(ctx context.Context, _, size int, received func(done i
 // readBlock reads one block of a grey remote. It also returns the packed size.
 func (r *Remote) readBlock(ctx context.Context, address, size int) (block []byte, packed int, err error) {
 	// The reply is a ratio, which nothing here needs.
-	ratio, err := r.exchange(ctx, framePack, number32(number32(nil, address), size))
+	ratio, err := r.exchange(ctx, framePack, number32(number32(nil, int64(address)), int64(size)))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -336,7 +340,7 @@ func (r *Remote) readBlock(ctx context.Context, address, size int) (block []byte
 	}
 	for len(stream) < total {
 		count := min(total-len(stream), maxPart)
-		part, err := r.exchange(ctx, framePacked, number16(number32(nil, len(stream)), count))
+		part, err := r.exchange(ctx, framePacked, number16(number32(nil, int64(len(stream))), count))
 		if err != nil {
 			return nil, 0, err
 		}
@@ -390,13 +394,13 @@ func expand(packed []byte, size int) ([]byte, error) {
 }
 
 // readColour reads size bytes from the address start.
-func (r *Remote) readColour(ctx context.Context, start, size int, received func(done int)) ([]byte, error) {
+func (r *Remote) readColour(ctx context.Context, start int64, size int, received func(done int)) ([]byte, error) {
 	const lines = 20 // In the log, one for each 5 percent.
 	data := make([]byte, 0, size)
 	begin, line := time.Now(), 0
 	for len(data) < size {
 		count := min(size-len(data), maxRead)
-		request := number16(number32(nil, start+len(data)), count)
+		request := number16(number32(nil, start+int64(len(data))), count)
 		reply, err := r.exchange(ctx, frameRead, request)
 		if err == nil && (len(reply) != 1+len(request)+count || reply[0] != 0 || !bytes.Equal(reply[1:1+len(request)], request)) {
 			err = errors.New("the reply does not have the status, the address and the length of the request")
