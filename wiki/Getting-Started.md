@@ -5,7 +5,7 @@ Edit a built-in example, look at the result in the preview, and save a copy. You
 
 ## Before you start
 
-No release exists yet, so build Prontosaurus first. The [Development section of the README](https://github.com/wimpysworld/Prontosaurus#development) shows how. Then run `bin/prontosaurus`.
+Install Prontosaurus first. The [Install section of the README](https://github.com/wimpysworld/Prontosaurus#install) has the steps for each system. Then open Prontosaurus from your application menu.
 
 ## Edit the example
 

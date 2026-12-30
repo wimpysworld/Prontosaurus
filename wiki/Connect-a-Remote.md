@@ -120,7 +120,7 @@ Linux needs a rule that gives you access to the remote. Without the rule, the wi
 
 | System | What to do |
 | --- | --- |
-| Debian, Ubuntu, Fedora, Arch Linux | The package of Prontosaurus installs the rule. |
+| Debian, Ubuntu, Fedora, openSUSE, Arch Linux | The package of Prontosaurus installs the rule. |
 | NixOS | Add the package to `services.udev.packages`, as below. |
 | Flatpak, or a build of your own | Install the rule yourself, as below. |
 

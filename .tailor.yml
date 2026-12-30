@@ -198,7 +198,7 @@ social:
       - mastodon
       - linkedin
     community: auto
-    packages: []
+    packages: [apt, rpm, pkg, flatpak, brew, nix]
     demo: false
     stats: true
     star_history:
