@@ -68,9 +68,11 @@ This needs Linux and the USB cable of the remote. It only asks questions, and it
 2. Turn the remote on and connect its USB cable to the computer.
 3. Close other programs that use the remote, such as a virtual machine with a Philips editor.
 4. Choose **Remote › Identify…**. The USB remotes are at the top of the list. The list shows the kind of screen, because only the remote itself knows its model.
-5. Choose the remote and select **Identify**. The window shows the model, the battery level from 0 to 6, and the size of the configuration. For a colour model, it also shows the start address of the configuration.
+5. Choose the remote and select **Identify**. The window shows the model, the firmware, the battery level from 0 to 6, and the size of the configuration with the largest possible size. For a grey model, it also shows the date and time of the configuration. For a colour model, it also shows the version of the boot loader and the start address of the configuration.
 
-Nobody has seen a real reply of these remotes yet. Please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
+The window also tells you whether **Back Up** accepts the remote, or why it does not.
+
+An RU960 and an RU980 gave correct answers. For each other model, please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
 
 ## Back up a Pronto NG over USB
 
@@ -89,7 +91,7 @@ So charge the battery first, and do not take it out during the backup. Prontosau
 
 ### Make the backup
 
-**Back Up** works only with the firmware that we analysed. Prontosaurus checks the version before the read starts, and the log shows it.
+**Back Up** works only with the firmware that we analysed. **Identify** shows the version, and Prontosaurus checks it before the read starts.
 
 | Models | Firmware |
 | --- | --- |
@@ -103,11 +105,11 @@ Older firmware has another program for the read, and no Philips updater holds it
 
 Prontosaurus also refuses `App. 3.4.16` and `App. 3.7.7` on a colour model. When a part of the memory is worn out, a backup can make the remote lose the next change that it stores.
 
-1. [Identify the remote](#identify-a-pronto-ng-over-usb), and check that the battery level is 2 or more.
+1. [Identify the remote](#identify-a-pronto-ng-over-usb), and check that **Back Up** accepts it.
 2. Do not let the computer go to sleep.
 3. Choose **Remote › Back Up…**, then choose the remote at the top of the list. Read the warning for your remote.
 4. Do not touch the remote now, because it saves its own changes for some seconds.
-5. Select **Back Up…** and choose a file name. The window proposes `backup.bin`.
+5. Select **Back Up…**. Prontosaurus checks the remote, and then asks for a file name. It proposes a name with the model and the date.
 6. Leave the remote alone until the window shows the result. The remote does not react to its keys during the read. Prontosaurus reads the configuration two times and compares the reads, so a large configuration can take many minutes.
 7. For a grey model, wait until the remote has restarted, then check its clock.
 

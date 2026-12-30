@@ -65,7 +65,7 @@ const (
 	gbov  command = "GBOV"    // The maker, only for a colour remote.
 	gcfi  command = "GCFI"    // The configuration of a grey remote.
 	gvcf  command = "GVCF"    // The configuration of a colour remote.
-	gapv  command = "GAPV"    // The firmware, only for a backup.
+	gapv  command = "GAPV"    // The firmware.
 
 	// These two start the read mode of a backup.
 	ulcf   command = "ULCF"    // Only for a grey remote. It restarts a colour one.
@@ -128,45 +128,45 @@ type Identity struct {
 	Family  Family
 	Battery int   // From 0 to 6, or -1 when it is not known.
 	Size    int64 // Of the configuration in bytes. It is -1 when it is not known.
+	// Largest is the largest size of a configuration in bytes, or 0 when it is not
+	// known. For a colour remote, it does not count the header.
+	Largest  int64
+	Firmware string // Such as "App. 3.9.12", or empty when it is not known.
 
-	// Only for a colour remote with a known size.
-	Start   int64 // The address of the configuration.
-	Largest int64 // The largest size of a configuration in bytes, without its header.
+	Boot  string // The version of the boot loader. Only for a colour remote.
+	Start int64  // The address of the configuration. Only for a colour remote.
+	Made  string // The date and the time of the configuration. Only for a grey remote.
 }
 
-// Identify asks the remote for its model, its battery and the size of its
-// configuration.
+// Identify asks the remote for its model, its battery, its configuration and its
+// firmware.
 func (r *Remote) Identify(ctx context.Context) (*Identity, error) {
-	id, _, err := r.identify(ctx)
-	return id, err
-}
-
-// identify also returns the text about the boot loader of a colour remote.
-func (r *Remote) identify(ctx context.Context) (id *Identity, boot string, err error) {
 	if err := r.wake(ctx); err != nil {
-		return nil, "", err
+		return nil, err
 	}
+	id := &Identity{Family: r.family, Battery: -1, Size: -1}
 	if r.family == Colour {
-		if boot, err = r.query(ctx, gbov); err != nil {
-			return nil, "", err
+		reply, err := r.query(ctx, gbov)
+		if err != nil {
+			return nil, err
 		}
-		if err := checkMaker(boot); err != nil {
-			return nil, "", err
+		if err := checkMaker(reply); err != nil {
+			return nil, err
 		}
+		id.Boot = bootForm.FindString(reply)
 	}
 	reply, err := r.query(ctx, gpid)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	id = &Identity{Family: r.family, Battery: -1, Size: -1}
 	if id.Model, err = parseModel(reply, r.family); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if reply, err = r.query(ctx, gblv); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if refused(reply) {
-		return nil, "", errors.New("ng: the remote refuses the question about its battery")
+		return nil, errors.New("ng: the remote refuses the question about its battery")
 	}
 	if level, err := parseBattery(reply); err != nil {
 		r.log.Add("the battery number is not known: %v", err)
@@ -179,13 +179,13 @@ func (r *Remote) identify(ctx context.Context) (id *Identity, boot string, err e
 	}
 	reply, err = r.query(ctx, question)
 	if err != nil && !errors.Is(err, ErrNoAnswer) {
-		return nil, "", err
+		return nil, err
 	}
 	if err == nil && r.family == Colour && strings.TrimSpace(reply) == "ACK" {
 		// The remote probably sends ACK alone, so the numbers can come late.
 		rest, failed := r.receive(ctx, answerTime)
 		if failed != nil {
-			return nil, "", failed
+			return nil, failed
 		}
 		r.log.Add("then %s", quote(rest))
 		reply += string(rest)
@@ -195,8 +195,16 @@ func (r *Remote) identify(ctx context.Context) (id *Identity, boot string, err e
 	}
 	if err != nil {
 		r.log.Add("the size of the configuration is not known: %v", err)
+		return id, nil // A late part of that reply must not become the reply to GAPV.
 	}
-	return id, boot, nil
+	reply, err = r.query(ctx, gapv)
+	if err != nil && !errors.Is(err, ErrNoAnswer) {
+		return nil, err
+	}
+	if found := appForm.FindStringSubmatch(reply); found != nil {
+		id.Firmware = found[1]
+	}
+	return id, nil
 }
 
 // wake sends the first command of a session and checks its answer.

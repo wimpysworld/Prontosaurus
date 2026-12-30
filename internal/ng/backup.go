@@ -50,7 +50,9 @@ type FormError struct{ Path string }
 func (e *FormError) Error() string { return "the data does not start as a known configuration" }
 
 const (
-	minBattery = 2 // The Philips updater needs this level before it writes.
+	// MinBattery is the level that Backup needs. The Philips updater needs it before
+	// it writes.
+	MinBattery = 2
 	maxBattery = 6
 
 	greyStart = 0x00c00000 // The address of the configuration of a grey remote.
@@ -88,26 +90,11 @@ var (
 // A grey remote restarts after the read. A colour remote returns to its normal
 // screen.
 func (r *Remote) Backup(ctx context.Context, path string, progress func(done, total int)) (*Identity, error) {
-	id, boot, err := r.identify(ctx)
+	id, err := r.Identify(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if id.Size < 0 { // A late part of that reply must not become the reply to GAPV.
-		return nil, errors.New("ng: a read needs the size of the configuration")
-	}
-	reply, err := r.query(ctx, gapv)
-	if err != nil {
-		return nil, err
-	}
-	version := ""
-	if found := appForm.FindStringSubmatch(reply); found != nil {
-		version = found[1]
-	}
-	known, err := findFirmware(r.family, version, boot)
-	size := 0
-	if err == nil {
-		size, err = id.mayRead()
-	}
+	known, size, err := id.mayRead()
 	if err != nil {
 		r.log.Add("the read does not start: %v", err)
 		return nil, err
@@ -173,26 +160,30 @@ func Firmware(f Family) []string {
 	return all
 }
 
-// findFirmware refuses a remote for which the read is not known. The version
-// comes from GAPV, and boot is the reply to GBOV of a colour remote.
-func findFirmware(f Family, version, boot string) (firmware, error) {
-	at := slices.IndexFunc(readable[f], func(known firmware) bool { return known.app == version })
-	if at < 0 {
-		return firmware{}, &VersionError{version}
+// CanBackUp returns the error that stops Backup before the read, or nil.
+func (id *Identity) CanBackUp() error {
+	_, _, err := id.mayRead()
+	return err
+}
+
+// mayRead refuses a remote for which the read is not known or not safe. It returns
+// the firmware, and the size of the configuration.
+func (id *Identity) mayRead() (firmware, int, error) {
+	if id.Size < 0 {
+		return firmware{}, 0, errors.New("ng: a read needs the size of the configuration")
 	}
-	known := readable[f][at]
-	if found := bootForm.FindString(boot); f == Colour && found != known.boot {
+	at := slices.IndexFunc(readable[id.Family], func(known firmware) bool { return known.app == id.Firmware })
+	if at < 0 {
+		return firmware{}, 0, &VersionError{id.Firmware}
+	}
+	known := readable[id.Family][at]
+	if id.Boot != known.boot {
+		found := id.Boot
 		if found == "" {
 			found = "without a boot version"
 		}
-		return firmware{}, &VersionError{version + " " + found}
+		return firmware{}, 0, &VersionError{id.Firmware + " " + found}
 	}
-	return known, nil
-}
-
-// mayRead refuses a remote for which the read is not safe, and returns the size
-// of its configuration.
-func (id *Identity) mayRead() (int, error) {
 	largest := int64(maxRU)
 	if strings.HasPrefix(id.Model, "TSU") {
 		largest = maxTSU
@@ -201,15 +192,15 @@ func (id *Identity) mayRead() (int, error) {
 	if id.Family == Colour {
 		smallest, largest = headColour, min(id.Largest+headColour, maxColour)
 	}
-	if id.Battery < minBattery || id.Battery > maxBattery {
-		return 0, fmt.Errorf("ng: %w: a read needs %d or more, and the level is %d", ErrBattery, minBattery, id.Battery)
+	if id.Battery < MinBattery || id.Battery > maxBattery {
+		return firmware{}, 0, fmt.Errorf("ng: %w: a read needs %d or more, and the level is %d", ErrBattery, MinBattery, id.Battery)
 	}
 	size := id.Size
 	// largest is never more than maxColour, but CodeQL sees only the constant.
 	if size < smallest || size > largest || size > maxColour || id.Start+size > 1<<32 {
-		return 0, fmt.Errorf("ng: the size of the configuration is %d bytes, and a read needs %d to %d", size, smallest, largest)
+		return firmware{}, 0, fmt.Errorf("ng: the size of the configuration is %d bytes, and a read needs %d to %d", size, smallest, largest)
 	}
-	return int(size), nil
+	return known, int(size), nil
 }
 
 // readTwice starts the read mode, and reads the configuration two times in one

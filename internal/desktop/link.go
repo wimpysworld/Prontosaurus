@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -159,7 +160,8 @@ func (v *link) listPorts() {
 }
 
 // startLink identifies the remote or backs it up, away from the goroutine of the
-// window. Back Up asks for the file first. No port opens before this.
+// window. Back Up of a Classic remote asks for the file first. No port opens
+// before this.
 func (w *window) startLink() {
 	v := &w.link
 	port := strings.TrimSpace(v.port)
@@ -176,19 +178,19 @@ func (w *window) startLink() {
 	v.stage, v.halt, v.halted, v.usb = linkWorks, halt, false, remote != nil
 	v.done.Store(0)
 	v.total.Store(0)
-	v.chooses.Store(backup)
-	files := dialog.File().Title("Back up the remote to a file")
-	if remote != nil {
-		files = files.Filter("Raw Pronto NG data (*.bin)", "bin", "BIN").SetStartFile("backup.bin")
-	} else {
-		files = files.Filter("Classic Pronto configurations (*.ccf)", "ccf", "CCF").SetStartFile("backup.ccf")
-	}
-	find := choose(files.Save)
+	v.chooses.Store(backup && remote == nil)
+	find := choose(dialog.File().Title("Back up the remote to a file").Filter("Classic Pronto configurations (*.ccf)", "ccf", "CCF").SetStartFile(startName("", "ccf")).Save)
 	progress := func(done, total int) {
 		v.done.Store(int64(done))
 		v.total.Store(int64(total))
 	}
 	go func() {
+		if remote != nil {
+			log := &classic.Log{}
+			o := v.workUSB(ctx, *remote, backup, log, progress)
+			v.results <- func() { w.endLink(log, o) }
+			return
+		}
 		var file string
 		var err error
 		if backup {
@@ -201,17 +203,8 @@ func (w *window) startLink() {
 		case errors.Is(err, dialog.ErrCancelled): // The dialog asks for the port again.
 		case err != nil:
 			o = linkOutcome{level: 2, title: "Prontosaurus cannot open the file chooser.", text: "Nothing was copied from the remote.", detail: err.Error()}
-			if remote != nil {
-				o.text += " " + noBackup
-			}
 		case ctx.Err() == nil:
 			log = &classic.Log{}
-			if remote != nil {
-				if id, failed := reachUSB(ctx, *remote, file, log, progress); failed == nil || ctx.Err() == nil || errors.As(failed, new(*ng.FormError)) { // A stop is not a failure, unless a file is there.
-					o = usbOutcome(*remote, file, id, failed)
-				}
-				break
-			}
 			id, failed := reach(ctx, port, file, log, progress)
 			if failed == nil || ctx.Err() == nil { // A stop is not a failure.
 				o = outcomeOf(port, file, id, failed)
@@ -219,6 +212,15 @@ func (w *window) startLink() {
 		}
 		v.results <- func() { w.endLink(log, o) }
 	}()
+}
+
+// startName returns the name that the file chooser proposes for a backup. The date
+// keeps the backups apart. The model is empty when it is not known.
+func startName(model, end string) string {
+	if model != "" {
+		model += "-"
+	}
+	return "backup-" + model + time.Now().Format(time.DateOnly) + "." + end
 }
 
 // reach opens the port and does the work: a backup to file, or the questions of
