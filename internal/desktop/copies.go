@@ -51,7 +51,7 @@ func (w *window) keepBackup(path string, id *classic.Identity) {
 		c, ok = copyAt(path, id.Status)
 	}
 	w.link.results <- func() {
-		w.keep(func(s *settings.Settings) {
+		w.keepCopies(func(s *settings.Settings) {
 			if ok {
 				s.SetCopy(id.Possible, c)
 			} else {
@@ -61,17 +61,22 @@ func (w *window) keepBackup(path string, id *classic.Identity) {
 	}
 }
 
+// keepCopies changes the records of the copies. When that fails, the disk still
+// has the old records, so none counts until the application ends.
+func (w *window) keepCopies(change func(s *settings.Settings)) {
+	if !w.keep(change) {
+		w.link.stale = true
+	}
+}
+
 // keepSent saves what the person sent, because they can change the open file
-// after the write. It returns the record of the new file.
-func keepSent(folder string, model classic.Model, data []byte, s classic.Status) (settings.Copy, bool) {
+// after the write. It returns the path of the new file.
+func keepSent(folder string, model classic.Model, data []byte) (string, error) {
 	path, err := newFile(folder, "written", model)
-	if err == nil {
-		err = ccf.WriteChecked(path, data, nil, func([]byte) error { return nil })
-	}
 	if err != nil {
-		return settings.Copy{}, false
+		return "", err
 	}
-	return copyAt(path, s)
+	return path, ccf.WriteNew(path, data, func([]byte) error { return nil })
 }
 
 // knownCopy returns the path of the copy when it matches what the remote reports

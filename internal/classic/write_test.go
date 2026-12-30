@@ -166,6 +166,16 @@ func TestWriteRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{name: "file at the backup path during the read", model: RU970, data: color, want: fs.ErrExist, saves: true, set: func(t *testing.T, s *sim, path string) {
+			s.onCommand = func(command string) {
+				if command != "ul ccf" {
+					return
+				}
+				if err := os.WriteFile(path, []byte("the edited file"), 0o600); err != nil {
+					t.Error(err)
+				}
+			}
+		}},
 		{name: "backup for a larger model", model: RU970, data: color, saves: true, set: func(t *testing.T, s *sim, _ string) {
 			s.file = newFile(t, ccf.CapabilityColor, 5667*1024)
 		}},

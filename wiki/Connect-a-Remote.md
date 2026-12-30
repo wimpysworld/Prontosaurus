@@ -70,7 +70,7 @@ You can always change the choice. Turn it on when you used another program, anot
 
 When you turn it off and Prontosaurus knows no copy, changes that you made on the remote are lost.
 
-The backup goes to the folder `Prontosaurus Backups` in your `Documents` folder, or in your home folder when you have no `Documents` folder. Its name holds the model, the date and the time, and it never replaces a file. After each write, Prontosaurus also saves a copy of what it sent there, with a name that starts with `written`. It uses this copy to recognise the remote at the next write. Prontosaurus never deletes these files.
+The backup goes to the folder `Prontosaurus Backups` in your `Documents` folder, or in your home folder when you have no `Documents` folder. Its name holds the model, the date and the time, and it never replaces a file. After each write, Prontosaurus also saves a copy of what it sent there, with a name that starts with `written`. It uses this copy to recognise the remote at the next write. If it cannot save the copy, the result tells you, and the next write starts with a backup. Prontosaurus never deletes these files.
 
 ### The result of the write is not known
 

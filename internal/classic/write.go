@@ -232,7 +232,7 @@ func (r *Remote) prepareWrite(ctx context.Context, data []byte, model Model, pro
 		r.log.Add("the path of the backup is refused: %s", saveFault(err))
 		return "", err
 	}
-	if err := r.Backup(ctx, backup, func(done, total int) { progress(BackingUp, done, total) }); err != nil {
+	if err := r.backUp(ctx, backup, ccf.WriteNew, func(done, total int) { progress(BackingUp, done, total) }); err != nil {
 		return "", err
 	}
 	if _, err := r.readBackup(backup, model); err != nil {

@@ -93,6 +93,7 @@ type link struct {
 	known   string          // The copy that matches the remote, or empty.
 	folder  string          // Where the backup goes.
 	code    uint32          // The capability code of the remote.
+	stale   bool            // The disk can have an old record of a copy.
 	sent    bool            // The answer of writing for the last Build.
 	rescue  rescue          // The way out after a write without a known result.
 	checked []byte          // The file of the last answer of fits.
@@ -499,7 +500,7 @@ func (w *window) buildLink() {
 	v.decline.act = func() { v.reply(false) }
 	v.write.act = func() {
 		// The copy no longer matches when the read or the write starts.
-		w.keep(func(s *settings.Settings) { delete(s.Copies, v.code) })
+		w.keepCopies(func(s *settings.Settings) { delete(s.Copies, v.code) })
 		v.reply(true)
 	}
 	v.resend.act = func() { v.askAgain(sendAgain) }
@@ -637,6 +638,9 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	for _, b := range v.controls() {
 		a.AddWidget(b)
 		b.ring = true // The keys work at once, so show where.
+		// At the start of a stage, the dialog still has the focus, and Guigui offers
+		// a key to all its buttons. That key must not answer a question.
+		b.strict = true
 	}
 	return nil
 }

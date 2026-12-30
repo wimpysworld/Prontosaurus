@@ -264,6 +264,13 @@ func (r *Remote) capability(ctx context.Context) (capable []uint32, possible uin
 // After a cancellation it tells the remote to stop and waits for silence, so
 // it can take some seconds to return.
 func (r *Remote) Backup(ctx context.Context, path string, progress func(done, total int)) error {
+	return r.backUp(ctx, path, func(path string, data []byte, check func([]byte) error) error {
+		return ccf.WriteChecked(path, data, nil, check)
+	}, progress)
+}
+
+// backUp is Backup with the function that saves the copy.
+func (r *Remote) backUp(ctx context.Context, path string, save func(path string, data []byte, check func([]byte) error) error, progress func(done, total int)) error {
 	data, err := r.readAll(ctx, "backup", progress)
 	if err != nil {
 		return fmt.Errorf("classic: the backup failed, so %s is unchanged: %w", path, err)
@@ -273,10 +280,10 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	if unreadable != nil {
 		r.log.Add("the copy is complete, but it is not readable: %s", copyFault(unreadable))
 		path = ccf.FreeName(path)
-		// WriteChecked still compares the file with the data.
+		// The save still compares the file with the data.
 		check = func([]byte) error { return nil }
 	}
-	if err := ccf.WriteChecked(path, data, nil, check); err != nil {
+	if err := save(path, data, check); err != nil {
 		r.log.Add("cannot save %q: %s", filepath.Base(path), saveFault(err))
 		return fmt.Errorf("classic: %w: %w", ErrSave, err)
 	}

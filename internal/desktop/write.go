@@ -34,7 +34,11 @@ type rescue struct {
 	name   string // The name of that file.
 	model  classic.Model
 	backup string // The path of what Restore sends, or empty.
+	older  bool   // The backup is from a write before this one, maybe of another remote.
 }
+
+// errCopy tells that the known copy cannot replace a backup any more.
+var errCopy = errors.New("the copy of the remote changed or went away during the question")
 
 // linkAnswer is the answer to the question about a write.
 type linkAnswer struct{ yes, backup bool }
@@ -113,20 +117,21 @@ func (w *window) startSend() {
 	v.phase.Store(int64(classic.Checking))
 	answer := make(chan linkAnswer, 1)
 	v.answer = answer
-	send, way, store := v.send, v.rescue, w.settings
+	send, way, store, stale := v.send, v.rescue, w.settings, v.stale
 	if send == sendFile {
 		way = rescue{data: v.data, name: v.name, model: v.model}
 		if v.rescue.model == v.model { // A second failure must not lose the backup.
-			way.backup = v.rescue.backup
+			way.backup, way.older = v.rescue.backup, v.rescue.backup != ""
 		}
 	}
 	go func() {
 		log, folder := &classic.Log{}, backupFolder()
-		var backup string // Of this write, or the one that Restore sends.
+		var backup, sum string // The backup of this write, or the one that Restore sends with its checksum.
 		var code uint32
-		var unmade error // Why there is no path for the backup.
+		var refused error // Why the write does not start after a yes.
 		if send == sendBackup {
 			backup = way.backup
+			sum, _ = checksum(backup) // Without one, the file does not count as a copy.
 		}
 		status, err := transfer(ctx, port, send, way, log, func(s classic.Stage, done, total int) {
 			v.phase.Store(int64(s))
@@ -134,12 +139,14 @@ func (w *window) startSend() {
 			v.total.Store(int64(total))
 		}, func(t classic.Target) (string, bool) {
 			code = t.Code
-			known := ""
-			if send == sendFile {
-				known = knownCopy(settings.Load(store).Copies[code], t.Status)
+			var known string
+			var copied settings.Copy
+			if send == sendFile && !stale {
+				copied = settings.Load(store).Copies[code]
+				known = knownCopy(copied, t.Status)
 			}
 			if known != "" {
-				way.backup = known
+				way.backup, way.older = known, false
 			}
 			v.results <- func() { v.ask(port, t, known, folder) }
 			var a linkAnswer
@@ -147,32 +154,49 @@ func (w *window) startSend() {
 			case a = <-answer:
 			case <-ctx.Done(): // A stop is an answer too.
 			}
-			if a.yes && a.backup {
-				backup, unmade = newFile(folder, "backup", t.Model)
+			switch {
+			case a.yes && a.backup:
+				var unmade error
+				if backup, unmade = newFile(folder, "backup", t.Model); unmade != nil {
+					refused = fmt.Errorf("%w: %w", classic.ErrSave, unmade)
+				}
+			case a.yes && known != "" && knownCopy(copied, t.Status) == "": // The question can be open for a long time.
+				refused = errCopy
 			}
-			return backup, a.yes && unmade == nil
+			return backup, a.yes && refused == nil
 		})
-		if unmade != nil {
-			err = fmt.Errorf("%w: %w", classic.ErrSave, unmade)
+		if refused != nil {
+			err = refused
 		}
 		var sent settings.Copy
 		var kept bool
+		var written string // The copy of the file that went out.
+		var lost error     // Why there is none.
 		switch {
-		case err != nil || status.Size == 0:
+		case err != nil:
 		case send == sendBackup:
 			sent, kept = copyAt(backup, status)
+			kept = kept && sent.Sum == sum // Another program can change the file during the write.
 		default:
-			sent, kept = keepSent(folder, way.model, way.data, status)
+			if written, lost = keepSent(folder, way.model, way.data); lost == nil {
+				sent, kept = copyAt(written, status)
+			}
 		}
 		if uncertain := (*classic.UncertainError)(nil); errors.As(err, &uncertain) {
 			if backup != "" {
-				way.backup = backup
+				way.backup, way.older = backup, false
 			}
 			backup = way.backup
 		}
 		o := sendOutcome(port, backup, send, err, ctx.Err() != nil)
-		if kept && send != sendBackup {
-			o.facts = [][2]string{{"Copy of the file", filepath.Base(sent.Path)}, {"Folder", folder}}
+		if o.rescues && way.older {
+			o.text += " That backup is from an earlier write, so send it only to the remote that it is from."
+		}
+		switch {
+		case lost != nil:
+			o.text += " Prontosaurus could not save its copy of the file that it sent, so the next write starts with a backup."
+		case written != "":
+			o.facts = [][2]string{{"Copy of the file", filepath.Base(written)}, {"Folder", folder}}
 			if backup != "" {
 				o.facts = slices.Insert(o.facts, 0, [2]string{"Backup", filepath.Base(backup)})
 			}
@@ -188,7 +212,7 @@ func (w *window) startSend() {
 				v.rescue = rescue{}
 			}
 			if kept {
-				w.keep(func(s *settings.Settings) { s.SetCopy(code, sent) })
+				w.keepCopies(func(s *settings.Settings) { s.SetCopy(code, sent) })
 			}
 			w.endLink(log, o)
 		}
@@ -345,6 +369,10 @@ func sendOutcome(port, backup string, send linkSend, err error, stopped bool) li
 		o.text = "The copy of the remote is saved, but Prontosaurus cannot read it, so it cannot go back to the remote after a write. Keep the file. Save the log, and send only the log with your report."
 		o.facts = fileFacts(unreadable.Path)
 		return o
+	case errors.Is(err, errCopy):
+		o.text = "The copy that matches the remote changed or went away while the question was open. Try again, and back up the remote first."
+	case errors.Is(err, fs.ErrExist):
+		o.text = "Another file has the name of the backup. Prontosaurus did not change that file. Try again."
 	case errors.Is(err, classic.ErrSave):
 		o.text = "Prontosaurus cannot save the backup in " + breakable(backupFolder()) + ". Make free space on the disk, and check that you can write to this folder. Then try again."
 	case fault.portFault(port, err):

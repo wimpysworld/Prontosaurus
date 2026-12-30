@@ -102,6 +102,24 @@ func WriteChecked(path string, data, known []byte, check func([]byte) error) (er
 	return os.Rename(temp.Name(), path)
 }
 
+// WriteNew is WriteChecked for a file that must not exist. It takes the name
+// first, so that it replaces no file that another program makes at this time.
+func WriteNew(path string, data []byte, check func([]byte) error) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666) //nolint:gosec // The umask limits it, as in WriteChecked.
+	if err != nil {
+		return err
+	}
+	if err = f.Close(); err == nil {
+		err = WriteChecked(path, data, []byte{}, check) // The file must still be empty.
+	}
+	if err != nil {
+		if info, statErr := os.Lstat(path); statErr == nil && info.Size() == 0 {
+			_ = os.Remove(path)
+		}
+	}
+	return err
+}
+
 // FreeName returns path, or a name with a number when that file exists.
 func FreeName(path string) string {
 	ext := filepath.Ext(path)
