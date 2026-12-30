@@ -32,8 +32,12 @@ pkgs.buildGoModule {
   # The GTK file chooser stops the application when it cannot find its settings schemas.
   nativeBuildInputs = pkgs.lib.optional isLinux pkgs.wrapGAppsHook3;
   buildInputs = pkgs.lib.optional isLinux pkgs.gtk3;
+  # Ebitengine runs glxinfo to choose between GLX and EGL.
   preFixup = pkgs.lib.optionalString isLinux ''
-    gappsWrapperArgs+=(--suffix XDG_DATA_DIRS : "${pkgs.adwaita-icon-theme}/share")
+    gappsWrapperArgs+=(
+      --suffix XDG_DATA_DIRS : "${pkgs.adwaita-icon-theme}/share"
+      --suffix PATH : "${pkgs.mesa-demos}/bin"
+    )
   '';
   postInstall = ''
     bash packaging/notices.sh "$out/share/doc/prontosaurus"

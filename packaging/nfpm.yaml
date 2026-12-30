@@ -32,6 +32,7 @@ contents:
       mode: 0644
 
 # The binary loads X11, GL and GTK at run time, so no tool finds those dependencies.
+# Ebitengine runs glxinfo to choose between GLX and EGL.
 overrides:
   deb:
     depends:
@@ -46,6 +47,7 @@ overrides:
       - libxrandr2
       - libxrender1
       - libgtk-3-0t64
+      - mesa-utils
   # Library names, because Fedora and openSUSE name their packages differently.
   rpm:
     depends:
@@ -60,6 +62,7 @@ overrides:
       - libXrandr.so.2()(64bit)
       - libXrender.so.1()(64bit)
       - libgtk-3.so.0()(64bit)
+      - /usr/bin/glxinfo
   archlinux:
     depends:
       - glibc
@@ -72,6 +75,7 @@ overrides:
       - libxrandr
       - libxrender
       - gtk3
+      - mesa-utils
 
 archlinux:
   packager: Martin Wimpress <code@wimpress.io>
