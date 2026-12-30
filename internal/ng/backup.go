@@ -43,8 +43,7 @@ func (e *VersionError) Error() string {
 
 // FormError tells that both reads are the same, but that the data does not start
 // as a known configuration. A colour remote does not report a read error, so the
-// data can be wrong. Path is the file that holds it. The file that the person
-// chose is not changed.
+// data can be wrong. Path is the new file that holds it. No other file is changed.
 type FormError struct{ Path string }
 
 func (e *FormError) Error() string { return "the data does not start as a known configuration" }
@@ -71,9 +70,10 @@ const (
 
 var (
 	// bootForm finds the version of the boot loader in a GBOV reply.
-	bootForm = regexp.MustCompile(`Boot V[0-9]+(\.[0-9]+)*`)
-	// appForm is a complete GAPV reply with the version.
-	appForm = regexp.MustCompile(`^\s*(?:ACK\s+)?(App\. [0-9]+(?:\.[0-9]+)*)\s*$`)
+	bootForm = regexp.MustCompile(`Boot V[0-9]+(\.[0-9]+)*[0-9A-Za-z]*`)
+	// appForm is a complete GAPV reply with the version. Without the end, a part
+	// of the version can be missing.
+	appForm = regexp.MustCompile(`^\s*(?:ACK\s+)?(App\. [0-9]+(?:\.[0-9]+)*)\s+$`)
 )
 
 // Backup reads the configuration of the remote two times, and saves it in path
@@ -111,6 +111,9 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 		}
 	}
 	data, err := r.readTwice(ctx, id.Start, size, progress)
+	if err == nil {
+		err = ctx.Err() // The person stopped at the last byte.
+	}
 	if errors.Is(err, ErrWorks) {
 		return nil, fmt.Errorf("ng: %w", err) // The read did not start.
 	}
@@ -133,9 +136,9 @@ func (id *Identity) mayRead(version, boot string) (int, error) {
 	if strings.HasPrefix(id.Model, "TSU") {
 		largest = maxTSU
 	}
-	smallest := int64(2) // A grey remote never sends the last byte.
+	smallest := int64(2) // The read of a grey remote leaves out the last byte.
 	if id.Family == Colour {
-		want, smallest, largest = "App. 3.8.17", 1, min(id.Largest+headColour, maxColour)
+		want, smallest, largest = "App. 3.8.17", headColour, min(id.Largest+headColour, maxColour)
 	}
 	if version != want {
 		return 0, &VersionError{version}
@@ -185,6 +188,7 @@ func (r *Remote) readTwice(ctx context.Context, address int64, size int, progres
 	data := reads[0]
 	if r.family == Grey {
 		data = append(data, 0xff) // The editor never asks for the last byte either.
+		r.log.Add("the last byte is always FF, and does not come from the remote")
 	}
 	r.log.Add("both reads are the same")
 	return data, nil
@@ -425,7 +429,7 @@ func (r *Remote) save(path string, data []byte) error {
 	known := knownForm(data, r.family)
 	if !known {
 		r.log.Add("the data does not start as a known configuration")
-		path += ".unknown"
+		path = ccf.FreeName(path + ".unknown")
 	}
 	// WriteChecked compares the file with the data, and nothing else is known
 	// about its form.

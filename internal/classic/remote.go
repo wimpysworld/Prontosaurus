@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -273,7 +272,7 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	check := checkComplete
 	if unreadable != nil {
 		r.log.Add("the copy is complete, but it is not readable: %s", copyFault(unreadable))
-		path = freeName(path)
+		path = ccf.FreeName(path)
 		// WriteChecked still compares the file with the data.
 		check = func([]byte) error { return nil }
 	}
@@ -304,18 +303,6 @@ func (r *Remote) readAll(ctx context.Context, purpose string, progress func(done
 		}
 	}
 	return nil, err
-}
-
-// freeName returns path, or a name with a number when that file exists.
-func freeName(path string) string {
-	ext := filepath.Ext(path)
-	free := path
-	for n := 2; ; n++ {
-		if _, err := os.Lstat(free); err != nil {
-			return free
-		}
-		free = fmt.Sprintf("%s %d%s", strings.TrimSuffix(path, ext), n, ext)
-	}
 }
 
 // checkComplete accepts a configuration that ccf.File.Validate rejects, because

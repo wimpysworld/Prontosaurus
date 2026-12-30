@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -99,6 +100,18 @@ func WriteChecked(path string, data, known []byte, check func([]byte) error) (er
 		}
 	}
 	return os.Rename(temp.Name(), path)
+}
+
+// FreeName returns path, or a name with a number when that file exists.
+func FreeName(path string) string {
+	ext := filepath.Ext(path)
+	free := path
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(free); err != nil {
+			return free
+		}
+		free = fmt.Sprintf("%s %d%s", strings.TrimSuffix(path, ext), n, ext)
+	}
 }
 
 // replaceable refuses a file that the person cannot write. A rename needs only

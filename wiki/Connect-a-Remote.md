@@ -96,11 +96,13 @@ So charge the battery first, and do not take it out during the backup. Prontosau
 5. Leave the remote alone until the window shows the result. The remote does not react to its keys during the read. Prontosaurus reads the configuration two times and compares the reads, so a large configuration can take many minutes.
 6. For a grey model, wait until the remote has restarted, then check its clock.
 
-Prontosaurus saves the file only when both reads are the same. When the data does not start as a known configuration, the window tells you. The copy then gets a name that ends with `.unknown`, and the file that you chose stays as it was.
+Prontosaurus saves the file only when both reads are the same. When the data does not start as a known configuration, the window tells you. The copy then gets a new name that ends with `.unknown`, and no other file changes.
 
 ### What the file is
 
 The file holds the raw data of the remote, and it is for safe keeping. It is not a `.pcf` file. Prontosaurus cannot open it yet, and it cannot send it back to the remote. For a colour model, the window also shows the start address of the data.
+
+For a grey model, the last byte of the file is always `FF`. Prontosaurus writes it, as the Philips editor does, and does not read it from the remote.
 
 ### When the backup stops
 

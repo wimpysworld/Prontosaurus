@@ -2,6 +2,7 @@ package ng
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -105,7 +106,7 @@ func TestBackup(t *testing.T) {
 			contact = 1
 		}
 		for name, version := range map[string]string{
-			"good": test.version, "damaged": test.version, "other": test.other, "strange": test.version, "late": test.version,
+			"good": test.version, "damaged": test.version, "other": test.other, "strange": test.version, "late": test.version, "stopped": test.version,
 		} {
 			t.Run(test.family.String()+" "+name, func(t *testing.T) {
 				path := filepath.Join(t.TempDir(), "copy.bin")
@@ -115,6 +116,10 @@ func TestBackup(t *testing.T) {
 				data := slices.Concat([]byte(test.start), test.data[len(test.start):])
 				if name == "strange" {
 					data = test.data
+				}
+				first := path + ".unknown"
+				if err := os.WriteFile(first, []byte("first"), 0o600); err != nil {
+					t.Fatal(err)
 				}
 				l := &loader{t: t, family: test.family, data: data, damage: name == "damaged"}
 				s := &script{frame: l.answer, replies: map[string][]string{
@@ -136,7 +141,13 @@ func TestBackup(t *testing.T) {
 				var err error
 				done, total := 0, 0
 				synctest.Test(t, func(t *testing.T) {
-					id, err = (&Remote{s, test.family, &session.Log{}}).Backup(t.Context(), path, func(d, all int) { done, total = d, all })
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					id, err = (&Remote{s, test.family, &session.Log{}}).Backup(ctx, path, func(d, all int) {
+						if done, total = d, all; name == "stopped" && d == all {
+							cancel() // After the last byte.
+						}
+					})
 				})
 				saved, readErr := os.ReadFile(path)
 				if readErr != nil {
@@ -165,9 +176,17 @@ func TestBackup(t *testing.T) {
 					}
 				case "strange":
 					var refusal *FormError
-					copied, _ := os.ReadFile(path + ".unknown")
-					if !errors.As(err, &refusal) || refusal.Path != path+".unknown" || string(saved) != "old" || !bytes.Equal(copied, data) {
-						t.Errorf("the files have %d and %d bytes, and the error is %v", len(saved), len(copied), err)
+					if !errors.As(err, &refusal) {
+						t.Fatalf("the error is %v", err)
+					}
+					copied, _ := os.ReadFile(refusal.Path)
+					before, _ := os.ReadFile(first)
+					if string(before) != "first" || string(saved) != "old" || !bytes.Equal(copied, data) {
+						t.Errorf("the files have %d, %d and %d bytes", len(before), len(saved), len(copied))
+					}
+				case "stopped":
+					if !errors.Is(err, context.Canceled) || string(saved) != "old" {
+						t.Errorf("the file has %d bytes, and the error is %v", len(saved), err)
 					}
 				case "late":
 					// The rest of the size reply must not become the reply to GAPV.
