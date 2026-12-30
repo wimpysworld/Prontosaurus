@@ -32,6 +32,8 @@ You need the serial cable of the remote. If your computer has no serial port, yo
 
 Keep the first backup, and make your changes in a copy.
 
+Some remotes leave out the checksum at the end of the configuration. Prontosaurus then computes it and adds it to the file, and the log tells you.
+
 When the copy stops or is damaged, Prontosaurus tries again, three times at most. A copy that is not complete never replaces a file.
 
 ## Write to a Classic remote

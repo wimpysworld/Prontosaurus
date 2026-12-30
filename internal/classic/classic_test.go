@@ -151,6 +151,28 @@ func TestBackupHarmlessFault(t *testing.T) {
 	}
 }
 
+// TestBackupWithoutChecksum catches a copy that no program can open, because the
+// remote leaves out the checksum. The size, the header and the missing checksum
+// are those of a real RU940.
+func TestBackupWithoutChecksum(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		file := example(t, "ru940-example.ccf")
+		end := len(file) - 2
+		binary.BigEndian.PutUint32(file[16:], 0)
+		binary.BigEndian.PutUint16(file[end:], ccf.CRC16(file[:end]))
+		path := filepath.Join(t.TempDir(), "backup.ccf")
+		log := &Log{}
+		r := &Remote{port: newSim(file[:end], ccf.CapabilityGrey), log: log}
+		if err := r.Backup(t.Context(), path, nil); err != nil {
+			t.Fatalf("%v\n%s", err, log)
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, file) {
+			t.Errorf("the copy has %d bytes and differs from the configuration with its checksum (%v)", len(got), err)
+		}
+		checkLog(t, log.String(), filepath.Dir(path), file)
+	})
+}
+
 // TestBackupFailure catches a failed transfer that replaces an older backup,
 // that leaves the remote in an upload, or that gives the person a wrong cause.
 func TestBackupFailure(t *testing.T) {

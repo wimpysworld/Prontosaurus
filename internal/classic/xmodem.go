@@ -38,6 +38,8 @@ const (
 	// requestTime is how long Tonto waits before it sends the first block.
 	requestTime = 12 * time.Second
 	sendTries   = 6 // For one block, as in Tonto.
+	// checksumField is the place in the header of the offset of the checksum.
+	checksumField = 40
 )
 
 // transfer is the state of one reception.
@@ -57,10 +59,9 @@ func (t *transfer) length() (int, bool) {
 	// The header holds the offset of the checksum, which ends the file. A correct
 	// checksum there proves the length, but only the last block has padding. More
 	// bytes than that are data that this application does not know.
-	const field = 40
-	if len(t.data) >= field+4 {
-		end := int64(binary.BigEndian.Uint32(t.data[field:]))
-		if end >= field+4 && end+2 <= int64(len(t.data)) && end+2 > int64(len(t.data)-t.last) &&
+	if len(t.data) >= checksumField+4 {
+		end := int64(binary.BigEndian.Uint32(t.data[checksumField:]))
+		if end >= checksumField+4 && end+2 <= int64(len(t.data)) && end+2 > int64(len(t.data)-t.last) &&
 			ccf.CRC16(t.data[:end]) == binary.BigEndian.Uint16(t.data[end:]) {
 			return int(end) + 2, true
 		}
@@ -92,7 +93,19 @@ func (r *Remote) receive(ctx context.Context, size int, progress func(done, tota
 	if length != size {
 		r.log.Add("the header gives a length of %d bytes with a correct checksum", length)
 	}
-	return t.data[:length], nil
+	return r.withChecksum(t.data[:length:length]), nil
+}
+
+// withChecksum adds the checksum that a remote leaves out. A real RU940 reports
+// and sends a configuration whose header puts the checksum directly after the
+// last byte, and the bytes there are not the checksum. The CRC of each block has
+// already proved the data.
+func (r *Remote) withChecksum(data []byte) []byte {
+	if len(data) < checksumField+4 || int64(binary.BigEndian.Uint32(data[checksumField:])) != int64(len(data)) {
+		return data
+	}
+	r.log.Add("the remote sent no correct checksum after the %d bytes, so the copy gets a computed one", len(data))
+	return binary.BigEndian.AppendUint16(data, ccf.CRC16(data))
 }
 
 // receiveBlocks returns an error at the first damaged block, because Majoor
