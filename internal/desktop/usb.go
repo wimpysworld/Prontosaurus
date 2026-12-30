@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/hajimehoshi/dialog"
@@ -141,7 +140,7 @@ func usbOutcome(d ng.Device, backup bool, file string, id *ng.Identity, err erro
 		return o
 	}
 	if err == nil {
-		o := linkOutcome{title: "A Pronto NG remote answered on " + d.Path + ".", facts: usbFacts(id)}
+		o := linkOutcome{title: "A Pronto NG remote answered on " + d.Path + ".", facts: usbFacts(id), battery: id.Battery}
 		o.level, o.text = usbReady(id)
 		return o
 	}
@@ -241,7 +240,7 @@ func usbFacts(id *ng.Identity) [][2]string {
 	const unknown = "Not known. The log has the reply."
 	battery, size, version := unknown, unknown, unknown
 	if id.Battery >= 0 {
-		battery = strconv.Itoa(id.Battery) + " (from 0 to 6)"
+		battery = batteryText(id.Battery)
 	}
 	if id.Size >= 0 {
 		size = sizeText(id.Size)
@@ -255,7 +254,7 @@ func usbFacts(id *ng.Identity) [][2]string {
 	if id.Boot != "" {
 		version += ", " + id.Boot
 	}
-	facts := [][2]string{{"Model", id.Model}, {"Firmware", version}, {"Battery level", battery}, {"Configuration size", size}}
+	facts := [][2]string{{"Model", id.Model}, {"Firmware", version}, {batteryFact, battery}, {"Configuration size", size}}
 	if id.Made != "" {
 		facts = append(facts, [2]string{"Date and time", id.Made})
 	}

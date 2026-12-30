@@ -46,10 +46,16 @@ type linkOutcome struct {
 	title, text, detail string
 	command             string      // For a terminal, or a web address, or empty.
 	facts               [][2]string // Each with its label.
+	battery             int         // The level for the meter at batteryFact, or -1 when it is not known.
 	file                string      // The backup that Open opens, or empty.
 	note                string      // What became of the log.
 	restores            bool        // It offers Restore the Backup.
 	said                string      // For the status line, when the dialog closes without an outcome.
+}
+
+// metered reports whether a fact has the battery meter.
+func (o *linkOutcome) metered(fact int) bool {
+	return o.facts[fact][0] == batteryFact && o.battery >= 0
 }
 
 // link is the dialog that identifies a remote on a serial port or on USB. It
@@ -99,7 +105,8 @@ type link struct {
 	status, amount, hint              bw.Text
 	detail, note                      bw.Text
 	names, values                     guigui.WidgetSlice[*bw.Text] // Of the facts.
-	none, lead                        remark                       // In place of the list. The outcome.
+	meter                             battery
+	none, lead                        remark // In place of the list. The outcome.
 	list                              lines
 	view                              scroller // It holds list.
 	rim                               rim      // Around view, when the list scrolls.
@@ -737,6 +744,10 @@ func (v *link) buildOutcome(a *guigui.ChildAdder, text linkText) {
 	for i, f := range o.facts {
 		text(v.names.At(i), f[0], theme.subtle, 1, false)
 		text(v.values.At(i), breakable(f[1]), theme.ink, 1, false)
+		if o.metered(i) {
+			a.AddWidget(&v.meter)
+			v.meter.level = o.battery
+		}
 	}
 	if v.detailed {
 		text(&v.detail, breakable(o.detail), theme.ink, smallText, false)
@@ -971,8 +982,14 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 		for i := range v.names.Len() {
 			name := left + px(170)
 			top := y + px(3)
+			if v.outcome.metered(i) {
+				size, line := v.meter.Measure(c, guigui.Constraints{}), v.names.At(i).Measure(c, guigui.Constraints{}).Y
+				at := image.Pt(name, top+(line-size.Y)/2)
+				put(&v.meter, image.Rectangle{Min: at, Max: at.Add(size)})
+				name += size.X + px(9)
+			}
 			height := v.values.At(i).Measure(c, guigui.FixedWidthConstraints(right-name)).Y
-			put(v.names.At(i), image.Rect(left, top, name-u/3, top+height))
+			put(v.names.At(i), image.Rect(left, top, left+px(161), top+height))
 			put(v.values.At(i), image.Rect(name, top, right, top+height))
 			y = top + height
 		}
