@@ -21,7 +21,7 @@ The other models do not work:
 | RU940 | **Identify**, **Back Up**, and **Write**, first with a built-in example and then with the backup |
 | RU960, RU980, TSU7000 | **Identify** and **Back Up** |
 
-Nobody has tested the other models with a real remote. Nobody has written an edited file to a remote, or used **Restore the Backup…** with one.
+Nobody has tested the other models with a real remote. Nobody has written an edited file to a remote, or used **Send Again…** or **Restore the Backup…** with one.
 
 ## Before you start with a Classic remote
 
@@ -52,11 +52,25 @@ First identify the remote and back it up. When both work, try a write.
 1. Open the configuration for this remote and save your changes. **Remote › Write…** is off while the file has changes, or when it is not a Classic file.
 2. Put new batteries in the remote, or charge it. Do not let the computer go to sleep.
 3. Choose **Remote › Write…**, then choose the port and the model.
-4. Select **Back Up and Continue…** and choose a new name for the backup. Prontosaurus reads the remote two times, and compares the copies.
-5. Check the model, the port and both configurations in the question. Up to here, **Cancel** stops the work and the remote does not change.
-6. Select **Write to the** model. Nothing can stop the write after this. Do not touch the cable, the remote or the computer until the window shows the result.
+4. Select **Continue…**. Prontosaurus asks the remote what it holds, and changes nothing.
+5. Check the port, the model and both configurations.
+6. Decide about **Back up the remote first**. A full RU940 needs about two minutes for a backup. See [When to back up first](#when-to-back-up-first).
+7. Select **Write**. You can cancel during the backup. Nothing can stop the write after it starts. Do not touch the cable, the remote or the computer until the window shows the result.
 
-Prontosaurus refuses the write when the capability code of the remote does not match the file, or when the file is too large for the model. The TS1000, RU890 and RU940 give the same code, so check the model yourself.
+Prontosaurus refuses the write when the capability code of the remote does not match the file, or when the file is too large for the model. The TS1000, RU890 and RU940 give the same code, so check the model yourself. It also refuses the write when the remote or its configuration changes after step 4.
+
+### When to back up first
+
+**Back up the remote first** starts on, unless both of these are true:
+
+- The remote reports no change since its last transfer.
+- Its size, date and time are the same as at the last **Back Up** or **Write** of Prontosaurus with this kind of remote, and the copy from that time is still on your disk without a change.
+
+You can always change the choice. Turn it on when you used another program, another computer or another remote of the same kind since then. A transfer with another program clears the sign of a change in the remote, so Prontosaurus can then miss a change, such as a learned code.
+
+When you turn it off and Prontosaurus knows no copy, changes that you made on the remote are lost.
+
+The backup goes to the folder `Prontosaurus Backups` in your `Documents` folder, or in your home folder when you have no `Documents` folder. Its name holds the model, the date and the time, and it never replaces a file. After each write, Prontosaurus also saves a copy of what it sent there, with a name that starts with `written`. It uses this copy to recognise the remote at the next write. Prontosaurus never deletes these files.
 
 ### The result of the write is not known
 
@@ -65,7 +79,9 @@ When the remote does not confirm the write, Prontosaurus cannot tell what the re
 1. Do not remove the batteries.
 2. Wait one minute, then look at the remote.
 3. If the remote works, back it up again and compare the copy with the file that you sent.
-4. If the remote does not work, select **Restore the Backup…**. After you closed the window, open the backup and choose **Remote › Write…**, where **Restore the Backup…** stays available until you close Prontosaurus.
+4. If the remote does not work, select **Send Again…** to send the same file. When there is a backup or a known copy, you can select **Restore the Backup…** instead. Both work when the remote has no readable configuration.
+
+After you closed the window, open a Classic configuration and choose **Remote › Write…**. Both buttons stay there until a write works or you close Prontosaurus.
 
 If the remote does not answer, see [The remote does not answer](#the-remote-does-not-answer).
 

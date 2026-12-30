@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +20,11 @@ import (
 func noStage(Stage, int, int) {}
 
 func yes(Target) bool { return true }
+
+// backUpTo answers the question of Write with a yes and this path.
+func backUpTo(path string) func(Target) (string, bool) {
+	return func(Target) (string, bool) { return path, true }
+}
 
 // withoutFirstPosition sets offset 16 to 0, as in a published upload.
 func withoutFirstPosition(data []byte) []byte {
@@ -57,44 +63,50 @@ func TestWriteModels(t *testing.T) {
 }
 
 // TestWrite catches a file that changes on its way to the remote, a wrong block
-// number after block 255, a wrong question, and a harmless variation that gives
-// the owner a false alarm.
+// number after block 255, a wrong question, a harmless variation that gives the
+// owner a false alarm, and a read of the remote that the owner did not ask for.
 func TestWrite(t *testing.T) {
 	grey, color := example(t, "ru940-example.ccf"), example(t, "ru970-example.ccf")
 	large := extend(bytes.Clone(grey), 310*1024)
 	for _, test := range []struct {
-		name  string
-		model Model
-		code  uint32
-		data  []byte
-		set   func(s *sim)
+		name   string
+		model  Model
+		code   uint32
+		data   []byte
+		backup bool
+		set    func(s *sim)
 	}{
-		{"RU940 with 311 KiB", RU940, ccf.CapabilityGrey, large, func(*sim) {}},
-		{"TSU2000", TSU2000, ccf.CapabilityTSU2000, newFile(t, ccf.CapabilityTSU2000, 3000), func(*sim) {}},
-		{"RU970 with 0 at offset 16", RU970, ccf.CapabilityColor, withoutFirstPosition(bytes.Clone(color)), func(*sim) {}},
-		{"NAK for a block", RU970, ccf.CapabilityColor, color, func(s *sim) { s.refuse = 3 }},
-		{"late answer before the request", RU970, ccf.CapabilityColor, color, func(s *sim) { s.requestNoise = "!" }},
-		{"second request", RU970, ccf.CapabilityColor, color, func(s *sim) { s.requestNoise = "C" }},
-		{"changed on the remote before the backup", RU970, ccf.CapabilityColor, color, func(s *sim) { s.dirty = true }},
+		{"RU940 with 311 KiB", RU940, ccf.CapabilityGrey, large, true, func(*sim) {}},
+		{"TSU2000", TSU2000, ccf.CapabilityTSU2000, newFile(t, ccf.CapabilityTSU2000, 3000), true, func(*sim) {}},
+		{"RU970 with 0 at offset 16", RU970, ccf.CapabilityColor, withoutFirstPosition(bytes.Clone(color)), true, func(*sim) {}},
+		{"NAK for a block", RU970, ccf.CapabilityColor, color, true, func(s *sim) { s.refuse = 3 }},
+		{"late answer before the request", RU970, ccf.CapabilityColor, color, true, func(s *sim) { s.requestNoise = "!" }},
+		{"second request", RU970, ccf.CapabilityColor, color, true, func(s *sim) { s.requestNoise = "C" }},
+		{"changed on the remote before the question", RU970, ccf.CapabilityColor, color, true, func(s *sim) { s.dirty = true }},
+		{"without a backup", RU970, ccf.CapabilityColor, color, false, func(*sim) {}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				old := newFile(t, test.code, 500)
 				s := newSim(old, test.code)
 				test.set(s)
+				dirty := s.dirty
 				path := filepath.Join(t.TempDir(), "backup.ccf")
 				log := &Log{}
 				r := &Remote{port: s, log: log}
 				var stages []Stage
 				var sent int
 				var asked Target
-				err := r.Write(t.Context(), test.data, test.model, path, func(stage Stage, done, _ int) {
+				status, err := r.Write(t.Context(), test.data, test.model, func(stage Stage, done, _ int) {
 					if stages = append(stages, stage); stage == Sending {
 						sent = done
 					}
-				}, func(target Target) bool {
+				}, func(target Target) (string, bool) {
 					asked = target
-					return true
+					if !test.backup {
+						return "", true
+					}
+					return path, true
 				})
 				if err != nil {
 					t.Fatalf("%v\n%s", err, log)
@@ -102,13 +114,25 @@ func TestWrite(t *testing.T) {
 				if !bytes.Equal(s.file, test.data) || s.downloads != 1 {
 					t.Errorf("the remote has %d bytes after %d commands, and they differ from the %d bytes of the file", len(s.file), s.downloads, len(test.data))
 				}
-				if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, old) {
-					t.Errorf("the backup differs from the old configuration (%v)", err)
+				want := []Stage{Checking, Confirming, Checking, Sending, Restarting}
+				uploads := 0
+				if test.backup {
+					want = []Stage{Checking, Confirming, Checking, BackingUp, Checking, Sending, Restarting}
+					uploads = 1
+					if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, old) {
+						t.Errorf("the backup differs from the old configuration (%v)", err)
+					}
 				}
-				if want := (Target{test.model, len(old), "20001206", "231247", len(test.data), path}); asked != want {
+				if s.uploads != uploads {
+					t.Errorf("the remote sent its configuration %d times, want %d", s.uploads, uploads)
+				}
+				if want := (Target{test.model, test.code, Status{dirty, len(old), "20001206", "231247"}, len(test.data)}); asked != want {
 					t.Errorf("the question has %+v, want %+v", asked, want)
 				}
-				if got := slices.Compact(stages); !slices.Equal(got, []Stage{Checking, BackingUp, Comparing, Confirming, Sending, Restarting}) || sent != len(test.data) {
+				if want := (Status{false, len(test.data), "20001206", "231247"}); status != want {
+					t.Errorf("the new status is %+v, want %+v", status, want)
+				}
+				if got := slices.Compact(stages); !slices.Equal(got, want) || sent != len(test.data) {
 					t.Errorf("the stages are %v, and the last progress is %d bytes", got, sent)
 				}
 				checkLog(t, log.String(), filepath.Dir(path), test.data)
@@ -118,7 +142,8 @@ func TestWrite(t *testing.T) {
 	}
 }
 
-// TestWriteRefused catches a write command after a failed check.
+// TestWriteRefused catches a write command after a failed check, with a backup and
+// without one.
 func TestWriteRefused(t *testing.T) {
 	color := example(t, "ru970-example.ccf")
 	for _, test := range []struct {
@@ -126,6 +151,7 @@ func TestWriteRefused(t *testing.T) {
 		model Model
 		data  []byte
 		want  error // Nil when there is no error value for it.
+		saves bool  // The fault is in the backup.
 		// set changes the remote before the write. It gets the path of the backup.
 		set func(t *testing.T, s *sim, path string)
 		// confirm runs during the question. Nil says yes.
@@ -135,22 +161,18 @@ func TestWriteRefused(t *testing.T) {
 		{name: "too large", model: RU970, data: extend(bytes.Clone(color), 5667*1024)},
 		{name: "file with a wrong checksum", model: RU970, data: append(bytes.Clone(color[:len(color)-1]), ^color[len(color)-1])},
 		{name: "remote of another code", model: RU970, data: color, want: ErrModel, set: func(_ *testing.T, s *sim, _ string) { s.code = "0x20001" }},
-		{name: "existing backup path", model: RU970, data: color, want: fs.ErrExist, set: func(t *testing.T, _ *sim, path string) {
+		{name: "existing backup path", model: RU970, data: color, want: fs.ErrExist, saves: true, set: func(t *testing.T, _ *sim, path string) {
 			if err := os.WriteFile(path, []byte("the edited file"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{name: "backup for a larger model", model: RU970, data: color, set: func(t *testing.T, s *sim, _ string) {
+		{name: "backup for a larger model", model: RU970, data: color, saves: true, set: func(t *testing.T, s *sim, _ string) {
 			s.file = newFile(t, ccf.CapabilityColor, 5667*1024)
 		}},
-		{name: "change between the backup and the comparison", model: RU970, data: color, set: func(t *testing.T, s *sim, _ string) {
-			s.onCommand = func(command string) {
-				if command == "ul ccf" && s.uploads == 1 {
-					s.file = newFile(t, ccf.CapabilityColor, 501)
-				}
-			}
+		{name: "change on the remote after the backup", model: RU970, data: color, want: ErrChanged, saves: true, set: func(_ *testing.T, s *sim, _ string) {
+			s.onCommand = func(command string) { s.dirty = s.dirty || command == "q ccf" && s.uploads == 1 }
 		}},
-		{name: "another remote after the confirmation", model: RU970, data: color, confirm: func(s *sim, _ func()) bool {
+		{name: "another remote after the confirmation", model: RU970, data: color, want: ErrChanged, confirm: func(s *sim, _ func()) bool {
 			s.file = s.file[1:]
 			return true
 		}},
@@ -158,7 +180,7 @@ func TestWriteRefused(t *testing.T) {
 			s.code = "0x60001"
 			return true
 		}},
-		{name: "change on the remote during the question", model: RU970, data: color, confirm: func(s *sim, _ func()) bool {
+		{name: "change on the remote during the question", model: RU970, data: color, want: ErrChanged, confirm: func(s *sim, _ func()) bool {
 			s.dirty = true
 			return true
 		}},
@@ -168,40 +190,49 @@ func TestWriteRefused(t *testing.T) {
 			return true
 		}},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				s := newSim(newFile(t, ccf.CapabilityColor, 500), ccf.CapabilityColor)
-				path := filepath.Join(t.TempDir(), "backup.ccf")
-				if test.set != nil {
-					test.set(t, s, path)
-				}
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				log := &Log{}
-				r := &Remote{port: s, log: log}
-				err := r.Write(ctx, test.data, test.model, path, noStage, func(Target) bool {
-					return test.confirm == nil || test.confirm(s, cancel)
+		for _, backup := range []bool{true, false} {
+			if test.saves && !backup {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s, backup %t", test.name, backup), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					s := newSim(newFile(t, ccf.CapabilityColor, 500), ccf.CapabilityColor)
+					path := filepath.Join(t.TempDir(), "backup.ccf")
+					if test.set != nil {
+						test.set(t, s, path)
+					}
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					log := &Log{}
+					r := &Remote{port: s, log: log}
+					_, err := r.Write(ctx, test.data, test.model, noStage, func(Target) (string, bool) {
+						yes := test.confirm == nil || test.confirm(s, cancel)
+						if !backup {
+							return "", yes
+						}
+						return path, yes
+					})
+					var uncertain *UncertainError
+					if err == nil || errors.As(err, &uncertain) || test.want != nil && !errors.Is(err, test.want) {
+						t.Errorf("the error is %v", err)
+					}
+					if s.downloads != 0 {
+						t.Errorf("the write command went out %d times", s.downloads)
+					}
+					if got, err := os.ReadFile(path); errors.Is(test.want, fs.ErrExist) && string(got) != "the edited file" {
+						t.Errorf("the edited file was replaced (%v)", err)
+					}
+					checkLog(t, log.String(), filepath.Dir(path), test.data)
 				})
-				var uncertain *UncertainError
-				if err == nil || errors.As(err, &uncertain) || test.want != nil && !errors.Is(err, test.want) {
-					t.Errorf("the error is %v", err)
-				}
-				if s.downloads != 0 {
-					t.Errorf("the write command went out %d times", s.downloads)
-				}
-				if got, err := os.ReadFile(path); errors.Is(test.want, fs.ErrExist) && string(got) != "the edited file" {
-					t.Errorf("the edited file was replaced (%v)", err)
-				}
-				checkLog(t, log.String(), filepath.Dir(path), test.data)
 			})
-		})
+		}
 	}
 }
 
 // TestWriteUncertain catches a failure after the write command that looks like a
 // success or like no change, a second write command, and a cancellation that
-// leaves half a configuration. The last part catches a Restore that needs a
-// readable configuration in the remote.
+// leaves half a configuration. The last part catches a Restore or a SendAgain that
+// needs a readable configuration in the remote.
 func TestWriteUncertain(t *testing.T) {
 	color := example(t, "ru970-example.ccf")
 	for _, test := range []struct {
@@ -222,7 +253,7 @@ func TestWriteUncertain(t *testing.T) {
 				test.set(s)
 				path := filepath.Join(t.TempDir(), "backup.ccf")
 				log := &Log{}
-				err := (&Remote{port: s, log: log}).Write(t.Context(), color, RU970, path, noStage, yes)
+				_, err := (&Remote{port: s, log: log}).Write(t.Context(), color, RU970, noStage, backUpTo(path))
 				var uncertain *UncertainError
 				if !errors.As(err, &uncertain) || uncertain.Backup != path || !errors.Is(err, test.want) {
 					t.Errorf("the error is %v", err)
@@ -237,11 +268,20 @@ func TestWriteUncertain(t *testing.T) {
 
 				s = newSim(nil, ccf.CapabilityColor)
 				s.damagedState = true
-				if err := (&Remote{port: s, log: log}).Restore(t.Context(), RU970, path, noStage, yes); err != nil {
+				if _, err := (&Remote{port: s, log: log}).Restore(t.Context(), RU970, path, noStage, yes); err != nil {
 					t.Fatalf("restore: %v\n%s", err, log)
 				}
 				if !bytes.Equal(s.file, old) || s.downloads != 1 {
 					t.Errorf("after %d commands, the remote does not have the backup", s.downloads)
+				}
+
+				s = newSim(nil, ccf.CapabilityColor)
+				s.damagedState = true
+				if _, err := (&Remote{port: s, log: log}).SendAgain(t.Context(), color, RU970, noStage, yes); err != nil {
+					t.Fatalf("send again: %v\n%s", err, log)
+				}
+				if !bytes.Equal(s.file, color) || s.downloads != 1 {
+					t.Errorf("after %d commands, the remote does not have the file", s.downloads)
 				}
 			})
 		})
@@ -257,11 +297,11 @@ func TestWriteCancelledLate(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		log := &Log{}
-		err := (&Remote{port: s, log: log}).Write(ctx, color, RU970, filepath.Join(t.TempDir(), "backup.ccf"), func(stage Stage, done, _ int) {
+		_, err := (&Remote{port: s, log: log}).Write(ctx, color, RU970, func(stage Stage, done, _ int) {
 			if stage == Sending && done > 0 {
 				cancel()
 			}
-		}, yes)
+		}, backUpTo(filepath.Join(t.TempDir(), "backup.ccf")))
 		if err != nil || !bytes.Equal(s.file, color) {
 			t.Errorf("the error is %v, and the log is:\n%s", err, log)
 		}
@@ -296,7 +336,7 @@ func TestRestoreRefused(t *testing.T) {
 					t.Fatal(err)
 				}
 				s := newSim(nil, test.code)
-				err := (&Remote{port: s, log: &Log{}}).Restore(t.Context(), RU970, path, noStage, func(Target) bool { return test.confirm(s) })
+				_, err := (&Remote{port: s, log: &Log{}}).Restore(t.Context(), RU970, path, noStage, func(Target) bool { return test.confirm(s) })
 				if err == nil || test.want != nil && !errors.Is(err, test.want) || s.downloads != 0 {
 					t.Errorf("the error is %v, and the write command went out %d times", err, s.downloads)
 				}

@@ -33,7 +33,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 - **Manage infrared codes:** search, change, import and export the codes in Classic and Pronto NG files.
 - **Write scripts:** edit the scripts and script libraries in Professional files.
 - **Reuse your work:** copy devices or activities from another file, and import PNG images.
-- **Back up a Classic remote and write to it (experimental):** use a serial port or a USB to serial adapter with a TS1000, TSU2000, TSU6000, RU890, RU940 or RU970. Prontosaurus makes a backup before each write.
+- **Back up a Classic remote and write to it (experimental):** use a serial port or a USB to serial adapter with a TS1000, TSU2000, TSU6000, RU890, RU940 or RU970. Prontosaurus offers a backup before each write, and turns it on when it knows no copy of what the remote holds.
 - **Identify and back up a Pronto NG remote (experimental):** on Linux, connect it with its USB cable to see its model and the size of its configuration, and to save its raw data for safe keeping. Read [the effects on the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#back-up-a-pronto-ng-over-usb) first.
 - **Open a backup of a Pronto NG remote:** Prontosaurus converts the raw data (`.bin`) to a new `.pcf` configuration. [Some backups do not open yet](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#open-the-backup).
 - **Keep your file safe:** a file that you save without an edit stays identical, byte for byte. You can undo each edit, and a failed save leaves the last good file in place.

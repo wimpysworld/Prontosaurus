@@ -130,9 +130,11 @@ var icons = map[string]func(line, solid *vector.Path){
 	},
 	"button": func(l, _ *vector.Path) { roundRect(l, 2, 4.5, 12, 7, 2.5); sketch(l, "M6 8h4") },
 
-	"ok":    func(l, _ *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M5.25 8.25l2 2 3.5-4") },
-	"warn":  func(l, s *vector.Path) { sketch(l, "M8 2 14.5 13.5h-13zM8 6.5v3.25"); circle(s, 8, 11.6, 0.8) },
-	"error": func(l, s *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M8 4.75v4"); circle(s, 8, 11, 0.8) },
+	"ticked":   func(l, _ *vector.Path) { roundRect(l, 2, 2, 12, 12, 2); sketch(l, "M4.75 8.25l2.25 2.25L11.25 5.75") },
+	"unticked": func(l, _ *vector.Path) { roundRect(l, 2, 2, 12, 12, 2) },
+	"ok":       func(l, _ *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M5.25 8.25l2 2 3.5-4") },
+	"warn":     func(l, s *vector.Path) { sketch(l, "M8 2 14.5 13.5h-13zM8 6.5v3.25"); circle(s, 8, 11.6, 0.8) },
+	"error":    func(l, s *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M8 4.75v4"); circle(s, 8, 11, 0.8) },
 
 	// The rows and the tools of the inspector.
 	"info": func(l, s *vector.Path) { circle(l, 8, 8, 6); sketch(l, "M8 7.25v4"); circle(s, 8, 5, 0.8) },

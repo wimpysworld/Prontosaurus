@@ -24,6 +24,7 @@ import (
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/classic"
 	"github.com/wimpysworld/Prontosaurus/internal/ng"
+	"github.com/wimpysworld/Prontosaurus/internal/settings"
 )
 
 // classicModels are the remotes that the transfer code is made for.
@@ -49,7 +50,7 @@ type linkOutcome struct {
 	battery             int         // The level for the meter at batteryFact, or -1 when it is not known.
 	file                string      // The backup that Open opens, or empty.
 	note                string      // What became of the log.
-	restores            bool        // It offers Restore the Backup.
+	rescues             bool        // It offers Send Again, and Restore the Backup when there is one.
 	said                string      // For the status line, when the dialog closes without an outcome.
 }
 
@@ -87,8 +88,12 @@ type link struct {
 	offers  []classic.Model // The models that the person can choose.
 	model   classic.Model   // The chosen one, or empty.
 	phase   atomic.Int64    // The classic.Stage of Write or Restore.
-	answer  chan bool       // Takes the answer to the question.
-	sent    bool            // The person confirmed. Nothing stops the work after that.
+	answer  chan linkAnswer // Takes the answer to the question.
+	saves   bool            // Back up the remote before the write.
+	known   string          // The copy that matches the remote, or empty.
+	folder  string          // Where the backup goes.
+	code    uint32          // The capability code of the remote.
+	sent    bool            // The answer of writing for the last Build.
 	rescue  rescue          // The way out after a write without a known result.
 	checked []byte          // The file of the last answer of fits.
 	fitted  []classic.Model // That answer.
@@ -106,7 +111,7 @@ type link struct {
 	detail, note                      bw.Text
 	names, values                     guigui.WidgetSlice[*bw.Text] // Of the facts.
 	meter                             battery
-	none, lead                        remark // In place of the list. The outcome.
+	none, lead                        remark // In place of the list, or about the backup. The outcome.
 	list                              lines
 	view                              scroller // It holds list.
 	rim                               rim      // Around view, when the list scrolls.
@@ -114,7 +119,8 @@ type link struct {
 	again, more                       control
 	cancel, accept, stop              control
 	saveLog, retry, open, close       control
-	decline, write, restore           control
+	decline, write, tick              control
+	resend, restore                   control
 }
 
 func (v *link) waits() bool { return v.stage != linkClosed }
@@ -216,6 +222,9 @@ func (w *window) startLink() {
 			if failed == nil || ctx.Err() == nil { // A stop is not a failure.
 				o = outcomeOf(port, file, id, failed)
 			}
+			if backup && v.done.Load() > 0 { // Without a block, the remote is as it was.
+				w.keepBackup(file, id)
+			}
 		}
 		v.results <- func() { w.endLink(log, o) }
 	}()
@@ -231,7 +240,8 @@ func startName(model, end string) string {
 }
 
 // reach opens the port and does the work: a backup to file, or the questions of
-// Identify when file is empty.
+// Identify when file is empty. After a backup, the identity is nil when the remote
+// did not tell it.
 func reach(ctx context.Context, port, file string, log *classic.Log, progress func(done, total int)) (*classic.Identity, error) {
 	r, err := classic.Open(port, log)
 	if err != nil {
@@ -241,7 +251,14 @@ func reach(ctx context.Context, port, file string, log *classic.Log, progress fu
 	if file == "" {
 		return r.Identify(ctx)
 	}
-	return nil, r.Backup(ctx, file, progress)
+	if err := r.Backup(ctx, file, progress); err != nil {
+		return nil, err
+	}
+	id, err := r.Identify(ctx)
+	if err != nil { // The log has the reason, and the backup is complete.
+		return nil, nil //nolint:nilnil // The comment above describes it.
+	}
+	return id, nil
 }
 
 // endLink shows the outcome of the work. An outcome without a title has nothing
@@ -250,7 +267,6 @@ func (w *window) endLink(log *classic.Log, o linkOutcome) {
 	v := &w.link
 	stopped := v.halted || v.leaving
 	v.halt() // It frees the context.
-	v.sent = false
 	if log != nil {
 		v.log = log
 	}
@@ -278,8 +294,8 @@ func (w *window) endLink(log *classic.Log, o linkOutcome) {
 }
 
 // tickLink takes what the other goroutines ask for. A person who closes the
-// window during the work stops the work first. After the person confirmed a
-// write, the window stays until the result is there.
+// window during the work stops the work first. After the write command, the window
+// stays until the result is there.
 func (w *window) tickLink() {
 	v := &w.link
 	select {
@@ -295,7 +311,7 @@ func (w *window) tickLink() {
 	case v.stage == linkConfirms:
 		v.leaving = true
 		v.reply(false)
-	case v.stage == linkWorks && !v.sent:
+	case v.stage == linkWorks && !v.writing():
 		v.leaving = true
 		v.halt()
 	}
@@ -474,15 +490,20 @@ func (w *window) buildLink() {
 	}
 	v.again.act = v.listPorts
 	v.stop.act = func() {
-		if v.stage != linkWorks || v.sent { // A press and a key can come in the same tick.
+		if v.stage != linkWorks || v.writing() { // A press and a key can come in the same tick.
 			return
 		}
 		v.halted = true
 		v.halt()
 	}
 	v.decline.act = func() { v.reply(false) }
-	v.write.act = func() { v.reply(true) }
-	v.restore.act = v.askRestore
+	v.write.act = func() {
+		// The copy no longer matches when the read or the write starts.
+		w.keep(func(s *settings.Settings) { delete(s.Copies, v.code) })
+		v.reply(true)
+	}
+	v.resend.act = func() { v.askAgain(sendAgain) }
+	v.restore.act = func() { v.askAgain(sendBackup) }
 	v.retry.act = func() {
 		if v.stage == linkEnded { // A press and a key can come in the same tick.
 			v.stage = linkAsks
@@ -520,7 +541,7 @@ func (v *link) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 
 func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	c.SetButtonInputReceptive(v, true)
-	v.shown = v.stage
+	v.shown, v.sent = v.stage, v.writing()
 	text := func(t *bw.Text, value string, clr color.Color, scale float64, bold bool) {
 		a.AddWidget(t)
 		setNote(t, value)
@@ -529,7 +550,9 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	title, verb := "Identify a remote", "Identify"
 	switch {
 	case v.send == sendFile:
-		title, verb = "Write to a Classic remote", "Back Up and Continue…"
+		title, verb = "Write to a Classic remote", "Continue…"
+	case v.send == sendAgain:
+		title, verb = "Send the file to a Classic remote again", "Continue…"
 	case v.send == sendBackup:
 		title, verb = "Restore the backup to a Classic remote", "Continue…"
 	case v.backup && usbHere:
@@ -570,10 +593,13 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	case linkConfirms, linkEnded:
 		v.buildOutcome(a, text)
 	}
+	if v.stage == linkConfirms && v.send == sendFile {
+		v.buildBackup(a)
+	}
 
 	v.again.text, v.again.icon, v.again.off = "List Again", "restart", v.listing
 	v.cancel.text, v.stop.text, v.close.text = "Cancel", "Cancel", "Close"
-	v.decline.text, v.write.text, v.write.danger = "Cancel", "Write to the "+string(v.model), true
+	v.decline.text, v.write.text, v.write.danger = "Cancel", "Write", true
 	v.accept.text, v.accept.off, v.accept.hint = verb, false, ""
 	switch {
 	case strings.TrimSpace(v.port) == "":
@@ -593,11 +619,13 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.more.text = "Hide detail"
 	}
 	v.saveLog.text, v.retry.text, v.open.text = "Save Log…", "Try Again", "Open"
-	v.restore.text, v.restore.hint = "Restore the Backup…", ""
+	v.resend.text, v.restore.text, v.resend.hint, v.restore.hint = "Send Again…", "Restore the Backup…", "", ""
 	if v.stage == linkAsks {
-		v.restore.hint = "The last write has no known result. This sends " + filepath.Base(v.rescue.backup) + " back to the " + string(v.rescue.model) + "."
+		const why = "The last write has no known result. This sends "
+		v.resend.hint = why + v.rescue.name + " to the " + string(v.rescue.model) + " again."
+		v.restore.hint = why + filepath.Base(v.rescue.backup) + " back to the " + string(v.rescue.model) + "."
 	}
-	for _, b := range []*control{&v.saveLog, &v.retry, &v.open, &v.close, &v.restore} {
+	for _, b := range []*control{&v.saveLog, &v.retry, &v.open, &v.close, &v.resend, &v.restore} {
 		b.off, b.primary = v.saving, false
 	}
 	if v.saveLog.hint = ""; v.log == nil {
@@ -816,8 +844,8 @@ func (v *link) controls() []*control {
 				controls = append(controls, v.choices.At(i))
 			}
 		}
-		if v.send == sendFile && v.rescue.backup != "" {
-			controls = append(controls, &v.restore)
+		if v.send == sendFile {
+			controls = append(controls, v.ways()...)
 		}
 		return append(controls, &v.cancel, &v.accept)
 	case linkWorks:
@@ -826,6 +854,9 @@ func (v *link) controls() []*control {
 		}
 		return []*control{&v.stop}
 	case linkConfirms:
+		if v.send == sendFile {
+			return []*control{&v.tick, &v.decline, &v.write}
+		}
 		return []*control{&v.decline, &v.write}
 	case linkEnded:
 		var controls []*control
@@ -833,8 +864,8 @@ func (v *link) controls() []*control {
 			controls = append(controls, &v.more)
 		}
 		controls = append(controls, &v.saveLog, &v.close)
-		if v.outcome.restores {
-			controls = append(controls, &v.restore)
+		if v.outcome.rescues {
+			controls = append(controls, v.ways()...)
 		}
 		if main := v.main(); main != &v.close {
 			controls = append(controls, main)
@@ -844,6 +875,17 @@ func (v *link) controls() []*control {
 	return nil
 }
 
+// ways returns the buttons for the way out after a write without a known result.
+func (v *link) ways() []*control {
+	switch {
+	case v.rescue.model == "":
+		return nil
+	case v.rescue.backup == "":
+		return []*control{&v.resend}
+	}
+	return []*control{&v.resend, &v.restore}
+}
+
 // inBody reports whether a control is above the line, not in the row of buttons.
 func (v *link) inBody(b *control) bool {
 	for i := range v.choices.Len() {
@@ -851,7 +893,7 @@ func (v *link) inBody(b *control) bool {
 			return true
 		}
 	}
-	return b == &v.again || b == &v.more
+	return b == &v.again || b == &v.more || b == &v.tick
 }
 
 // stops returns the widgets in the order that Tab visits them.
@@ -993,6 +1035,12 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 			put(v.values.At(i), image.Rect(name, top, right, top+height))
 			y = top + height
 		}
+		if v.shown == linkConfirms && v.send == sendFile {
+			tick := row(u / 3)
+			tick.Min.X -= u / 2 // The icon starts where the texts start.
+			button(&v.tick, tick, false)
+			text(&v.none, px(3), left)
+		}
 		if v.outcome.detail != "" {
 			button(&v.more, row(px(6)), false)
 		}
@@ -1013,12 +1061,17 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 	p.foot = y + u/2
 	buttons := image.Rect(left, p.foot+lineWidth(c)+u/2, right, p.foot+lineWidth(c)+u/2+u)
 	p.height = buttons.Max.Y + u/2 - at.Y
+	// These are away from the others, as they do not go on.
+	apart := func(b *control) bool {
+		return b == &v.saveLog || v.shown == linkAsks && (b == &v.resend || b == &v.restore)
+	}
+	for _, b := range controls {
+		if apart(b) {
+			buttons.Min.X += button(b, buttons, false) + u/3
+		}
+	}
 	for _, b := range slices.Backward(controls) {
-		switch {
-		case v.inBody(b):
-		case b == &v.saveLog || b == &v.restore && v.shown == linkAsks: // Away from the others, as it does not go on.
-			button(b, buttons, false)
-		default:
+		if !apart(b) && !v.inBody(b) {
 			buttons.Max.X -= button(b, buttons, true) + u/3
 		}
 	}

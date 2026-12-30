@@ -40,7 +40,7 @@ func TestBackupFullDisk(t *testing.T) {
 		s := newSim(file, ccf.CapabilityGrey)
 		r := &Remote{port: s, log: log}
 		err := r.Backup(t.Context(), path, nil)
-		writeErr := r.Write(t.Context(), example(t, "ru940-example.ccf"), RU940, filepath.Join(dir, "new.ccf"), noStage, yes)
+		_, writeErr := r.Write(t.Context(), example(t, "ru940-example.ccf"), RU940, noStage, backUpTo(filepath.Join(dir, "new.ccf")))
 		if restoreErr := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); restoreErr != nil {
 			t.Fatal(restoreErr)
 		}

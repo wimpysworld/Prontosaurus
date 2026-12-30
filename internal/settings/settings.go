@@ -26,6 +26,16 @@ type File struct {
 	Opened time.Time `json:"opened"`
 }
 
+// Copy is a file with the last configuration that Prontosaurus read from a
+// Classic remote or wrote to one, with what the remote then reported.
+type Copy struct {
+	Path string `json:"path"` // Absolute.
+	Sum  string `json:"sha256"`
+	Size int    `json:"size"`
+	Date string `json:"date"`
+	Time string `json:"time"`
+}
+
 const maxRecent = 5
 
 // Settings holds every choice in the file.
@@ -33,6 +43,7 @@ type Settings struct {
 	Theme  Theme             `json:"theme"`
 	Recent []File            `json:"recent,omitempty"` // The last one first.
 	Models map[string]string `json:"models,omitempty"` // The chosen model of each file, by its absolute path.
+	Copies map[uint32]Copy   `json:"copies,omitempty"` // By the capability code of the remote.
 }
 
 // Remember puts a file first, without a second entry for its path.
@@ -57,6 +68,14 @@ func (s *Settings) SetModel(path, model string) {
 		s.Models = map[string]string{}
 	}
 	s.Models[path] = model
+}
+
+// SetCopy keeps the copy of the remotes with this capability code.
+func (s *Settings) SetCopy(code uint32, c Copy) {
+	if s.Copies == nil {
+		s.Copies = map[uint32]Copy{}
+	}
+	s.Copies[code] = c
 }
 
 // Path returns the settings file in the configuration folder of the user.
