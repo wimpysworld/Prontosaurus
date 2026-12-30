@@ -66,8 +66,11 @@ func parseBattery(reply string) (int, error) {
 	return strconv.Atoi(match[1])
 }
 
-// parseSize fills in the size of the configuration, and for a colour remote its
-// place.
+// madeForm is the date and the time in a GCFI reply, with a space between them.
+var madeForm = regexp.MustCompile(`([0-9]{4})/([0-9]{2})/([0-9]{2})\s+(?:CF_CreationTime )?([0-9]{2}:[0-9]{2}:[0-9]{2})\s*$`)
+
+// parseSize fills in the size of the configuration, the largest size, and for a
+// colour remote the place. For a grey remote, it also fills in the date.
 func (id *Identity) parseSize(reply string) error {
 	if id.Family == Grey {
 		items, err := splitItems(reply)
@@ -85,6 +88,12 @@ func (id *Identity) parseSize(reply string) error {
 			return err
 		}
 		id.Size = offset + 1
+		if most, err := itemNumber(items[8]); err == nil && most >= id.Size {
+			id.Largest = most
+		}
+		if made := madeForm.FindStringSubmatch(items[6] + " " + items[7]); made != nil {
+			id.Made = made[1] + "-" + made[2] + "-" + made[3] + " " + made[4]
+		}
 		return nil
 	}
 	reply, ok := strings.CutPrefix(reply, "ACK")

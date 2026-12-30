@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hajimehoshi/dialog"
+
 	"github.com/wimpysworld/Prontosaurus/internal/classic"
 	"github.com/wimpysworld/Prontosaurus/internal/ng"
 	"github.com/wimpysworld/Prontosaurus/internal/session"
@@ -66,7 +68,7 @@ func usbWarning(f ng.Family) (title, rest string) {
 func (v *link) usbTexts() (status, hint string) {
 	const alone = "A large configuration can take many minutes. Leave the remote alone, because it does not react to its keys during the read. Keep the cable connected and the battery in."
 	if v.chooses.Load() {
-		return "Choose a name for the backup in the file chooser.", "Prontosaurus connects to the remote after that."
+		return "Choose a name for the backup in the file chooser.", "The read starts after that."
 	}
 	if v.percent() < 0 {
 		return "Waiting for the remote to answer on " + strings.TrimSpace(v.port) + "…", alone
@@ -92,10 +94,39 @@ func reachUSB(ctx context.Context, d ng.Device, file string, log *session.Log, p
 	return r.Backup(ctx, file, progress)
 }
 
+// workUSB identifies the remote or backs it up. Back Up first checks that the read
+// can start, and then asks for the file. An outcome without a title has nothing to
+// show.
+func (v *link) workUSB(ctx context.Context, d ng.Device, backup bool, log *session.Log, progress func(done, total int)) linkOutcome {
+	file := ""
+	id, err := reachUSB(ctx, d, file, log, progress)
+	if err == nil && backup {
+		if err = id.CanBackUp(); err != nil {
+			log.Add("the read cannot start: %v", err)
+		}
+	}
+	if err == nil && backup && ctx.Err() == nil {
+		v.chooses.Store(true)
+		file, err = choose(dialog.File().Title("Back up the remote to a file").Filter("Raw Pronto NG data (*.bin)", "bin", "BIN").SetStartFile(startName(id.Model, "bin")).Save)()
+		v.chooses.Store(false)
+		if errors.Is(err, dialog.ErrCancelled) { // The dialog asks for the remote again.
+			return linkOutcome{}
+		}
+		if err != nil {
+			return linkOutcome{level: 2, title: "Prontosaurus cannot open the file chooser.", text: "Nothing was copied from the remote. " + noBackup, detail: err.Error()}
+		}
+		id, err = reachUSB(ctx, d, file, log, progress)
+	}
+	if ctx.Err() != nil && (err != nil || backup && file == "") && !errors.As(err, new(*ng.FormError)) {
+		return linkOutcome{} // A stop is not a failure, unless a file is there.
+	}
+	return usbOutcome(d, backup, file, id, err)
+}
+
 // usbOutcome returns what the dialog shows after the work with a USB remote. The
-// file is the backup, or empty for Identify.
-func usbOutcome(d ng.Device, file string, id *ng.Identity, err error) linkOutcome {
-	if err == nil && file != "" {
+// file is the backup, or empty when there is none.
+func usbOutcome(d ng.Device, backup bool, file string, id *ng.Identity, err error) linkOutcome {
+	if err == nil && backup {
 		// Without the file, because Open cannot read it.
 		o := linkOutcome{
 			title: "The backup is complete.",
@@ -110,11 +141,9 @@ func usbOutcome(d ng.Device, file string, id *ng.Identity, err error) linkOutcom
 		return o
 	}
 	if err == nil {
-		return linkOutcome{
-			title: "A Pronto NG remote answered on " + d.Path + ".",
-			text:  "This is experimental, and nobody has tested it with a real remote yet. Save the log and send it with a report, so that we can check the replies.",
-			facts: usbFacts(id),
-		}
+		o := linkOutcome{title: "A Pronto NG remote answered on " + d.Path + ".", facts: usbFacts(id)}
+		o.level, o.text = usbReady(id)
+		return o
 	}
 	o := linkOutcome{level: 2, detail: err.Error()}
 	var other *ng.DescriptorError
@@ -167,18 +196,34 @@ func usbOutcome(d ng.Device, file string, id *ng.Identity, err error) linkOutcom
 		o.text = "The disk is full, or you cannot write to this folder. Make free space or choose another folder, then try again."
 	default:
 		o.title = "Prontosaurus cannot identify the remote."
-		if file != "" {
+		if backup {
 			o.title = "Prontosaurus cannot back up the remote."
 		}
 		o.text = "Try again. If it fails again, save the log and send it with your report."
 	}
-	if file != "" && form == nil {
+	if backup && form == nil {
 		o.text = noBackup + " " + o.text // First, because a text can end with a colon.
 	}
 	if errors.Is(err, ng.ErrStopped) {
 		o.text += " The remote returns to its normal screen by itself. Wait until it does, for at least 10 seconds, before you try again."
 	}
 	return o
+}
+
+// usbReady tells after Identify whether Back Up accepts the remote.
+func usbReady(id *ng.Identity) (level int, text string) {
+	err := id.CanBackUp()
+	switch {
+	case err == nil && id.Battery == ng.MinBattery:
+		return 1, "Back Up accepts this remote, but the battery is at the lowest level for it. Charge the remote first."
+	case err == nil:
+		return 0, "Back Up accepts this remote."
+	case errors.As(err, new(*ng.VersionError)):
+		return 1, "Back Up does not accept this remote. It works only with the firmware " + usbFirmware(id.Family) + "."
+	case errors.Is(err, ng.ErrBattery):
+		return 1, "Back Up does not accept this remote now. It needs battery level 2 or more of 6. Charge the remote first."
+	}
+	return 1, "Back Up does not accept this remote, because the size of its configuration is not known or not possible. Save the log and send it with a report."
 }
 
 // usbFirmware returns the versions that Back Up accepts for a family.
@@ -194,14 +239,26 @@ func usbFirmware(f ng.Family) string {
 
 func usbFacts(id *ng.Identity) [][2]string {
 	const unknown = "Not known. The log has the reply."
-	battery, size := unknown, unknown
+	battery, size, version := unknown, unknown, unknown
 	if id.Battery >= 0 {
 		battery = strconv.Itoa(id.Battery) + " (from 0 to 6)"
 	}
 	if id.Size >= 0 {
 		size = sizeText(id.Size)
+		if id.Largest > 0 {
+			size += fmt.Sprintf(" of %d KiB", id.Largest>>10)
+		}
 	}
-	facts := [][2]string{{"Model", id.Model}, {"Battery level", battery}, {"Configuration size", size}}
+	if id.Firmware != "" {
+		version = id.Firmware
+	}
+	if id.Boot != "" {
+		version += ", " + id.Boot
+	}
+	facts := [][2]string{{"Model", id.Model}, {"Firmware", version}, {"Battery level", battery}, {"Configuration size", size}}
+	if id.Made != "" {
+		facts = append(facts, [2]string{"Date and time", id.Made})
+	}
 	if id.Family == ng.Colour && id.Size >= 0 {
 		facts = append(facts, startFact(id))
 	}

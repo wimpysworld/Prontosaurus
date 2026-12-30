@@ -111,7 +111,7 @@ func (w *window) startSend() {
 	v.answer = answer
 	restore, data, model, backup, open := v.send == sendBackup, v.data, v.model, v.rescue.backup, w.doc.Path
 	v.chooses.Store(!restore)
-	find := choose(dialog.File().Title("Back up the remote before the write").Filter("Classic Pronto configurations (*.ccf)", "ccf", "CCF").SetStartFile("backup-" + string(model) + ".ccf").Save)
+	find := choose(dialog.File().Title("Back up the remote before the write").Filter("Classic Pronto configurations (*.ccf)", "ccf", "CCF").SetStartFile(startName(string(model), "ccf")).Save)
 	go func() {
 		var err error
 		if !restore {

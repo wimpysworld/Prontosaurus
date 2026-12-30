@@ -111,7 +111,7 @@ func TestSendRefusesOtherCommands(t *testing.T) {
 }
 
 // Identify must join the parts of a reply, and must not give up when the numbers
-// come some time after ACK.
+// come some time after ACK, or when the remote does not tell its firmware.
 func TestIdentifyJoinsParts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &script{pause: 400 * time.Millisecond, replies: map[string][]string{
@@ -122,7 +122,7 @@ func TestIdentifyJoinsParts(t *testing.T) {
 			"GVCF\r\n":    {"ACK", "4096 \r65", "536 \r1048576 \r"},
 		}}
 		id, err := (&Remote{s, Colour, &session.Log{}}).Identify(t.Context())
-		want := &Identity{"RU980", Colour, 7, 65536, 4096, 1048576}
+		want := &Identity{Model: "RU980", Family: Colour, Battery: 7, Size: 65536, Largest: 1048576, Start: 4096}
 		if err != nil || !reflect.DeepEqual(id, want) {
 			t.Errorf("Identify gives %+v and the error %v, not %+v", id, err, want)
 		}
@@ -134,9 +134,9 @@ func TestIdentifyJoinsParts(t *testing.T) {
 func TestLogHidesOwnText(t *testing.T) {
 	for name, reply := range map[string][]string{
 		"labels": {"ACK\n\rCF_Version v02.00\n\rCF_Product_ID 1\n\rCF_OEM_ID 35243\n\rCF_VersionString \"Sec", "ret\"\n\r" +
-			"CF_Size 5\n\rCF_CreationDate 01/02/03\n\rCF_CreationTime 04:05:06\n\rCF_MaximumSize 2162688\n\rCF_Location 1\n\rCurrent_CF_Size 65535\n\r"},
-		"number":    {"ACK\n\rv02.00\n\r1\n\r35243\n\r555", "0199\n\r5\n\r01/02/03\n\r04:05:06\n\r2162688\n\r1\n\r65535\n\r"},
-		"no labels": {"ACK\n\rv02.00\n\r1\n\r35243\n\rSec", "ret 1\n\r5\n\r01/02/03\n\r04:05:06\n\r2162688\n\r1\n\r65535\n\r"},
+			"CF_Size 5\n\rCF_CreationDate 2001/02/03\n\rCF_CreationTime 04:05:06\n\rCF_MaximumSize 2162688\n\rCF_Location 1\n\rCurrent_CF_Size 65535\n\r"},
+		"number":    {"ACK\n\rv02.00\n\r1\n\r35243\n\r555", "0199\n\r5\n\r2001/02/03\n\r04:05:06\n\r2162688\n\r1\n\r65535\n\r"},
+		"no labels": {"ACK\n\rv02.00\n\r1\n\r35243\n\rSec", "ret 1\n\r5\n\r2001/02/03\n\r04:05:06\n\r2162688\n\r1\n\r65535\n\r"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -148,7 +148,7 @@ func TestLogHidesOwnText(t *testing.T) {
 					"GCFI\r\n":    reply,
 				}}
 				id, err := (&Remote{s, Grey, log}).Identify(t.Context())
-				if want := (&Identity{Model: "RU960", Family: Grey, Battery: 5, Size: 65536}); err != nil || !reflect.DeepEqual(id, want) {
+				if want := (&Identity{Model: "RU960", Family: Grey, Battery: 5, Size: 65536, Largest: 2162688, Made: "2001-02-03 04:05:06"}); err != nil || !reflect.DeepEqual(id, want) {
 					t.Errorf("Identify gives %+v and the error %v, not %+v", id, err, want)
 				}
 				if text := log.String(); strings.Contains(text, "Sec") || strings.Contains(text, "ret") || strings.Contains(text, "0199") || !strings.Contains(text, "65535") || !strings.Contains(text, "04:05:06") {
