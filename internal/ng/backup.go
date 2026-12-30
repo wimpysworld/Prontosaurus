@@ -145,6 +145,10 @@ type firmware struct {
 // readable has each firmware for which the read was compared, step by step, with
 // the first analysis. Those were App. 3.9.12 and App. 3.8.17. Older firmware has
 // another loader, which no Philips updater holds, so it stays out.
+//
+// App. 3.4.16 and App. 3.7.7 of a colour remote stay out too. When the read meets
+// a bad page of the flash, these lose the next change that the remote stores, and
+// they report no error.
 var readable = map[Family][]firmware{
 	Grey: {
 		{"App. 3.6.7", "", 423},
@@ -152,8 +156,6 @@ var readable = map[Family][]firmware{
 		{"App. 3.9.12", "", 431},
 	},
 	Colour: {
-		{"App. 3.4.16", "Boot V4.21", 421},
-		{"App. 3.7.7", "Boot V4.25", 425},
 		{"App. 3.8.11", "Boot V4.30", 430},
 		{"App. 3.8.14", "Boot V4.30", 430},
 		{"App. 3.8.16", "Boot V4.30", 430},

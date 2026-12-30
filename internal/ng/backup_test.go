@@ -232,8 +232,7 @@ func TestBackupOtherFirmware(t *testing.T) {
 	}{
 		"TSU":               {Grey, "TSU3000", "App. 3.9.12", "", "\x00\xaf\x01\x00\x00" + tsu, start + "abc\xff", "ULCF\r\n", true},
 		"grey 3.6.7":        {Grey, "TSU3000", "App. 3.6.7", "", "\x00\xa7\x01\x00\x00" + tsu, start + "abc\xff", "ULCF\r\n", true},
-		"colour 3.4.16":     {Colour, "RU980", "App. 3.4.16", "Boot V4.21", "\x00\xa5\x01\x00\x00", "SEGHEAD" + strings.Repeat("ab", 40), "PARK UP\r\n", true},
-		"other boot":        {Colour, "RU980", "App. 3.4.16", "Boot V4.31", "\x00\xaf\x01\x00\x00", "SEGHEAD" + strings.Repeat("ab", 40), "PARK UP\r\n", false},
+		"colour 3.8.16":     {Colour, "RU980", "App. 3.8.16", "Boot V4.30", "\x00\xae\x01\x00\x00", "SEGHEAD" + strings.Repeat("ab", 40), "PARK UP\r\n", true},
 		"boot not analysed": {Colour, "RU980", "App. 3.8.17", "Boot V4.30", "\x00\xae\x01\x00\x00", "SEGHEAD" + strings.Repeat("ab", 40), "PARK UP\r\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
