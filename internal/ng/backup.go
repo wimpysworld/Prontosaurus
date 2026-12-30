@@ -404,6 +404,9 @@ func (r *Remote) readColour(ctx context.Context, start int64, size int, received
 	begin, line := time.Now(), 0
 	for len(data) < size {
 		count := min(size-len(data), maxRead)
+		if (frameHead+7+count+2)%bulkPacket == 0 {
+			count-- // The next frame gets the byte. See bulkPacket.
+		}
 		request := number16(number32(nil, start+int64(len(data))), count)
 		reply, err := r.exchange(ctx, frameRead, request)
 		if err == nil && (len(reply) != 1+len(request)+count || reply[0] != 0 || !bytes.Equal(reply[1:1+len(request)], request)) {
