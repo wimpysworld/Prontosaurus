@@ -74,18 +74,17 @@ func (id *Identity) parseSize(reply string) error {
 		if err != nil {
 			return err
 		}
-		at, more := 8, int64(0)
-		if len(items) >= 11 {
-			at, more = 10, 1 // This form gives the last offset, not the size.
-		}
-		if len(items) <= at {
+		// The Philips software takes the largest size from a shorter reply. Here
+		// that would be a wrong size, because the end of the reply can be lost.
+		const last = 10
+		if len(items) <= last {
 			return errForm
 		}
-		size, err := itemNumber(items[at])
+		offset, err := itemNumber(items[last])
 		if err != nil {
 			return err
 		}
-		id.Size = size + more
+		id.Size = offset + 1
 		return nil
 	}
 	reply, ok := strings.CutPrefix(reply, "ACK")

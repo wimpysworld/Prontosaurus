@@ -207,7 +207,7 @@ func (w *window) startLink() {
 		case ctx.Err() == nil:
 			log = &classic.Log{}
 			if remote != nil {
-				if id, failed := reachUSB(ctx, *remote, file, log, progress); failed == nil || ctx.Err() == nil {
+				if id, failed := reachUSB(ctx, *remote, file, log, progress); failed == nil || ctx.Err() == nil || errors.As(failed, new(*ng.FormError)) { // A stop is not a failure, unless a file is there.
 					o = usbOutcome(*remote, file, id, failed)
 				}
 				break

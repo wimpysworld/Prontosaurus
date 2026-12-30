@@ -310,11 +310,12 @@ func (r *Remote) receive(ctx context.Context, limit time.Duration) ([]byte, erro
 var openItem = regexp.MustCompile(`^\s*(?:ACK|NAK|(?:(?:Current_)?CF_[A-Za-z_]+ )?v?-?[0-9][0-9.:/]*)?\s*$`)
 
 // hideText removes the other items from a GCFI reply, because one of them is a
-// text of the owner.
+// text of the owner. The text can be a number too, so its place always counts.
 func hideText(reply []byte) []byte {
+	const owner = 4
 	items := bytes.Split(reply, []byte("\r"))
 	for i, item := range items {
-		if !openItem.Match(item) {
+		if i == owner || !openItem.Match(item) {
 			items[i] = fmt.Appendf(nil, "(%d bytes, not in this log)", len(item))
 		}
 	}
