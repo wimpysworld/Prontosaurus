@@ -80,13 +80,30 @@ The last column shows whether a Philips editor opened a file that Prontosaurus s
 
 ## Install
 
-No release exists yet. On Linux with [Nix](https://nixos.org/), run Prontosaurus without an installation:
+Choose your system. Each page gives the setup steps, and its package repository on [wimpys.world](https://wimpys.world/) keeps Prontosaurus up to date.
+
+<!-- tailor:social-packages:start -->
+<p align="center">
+  <a href="https://apt.wimpys.world/#prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-apt-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-apt-light.svg" alt="Debian and Ubuntu"></picture></a>
+  <a href="https://rpm.wimpys.world/#prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-rpm-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-rpm-light.svg" alt="Fedora and openSUSE"></picture></a>
+  <a href="https://pkg.wimpys.world/#prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-pkg-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-pkg-light.svg" alt="Arch Linux"></picture></a>
+  <br>
+  <a href="https://flatpak.wimpys.world/#prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-flatpak-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-flatpak-light.svg" alt="Flatpak"></picture></a>
+  <a href="https://brew.wimpys.world/#prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-brew-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-brew-light.svg" alt="macOS (Homebrew)"></picture></a>
+  <a href="https://nix.wimpys.world/#prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-nix-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/pkg-nix-light.svg" alt="Nix and NixOS"></picture></a>
+</p>
+<!-- tailor:social-packages:end -->
+
+- **macOS:** nobody has checked the window on a Mac yet.
+- **Pronto NG over USB:** on NixOS and with the Flatpak, you also need [a rule that gives you access to the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#access-to-a-pronto-ng).
+
+You can also download a package from the [latest release](https://github.com/wimpysworld/Prontosaurus/releases/latest). On Linux with [Nix](https://nixos.org/), you can run Prontosaurus without an installation:
 
 ```sh
-nix run github:wimpysworld/Prontosaurus
+nix run github:wimpysworld/Prontosaurus/latest
 ```
 
-To build it yourself, see [Development](#development). A macOS package is also built, but nobody has checked its window on a Mac.
+To build it yourself, see [Development](#development).
 
 <!-- tailor:social-sponsors:start -->
 <p align="center">
