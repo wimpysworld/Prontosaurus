@@ -14,8 +14,9 @@ import (
 )
 
 // keep changes the settings file. It reads the file again first, so that two
-// open windows keep the changes of both.
-func (w *window) keep(change func(s *settings.Settings)) {
+// open windows keep the changes of both. It reports whether the file has the
+// change.
+func (w *window) keep(change func(s *settings.Settings)) bool {
 	err := w.noSettings
 	if err == nil {
 		s := settings.Load(w.settings)
@@ -27,6 +28,7 @@ func (w *window) keep(change func(s *settings.Settings)) {
 		reason, _, _ := strings.Cut(document.Explain(err, true).Text, ". ")
 		w.message = "Prontosaurus cannot keep the theme, the remote or the recent files. " + reason + "."
 	}
+	return err == nil
 }
 
 // remember puts the open file first in the recent files, and keeps its remote. A

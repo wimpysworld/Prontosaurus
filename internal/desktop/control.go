@@ -32,6 +32,7 @@ type control struct {
 	opens    bool // An arrow after the text: the control opens a menu.
 	view     bool // A tab of the toolbar: a small icon, and bold text while it is chosen.
 	ring     bool // Show the focus.
+	strict   bool // A key works only while the control itself has the focus.
 	over     bool
 }
 
@@ -169,7 +170,10 @@ func (v *control) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds)
 	return guigui.HandleInputByWidget(v)
 }
 
-func (v *control) HandleButtonInput(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {
+func (v *control) HandleButtonInput(c *guigui.Context, _ *guigui.WidgetBounds) guigui.HandleInputResult {
+	if v.strict && !c.IsFocused(v) {
+		return guigui.HandleInputResult{}
+	}
 	if !inpututil.IsKeyJustPressed(ebiten.KeyEnter) && !inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter) && !inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 		return guigui.HandleInputResult{}
 	}

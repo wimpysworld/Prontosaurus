@@ -53,7 +53,8 @@ const (
 	// MinBattery is the level that Backup needs. The Philips updater needs it before
 	// it writes.
 	MinBattery = 2
-	maxBattery = 6
+	// MaxBattery is the highest level that a remote reports.
+	MaxBattery = 6
 
 	greyStart = 0x00c00000 // The address of the configuration of a grey remote.
 	// The largest configurations of the grey models.
@@ -192,7 +193,7 @@ func (id *Identity) mayRead() (firmware, int, error) {
 	if id.Family == Colour {
 		smallest, largest = headColour, min(id.Largest+headColour, maxColour)
 	}
-	if id.Battery < MinBattery || id.Battery > maxBattery {
+	if id.Battery < MinBattery || id.Battery > MaxBattery {
 		return firmware{}, 0, fmt.Errorf("ng: %w: a read needs %d or more, and the level is %d", ErrBattery, MinBattery, id.Battery)
 	}
 	size := id.Size

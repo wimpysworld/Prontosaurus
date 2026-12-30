@@ -54,23 +54,22 @@ var targets = []target{
 // Stage is the part of Write or Restore that runs.
 type Stage int
 
-// The stages in their order. Restore has no BackingUp and no Comparing.
+// The stages. Checking comes before the question and after it. Nothing is written
+// before Sending, and nothing stops the work from there on.
 const (
 	Checking Stage = iota
-	BackingUp
-	Comparing
 	Confirming
+	BackingUp // Only Write, when the owner wants a backup.
 	Sending
 	Restarting
 )
 
 // Target is what a write replaces, for the question to the owner.
 type Target struct {
-	Model      Model
-	Size       int // Of the configuration in the remote. 0 for Restore.
-	Date, Time string
-	NewSize    int
-	Backup     string // The path of the backup.
+	Model   Model
+	Code    uint32 // The capability code of the file and of the remote.
+	Status         // What the remote holds. Zero for SendAgain and Restore.
+	NewSize int
 }
 
 var (
@@ -79,17 +78,24 @@ var (
 	// ErrModel tells that the remote reports another capability code than the
 	// file has. Nothing was written.
 	ErrModel = errors.New("the file is for another model than this remote")
+	// ErrChanged tells that the remote reports another configuration, or a new
+	// change, after the question to the owner. Nothing was written.
+	ErrChanged = errors.New("the remote or its configuration changed after the question")
 )
 
 // UncertainError reports a failure after the write command went out. The remote
 // can hold the old configuration, the new one, or neither.
 type UncertainError struct {
-	Backup string // The path of the backup.
+	Backup string // The path of the backup of this write, or empty.
 	Err    error
 }
 
 func (e *UncertainError) Error() string {
-	return fmt.Sprintf("classic: the state of the remote is uncertain, so do not assume that it holds the old or the new configuration. The backup is %s. The cause: %v", e.Backup, e.Err)
+	backup := "This write made no backup."
+	if e.Backup != "" {
+		backup = "The backup is " + e.Backup + "."
+	}
+	return fmt.Sprintf("classic: the state of the remote is uncertain, so do not assume that it holds the old or the new configuration. %s The cause: %v", backup, e.Err)
 }
 
 func (e *UncertainError) Unwrap() error { return e.Err }
@@ -128,35 +134,51 @@ func WriteModels(data []byte) ([]Model, error) {
 	return models, nil
 }
 
-// Write replaces the whole configuration of the remote with data. It first
-// makes a new backup, reads the remote again to compare it, and calls confirm.
-// The backup path must not exist, so that the backup replaces no file.
+// Write replaces the whole configuration of the remote with data. It calls
+// confirm with what the remote holds now. The answer has the path for a new
+// backup, or an empty path for no backup. The path must not exist, so that the
+// backup replaces no file.
 //
 // A nil error means that the remote restarted and reported the new
-// configuration. An *UncertainError means that the write command went out, but
-// the result is not known. After any other error, nothing was written. A
+// configuration. The status is then the new one, or zero when the remote did not
+// tell it. An *UncertainError means that the write command went out, but the
+// result is not known. After any other error, nothing was written. A
 // cancellation has no effect after the write command, because half a
 // configuration is worse than either one.
-func (r *Remote) Write(ctx context.Context, data []byte, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) error {
+func (r *Remote) Write(ctx context.Context, data []byte, model Model, progress func(s Stage, done, total int), confirm func(Target) (backup string, yes bool)) (Status, error) {
 	// The caller cannot change this copy after the checks.
 	data = bytes.Clone(data)
 	r.log.Add("write %d bytes to a %s", len(data), model)
-	if err := r.prepareWrite(ctx, data, model, backup, progress, confirm); err != nil {
-		return r.nothingWritten(err)
+	backup, err := r.prepareWrite(ctx, data, model, progress, confirm)
+	if err != nil {
+		return Status{}, r.nothingWritten(err)
 	}
 	return r.replace(ctx, data, backup, progress)
 }
 
-// Restore sends a backup to the remote. It is the way out after an
-// *UncertainError, so it does not read the configuration in the remote, which
-// can be damaged. It follows the rules of Write in all other points.
-func (r *Remote) Restore(ctx context.Context, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) error {
-	r.log.Add("restore a %s from %q", model, filepath.Base(backup))
-	data, err := r.prepareRestore(ctx, model, backup, progress, confirm)
-	if err != nil {
-		return r.nothingWritten(err)
+// SendAgain sends the file of a write that ended with an *UncertainError. It
+// does not read the configuration in the remote, which can be damaged. It follows
+// the rules of Write in all other points.
+func (r *Remote) SendAgain(ctx context.Context, data []byte, model Model, progress func(s Stage, done, total int), confirm func(Target) bool) (Status, error) {
+	data = bytes.Clone(data)
+	r.log.Add("send %d bytes to a %s again", len(data), model)
+	progress(Checking, 0, 0)
+	if err := r.checkFile(data, model); err != nil {
+		return Status{}, r.nothingWritten(err)
 	}
-	return r.replace(ctx, data, backup, progress)
+	return r.overwrite(ctx, data, model, "", progress, confirm)
+}
+
+// Restore is SendAgain with a backup. It accepts each file that a remote of this
+// model held.
+func (r *Remote) Restore(ctx context.Context, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) (Status, error) {
+	r.log.Add("restore a %s from %q", model, filepath.Base(backup))
+	progress(Checking, 0, 0)
+	data, err := r.readBackup(backup, model)
+	if err != nil {
+		return Status{}, r.nothingWritten(err)
+	}
+	return r.overwrite(ctx, data, model, backup, progress, confirm)
 }
 
 func (r *Remote) nothingWritten(err error) error {
@@ -164,82 +186,94 @@ func (r *Remote) nothingWritten(err error) error {
 	return fmt.Errorf("classic: nothing was written: %w", err)
 }
 
-func (r *Remote) prepareWrite(ctx context.Context, data []byte, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) error {
-	progress(Checking, 0, 0)
+// checkFile refuses a file that Write must not send to this model.
+func (r *Remote) checkFile(data []byte, model Model) error {
 	models, err := WriteModels(data)
 	if err == nil && !slices.Contains(models, model) {
 		err = fmt.Errorf("the file with %d bytes does not fit the model %q", len(data), model)
 	}
 	if err != nil {
 		r.log.Add("the file is refused: %s", copyFault(err))
-		return err
+	}
+	return err
+}
+
+// prepareWrite does all of Write that comes before the write command. It returns
+// the path of the backup, or an empty path without one.
+func (r *Remote) prepareWrite(ctx context.Context, data []byte, model Model, progress func(s Stage, done, total int), confirm func(Target) (string, bool)) (string, error) {
+	progress(Checking, 0, 0)
+	if err := r.checkFile(data, model); err != nil {
+		return "", err
 	}
 	code := binary.BigEndian.Uint32(data[36:]) // Decode checked the header.
+	before, err := r.identifyAs(ctx, code)
+	if err != nil {
+		return "", err
+	}
+	progress(Confirming, 0, 0)
+	backup, yes := confirm(Target{model, code, before.Status, len(data)})
+	if err := r.answered(yes); err != nil {
+		return "", err
+	}
+	// The owner can connect or change a remote before the answer.
+	progress(Checking, 0, 0)
+	if err := r.unchanged(ctx, code, before.Status); err != nil {
+		return "", err
+	}
+	if backup == "" {
+		r.log.Add("the owner wants no backup")
+		return "", nil
+	}
+
 	if _, err := os.Lstat(backup); !errors.Is(err, fs.ErrNotExist) {
 		if err == nil {
 			err = &fs.PathError{Op: "backup", Path: backup, Err: fs.ErrExist}
 		}
 		r.log.Add("the path of the backup is refused: %s", saveFault(err))
-		return err
+		return "", err
 	}
-	if _, err := r.identifyAs(ctx, code); err != nil {
-		return err
+	if err := r.backUp(ctx, backup, ccf.WriteNew, func(done, total int) { progress(BackingUp, done, total) }); err != nil {
+		return "", err
 	}
+	if _, err := r.readBackup(backup, model); err != nil {
+		return "", err
+	}
+	progress(Checking, 0, 0)
+	// The backup cleared the dirty flag, so a new one tells of a later change.
+	before.Dirty = false
+	return backup, r.unchanged(ctx, code, before.Status)
+}
 
-	if err := r.Backup(ctx, backup, func(done, total int) { progress(BackingUp, done, total) }); err != nil {
-		return err
-	}
-	saved, err := r.readBackup(backup, model)
-	if err != nil {
-		return err
-	}
-	current, err := r.readAll(ctx, "comparison", func(done, total int) { progress(Comparing, done, total) })
-	if err != nil {
-		return fmt.Errorf("cannot compare the backup with the remote: %w", err)
-	}
-	if !bytes.Equal(saved, current) {
-		r.log.Add("the second copy of %d bytes differs from the backup", len(current))
-		return errors.New("the backup differs from a second copy of the remote")
-	}
-	// A transfer to the computer clears the dirty flag, so only the status after
-	// the last one can be equal later.
-	before, err := r.identifyAs(ctx, code)
-	if err != nil {
-		return err
-	}
-
-	progress(Confirming, 0, 0)
-	if err := r.ask(confirm, Target{model, len(saved), before.Date, before.Time, len(data), backup}); err != nil {
-		return err
-	}
-	// The owner can connect or change a remote before the answer.
+// unchanged identifies the remote again, and refuses another status.
+func (r *Remote) unchanged(ctx context.Context, code uint32, before Status) error {
 	now, err := r.identifyAs(ctx, code)
 	if err != nil {
 		return err
 	}
-	if now.Status != before.Status {
-		r.log.Add("the status differs from the one before the confirmation")
-		return errors.New("the remote or its configuration changed after the backup")
+	if now.Status != before {
+		r.log.Add("the remote has another status than before")
+		return ErrChanged
 	}
 	return nil
 }
 
-func (r *Remote) prepareRestore(ctx context.Context, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) ([]byte, error) {
-	progress(Checking, 0, 0)
-	data, err := r.readBackup(backup, model)
-	if err != nil {
-		return nil, err
-	}
+// overwrite sends data to a remote whose configuration can be damaged, so it asks
+// the remote only for its capability codes. The backup is for the error.
+func (r *Remote) overwrite(ctx context.Context, data []byte, model Model, backup string, progress func(s Stage, done, total int), confirm func(Target) bool) (Status, error) {
 	code := binary.BigEndian.Uint32(data[36:]) // Decode checked the header.
-	if err := r.checkCodes(ctx, code); err != nil {
-		return nil, err
+	err := r.checkCodes(ctx, code)
+	if err == nil {
+		progress(Confirming, 0, 0)
+		err = r.answered(confirm(Target{Model: model, Code: code, NewSize: len(data)}))
 	}
-	progress(Confirming, 0, 0)
-	if err := r.ask(confirm, Target{Model: model, NewSize: len(data), Backup: backup}); err != nil {
-		return nil, err
+	if err == nil {
+		progress(Checking, 0, 0)
+		err = r.checkCodes(ctx, code) // The owner can connect another remote before the answer.
 	}
-	// The owner can connect another remote before the answer.
-	return data, r.checkCodes(ctx, code)
+	if err != nil {
+		return Status{}, r.nothingWritten(err)
+	}
+	return r.replace(ctx, data, backup, progress)
 }
 
 // readBackup reads a file that Restore can send to this model. It accepts a
@@ -266,8 +300,8 @@ func (r *Remote) readBackup(path string, model Model) ([]byte, error) {
 	return data, nil
 }
 
-func (r *Remote) ask(confirm func(Target) bool, t Target) error {
-	if !confirm(t) {
+func (r *Remote) answered(yes bool) error {
+	if !yes {
 		r.log.Add("the owner did not confirm")
 		return ErrDeclined
 	}
@@ -309,21 +343,25 @@ func (r *Remote) matchCodes(codes []uint32, code uint32) error {
 // replace sends the configuration after all checks. Only this function sends
 // the write command, and it sends it once, because a failure leaves the remote
 // in an unknown state.
-func (r *Remote) replace(ctx context.Context, data []byte, backup string, progress func(s Stage, done, total int)) error {
+func (r *Remote) replace(ctx context.Context, data []byte, backup string, progress func(s Stage, done, total int)) (Status, error) {
 	err := r.wake(ctx)
 	if err == nil {
 		err = ctx.Err()
 	}
 	if err != nil {
 		r.log.Add("no write command: %v", err)
-		return r.nothingWritten(err)
+		return Status{}, r.nothingWritten(err)
 	}
 	if err := r.download(context.WithoutCancel(ctx), data, progress); err != nil {
 		r.log.Add("the state of the remote is uncertain: %v", err)
-		return &UncertainError{backup, err}
+		return Status{}, &UncertainError{backup, err}
 	}
 	r.log.Add("the remote loaded the new configuration")
-	return nil
+	status, err := r.status(ctx)
+	if err != nil { // The write worked, so this is not a failure.
+		r.log.Add("the new status is not known: %v", err)
+	}
+	return status, nil
 }
 
 func (r *Remote) download(ctx context.Context, data []byte, progress func(s Stage, done, total int)) error {
