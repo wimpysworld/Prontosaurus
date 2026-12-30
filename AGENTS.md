@@ -8,12 +8,14 @@ When this file and the code disagree, follow the code and report the difference.
 
 - Never open, list or probe a real serial port, USB device or HID device. Only a person starts a transfer, with their own remote, because a bad write can destroy the configuration in one.
 - Test the transfer code in `internal/classic` only against a simulated remote, in memory or on a pseudo-terminal. Take the replies of the remote from the published captures that the test names, not from our code.
-- Test `internal/ng` only against a simulated remote in memory and a temporary folder as sysfs. Never call `ng.Devices` or `ng.Open` in a test. No capture of its replies exists yet.
+- Test `internal/ng` only against a simulated remote in memory and a temporary folder as sysfs. Never call `ng.Devices` or `ng.Open` in a test. Take the form of a simulated reply from a log of a real remote where one exists, not from our code. These logs are private, so ask a maintainer.
 - `internal/ng` identifies and backs up a remote. It sends only the commands of its fixed list: the queries, and the commands of the read. `GAPV` comes from the Philips updater, and is permitted only to read the firmware version, for Identify and Back Up. Never add a command, and never repeat a frame of the read. This includes each command that can erase, program or restart a remote. Never detach a kernel driver, reset a device or set its configuration.
+- Back Up over USB accepts only the versions in `readable` of `internal/ng/backup.go`. Never add a version without an analysis of the read in its firmware. `App. 3.4.16` and `App. 3.7.7` of a colour remote stay refused, because a read can make the remote lose its next change without an error.
+- Never request a read from a colour remote whose reply fills its last USB packet, because the next reply can arrive damaged. See `bulkPacket` in `internal/ng/frame.go`.
 - Do not call `GetPortsList` of `go.bug.st/serial`. On Linux it opens each `/dev/ttyS*` port. `classic.Ports` opens none.
 - The application opens a port or a USB device only after the person chooses an action. Never scan for a remote, and never repeat a write automatically.
 - Do not write that a model works with a transfer until a real remote of that model passes.
-- Never commit, upload or attach a vendor file, a real layout, or a screenshot of one. These files have no licence that permits it. Commit only examples and artwork that we made, or that a licence permits.
+- Never commit, upload or attach a vendor file, a real layout, a backup or a log of a real remote, or a screenshot of one. Never embed Philips firmware in the application. No licence permits it, and a backup can hold private data. Commit only examples and artwork that we made, or that a licence permits.
 - Never print, log or show a Wi-Fi key, a password, a host name or a network address from a file. XCF files hold passwords in clear text, so an error message must not quote file content that can hold one.
 - Do not use material that is marked confidential as a source for code or documentation.
 
