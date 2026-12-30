@@ -56,6 +56,7 @@ var toolbarTools = [...]struct {
 
 const (
 	toolNew   = 0
+	toolOpen  = 1
 	toolUndo  = 3
 	toolAdd   = 5
 	toolAlign = 6

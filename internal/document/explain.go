@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/ngdata"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -44,6 +45,8 @@ func Explain(err error, saving bool) Message {
 	var invalid *ccf.ValidationError
 	var large tooLargeError
 	var disk syscall.Errno
+	var backup *Backup
+	var unsupported ngdata.Unsupported
 	switch {
 	case errors.Is(err, errStart):
 		m.Text = "Show the detail, and report the problem."
@@ -60,6 +63,12 @@ func Explain(err error, saving bool) Message {
 		m.Text = "Prontosaurus cannot write the last change. Undo it, then save again."
 	case saving:
 		m.Text = saveText(err)
+	case errors.As(err, &backup): // The person can open one, but not merge it.
+		m.Text = "This is a raw backup of a Pronto NG remote. Open the backup first, save it as a .pcf file, then use that file."
+	case errors.As(err, &unsupported):
+		m = Message{Text: Capital(unsupported.Error()) + ". The backup file is still good for safe keeping."}
+	case errors.Is(err, errBackup):
+		m.Text = "This backup is damaged, or Prontosaurus does not know its form. Keep the file, and make a new backup if you can."
 	case errors.Is(err, fs.ErrNotExist):
 		m.Text = "The file is no longer at this place. Look for it in another folder."
 	case errors.Is(err, fs.ErrPermission):
@@ -67,13 +76,13 @@ func Explain(err error, saving bool) Message {
 	case errors.Is(err, errNotImage): // Its cause can be a folder.
 		m.Text = "It is not a PNG or BMP image that Prontosaurus can read. Choose another image."
 	case errors.Is(err, syscall.EISDIR):
-		m.Text = "This is a folder. Open a .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."
+		m.Text = "This is a folder. Open a .ccf, .pcf, .ncf, .icf, .xcf, .mcf or .bin file."
 	case errors.Is(err, ccf.ErrNotRegular):
-		m.Text = "This is not an ordinary file. Open a .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."
+		m.Text = "This is not an ordinary file. Open a .ccf, .pcf, .ncf, .icf, .xcf, .mcf or .bin file."
 	case errors.As(err, &large):
 		m.Text = Capital(large.Error()) + ", so it is not a Pronto configuration."
 	case errors.Is(err, ccf.ErrOtherFile):
-		m.Text = "This is not a Pronto configuration. Open a .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."
+		m.Text = "This is not a Pronto configuration. Open a .ccf, .pcf, .ncf, .icf, .xcf, .mcf or .bin file."
 	case errors.Is(err, ccf.ErrUnsupported):
 		m.Text = "It is for a remote or a version that Prontosaurus does not support yet."
 	case errors.Is(err, errDamaged):
@@ -95,6 +104,8 @@ func saveText(err error) string {
 		text = "The disk did not keep a correct copy, so the old file is unchanged. Save a copy on another disk."
 	case errors.Is(err, ErrName):
 		text = "The name of a Professional file must end in .xcf. Save it with such a name."
+	case errors.Is(err, errKeepBackup):
+		text = "This file is a backup of a remote, so Prontosaurus does not replace it. Save with another name."
 	case errors.Is(err, ccf.ErrReadOnly):
 		text = "The file is read-only. Use Save As to save a copy."
 	case errors.Is(err, ccf.ErrNotRegular):

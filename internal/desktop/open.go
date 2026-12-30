@@ -38,6 +38,10 @@ func failure(verb, name string, m document.Message) notice {
 func (w *window) openFile(find func() (string, error)) {
 	w.load("open", find, func(path string) (func(), error) {
 		c, err := document.Load(path)
+		var backup *document.Backup
+		if errors.As(err, &backup) {
+			return func() { w.askBackup(backup) }, nil
+		}
 		return func() {
 			// After a save, read the file again, because it can be the same one.
 			w.leave(func() { w.use(c) }, func() { w.openPath(path) })
@@ -47,6 +51,36 @@ func (w *window) openFile(find func() (string, error)) {
 
 func (w *window) openPath(path string) {
 	w.openFile(func() (string, error) { return path, nil })
+}
+
+// askBackup shows the models that a raw backup can come from.
+func (w *window) askBackup(b *document.Backup) {
+	w.canvas.screen.end() // The pointer cannot go on behind a menu.
+	if w.question.waits() {
+		w.answer() // The file came while a question was open, and that would hide the menu.
+	}
+	items := []menuItem{{text: "Which remote does this backup come from?", heading: true}}
+	for _, name := range b.Models() {
+		items = append(items, menuItem{text: name, act: func() { w.openBackup(b, name) }})
+	}
+	w.menu.show(items, w.tools.boxes[toolOpen])
+}
+
+// openBackup opens a converted copy of a raw backup.
+func (w *window) openBackup(b *document.Backup, model string) {
+	w.load("open", func() (string, error) { return b.Path, nil }, func(path string) (func(), error) {
+		c, notes, err := b.Open(model)
+		return func() {
+			w.leave(func() {
+				w.use(c)
+				w.notice = notice{
+					level: 1, title: "This is a converted copy of " + filepath.Base(path) + ".",
+					text: strings.Join(append([]string{"The backup file stays unchanged. Save the copy as a .pcf file."}, notes...), " "),
+				}
+				w.rememberAs(path)
+			}, func() { w.openBackup(b, model) })
+		}, err
+	})
 }
 
 // use replaces the open document.
@@ -112,7 +146,7 @@ func dropped(files fs.FS) (string, error) {
 			return entry.AbsPath(), nil
 		}
 	}
-	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf, .pcf, .ncf, .icf, .xcf or .mcf file."}}
+	return "", noticeError{notice{level: 2, title: "Prontosaurus opens one file at a time.", text: "Drop one .ccf, .pcf, .ncf, .icf, .xcf, .mcf or .bin file."}}
 }
 
 // importImage replaces one image of a control with a file that the person
@@ -262,8 +296,14 @@ func (w *window) finish(o loaded) {
 	}
 }
 
-func configurations(title string) *dialog.FileBuilder {
-	return dialog.File().Title(title).Filter("Pronto configurations (*.ccf, *.pcf, *.ncf, *.icf, *.xcf, *.mcf)", "ccf", "CCF", "pcf", "PCF", "ncf", "NCF", "icf", "ICF", "xcf", "XCF", "mcf", "MCF").Filter("All files", "*")
+// configurations makes a file chooser. Only Open gives the extension of a backup.
+func configurations(title string, more ...string) *dialog.FileBuilder {
+	kinds := append([]string{"ccf", "pcf", "ncf", "icf", "xcf", "mcf"}, more...)
+	label := "Pronto configurations (*." + strings.Join(kinds, ", *.") + ")"
+	for _, kind := range kinds {
+		kinds = append(kinds, strings.ToUpper(kind))
+	}
+	return dialog.File().Title(title).Filter(label, kinds...).Filter("All files", "*")
 }
 
 // choose returns a function that runs show, which shows the file chooser.

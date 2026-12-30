@@ -222,6 +222,7 @@ type Document struct {
 	format      format // Nil before the first open.
 	diagnostics []ccf.Diagnostic
 	remote      string // The model that the person chose, or empty.
+	name        string // The proposed name of a converted backup, or empty.
 
 	history []edit
 	done    int        // How many steps of the history are not undone.
@@ -242,7 +243,7 @@ type Document struct {
 
 // Open replaces the document and shows its first panel.
 func (d *Document) Open(c Configuration) {
-	*d = Document{format: c.format, Path: c.path, disk: c.disk, remote: c.remote, Rows: c.format.rows(), Revision: d.Revision}
+	*d = Document{format: c.format, Path: c.path, name: c.name, disk: c.disk, remote: c.remote, Rows: c.format.rows(), Revision: d.Revision}
 	d.diagnostics = d.withSize(c.diagnostics)
 	first := firstPanel(d.Rows)
 	d.Show(first.Device, first.Panel)
@@ -259,6 +260,9 @@ func (d *Document) File() ID { return ID{d.format} }
 func (d *Document) FileName() string {
 	if d.Path != "" {
 		return filepath.Base(d.Path)
+	}
+	if d.name != "" {
+		return d.name
 	}
 	switch f := d.format.(type) {
 	case *professional:

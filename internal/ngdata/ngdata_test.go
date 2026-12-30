@@ -1,0 +1,259 @@
+package ngdata
+
+import (
+	"encoding/binary"
+	"fmt"
+	"image/color"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+)
+
+// examples holds the type for each example.
+var examples = map[string]string{"grey": "003", "colour": "007"}
+
+func example(t testing.TB, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name + "-example.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestConvert catches a wrong field, text, code or image in the converted file, and
+// a shared record that it stores twice. build.py wrote the expected text.
+func TestConvert(t *testing.T) {
+	for name, typ := range examples {
+		want, err := os.ReadFile("testdata/" + name + "-example.expected.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, notes, err := Convert(example(t, name), typ)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		f, err := pcf.Decode(data)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if diagnostics := f.Validate(); len(diagnostics) > 0 {
+			t.Errorf("%s: %v", name, diagnostics)
+		}
+		if got := dump(t, f); got != string(want) {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", name, got, want)
+		}
+		if len(notes) != 1 || !strings.HasPrefix(notes[0], "1 disabled key ") { // The key 9.
+			t.Errorf("%s: got the notes %q", name, notes)
+		}
+	}
+}
+
+// TestDamaged catches a panic or an endless loop on data with a wrong offset or count.
+func TestDamaged(t *testing.T) {
+	const home, firstDevice = 0x22, 0x2a // In the root record.
+	for name, damage := range map[string]func(data []byte){
+		"devices in a loop": func(data []byte) {
+			first := binary.LittleEndian.Uint32(data[firstDevice:])
+			binary.LittleEndian.PutUint32(data[first+0x0a:], first)
+		},
+		"pages in a loop": func(data []byte) {
+			page := binary.LittleEndian.Uint32(data[binary.LittleEndian.Uint32(data[home:])+0x1a:])
+			binary.LittleEndian.PutUint32(data[page+2:], page)
+		},
+		"offset outside the data": func(data []byte) { binary.LittleEndian.PutUint32(data[home:], 0xfffffff0) },
+		"count too large": func(data []byte) {
+			list := binary.LittleEndian.Uint32(data[binary.LittleEndian.Uint32(data[firstDevice:])+0x16:])
+			binary.LittleEndian.PutUint16(data[list:], 0xffff)
+		},
+	} {
+		data := example(t, "grey")
+		damage(data)
+		if _, _, err := Convert(data, "003"); err == nil {
+			t.Errorf("%s: got no error", name)
+		}
+	}
+}
+
+// FuzzConvert catches a crash or an endless loop on damaged data, and an image that
+// nobody can open.
+func FuzzConvert(f *testing.F) {
+	for name := range examples {
+		f.Add(example(f, name))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if !Is(data) {
+			return
+		}
+		name, header := "grey", 0
+		if data[0] == colourStart[0] {
+			name, header = "colour", headerSize
+		}
+		typ := examples[name]
+		if _, _, err := Convert(data, typ); err != nil && len(data) >= header+0x60 {
+			// Almost every change breaks a check sum or the size. The walk of the records
+			// starts only when they are correct.
+			data = append(example(t, name)[:header+0x16], data[header+0x16:]...)
+			size := uint32(len(data) - header) //nolint:gosec // The fuzzer makes no input of 4 GiB.
+			binary.LittleEndian.PutUint32(data[header+0x3a:], size)
+			binary.LittleEndian.PutUint32(data[header+0x54:], size) // In the version record.
+		}
+		converted, _, err := Convert(data, typ)
+		if err != nil {
+			return
+		}
+		file, err := pcf.Decode(converted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.Validate()
+		for _, b := range file.Bitmaps {
+			if _, err := b.Image(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+}
+
+// text returns the text of the first element with the name in e, or nothing.
+func text(e *pcf.Element, name string) string {
+	if e.Name == name && len(e.Children) == 0 {
+		return e.Text
+	}
+	for _, c := range e.Children {
+		if t := text(c, name); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+// dump writes the configuration in the form of build.py.
+func dump(t *testing.T, f *pcf.File) string {
+	t.Helper()
+	var out strings.Builder
+	line := func(format string, args ...any) { fmt.Fprintf(&out, format+"\n", args...) }
+	quote := func(s *pcf.String) string {
+		var q strings.Builder
+		for _, b := range s.Raw.Value {
+			if b < ' ' || b > '~' || b == '"' || b == '\\' {
+				fmt.Fprintf(&q, `\x%02x`, b)
+			} else {
+				q.WriteByte(b)
+			}
+		}
+		return `"` + q.String() + `"`
+	}
+	label := func(s *pcf.String) string {
+		if s == nil {
+			return ""
+		}
+		return " " + quote(s)
+	}
+	value := func(e *pcf.Element, name, word string) string {
+		if s := text(e, name); s != "" && s != "0" {
+			return " " + word + " " + s
+		}
+		return ""
+	}
+	database := func(s *pcf.Settings) string {
+		return s.DeviceType.Value + " " + s.CodeSet.Value + " " + s.Brand.Value
+	}
+	actions := func(indent string, l *pcf.ActionList) {
+		if l == nil {
+			return
+		}
+		line("%slist of %d", indent, len(l.Actions))
+		for _, r := range l.Actions {
+			a, content := r.Target, ""
+			switch a.Kind {
+			case pcf.ActionIRCode:
+				content = label(a.Name.Target) + " " + a.Code.Value + value(a.Element, "Duration", "for")
+			case pcf.ActionDatabaseCode:
+				content = " " + a.FunctionID.Value + " " + database(a.Settings.Target)
+			case pcf.ActionButtonAlias:
+				content = label(a.Device.Target.Name.Target) + label(a.Button.Target.Label.Target)
+			case pcf.ActionJump:
+				content = label(a.Device.Target.Name.Target) + label(a.Page.Target.Name.Target)
+			case pcf.ActionKeyAlias:
+				content = label(a.Device.Target.Name.Target) + fmt.Sprint(" ", a.KeyID.Value)
+			case pcf.ActionDelay:
+				content = fmt.Sprint(" ", a.Delay.Value)
+			}
+			line("%s  %s%s", indent, a.Kind, content)
+		}
+	}
+	picture := func(b *pcf.Bitmap) {
+		if b == nil {
+			return
+		}
+		img, err := b.Image()
+		if err != nil {
+			t.Fatal(err)
+		}
+		size, mode := img.Bounds().Size(), b.Transparency
+		if mode == "TransparentColorIndex" {
+			mode += fmt.Sprint(" ", b.TransparentColorIndex.Value)
+		}
+		pixels := ""
+		for y := range size.Y {
+			for x := range size.X {
+				c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+				pixels += fmt.Sprintf(" %02x%02x%02x%02x", c.R, c.G, c.B, c.A)
+			}
+		}
+		line("      picture %dx%d %s%s", size.X, size.Y, mode, pixels)
+	}
+	device := func(d *pcf.Device) {
+		line("device%s size %s hidden %t database %s", label(d.Name.Target),
+			strings.Join(strings.Fields(text(d.Element, "Dimension")), "x"), d.Hidden.Value, database(d.Settings.Target))
+		actions("  ", d.ActionList.Target)
+		for _, r := range d.Keys {
+			k := r.Target
+			line("  %s %d%s%s%s", k.Kind, k.KeyID.Value, value(k.Element, "UDP_FunctionID", "function"), label(k.Label.Target), value(k.Element, "GID", "system"))
+			actions("    ", k.ActionList.Target)
+		}
+		for p := d.FirstPage.Target; p != nil; p = p.Next.Target {
+			line("  page%s", label(p.Name.Target))
+			for _, r := range p.Items {
+				i := r.Target
+				colours := []pcf.Color{i.TextColor.Value, i.BGColor.Value}
+				if i.Kind == pcf.ItemButton {
+					colours = append(colours, i.TextColorPressed.Value, i.BGColorPressed.Value)
+				}
+				look := ""
+				for _, c := range colours {
+					look += fmt.Sprintf(" %02x%02x%02x", c.R, c.G, c.B)
+				}
+				if i.Status != "" {
+					look += " " + i.Status
+				}
+				line("    %s%s at %d,%d size %dx%d %s %d %s%s%s%s", i.Kind, label(i.Label.Target), i.Position.Value.X, i.Position.Value.Y,
+					i.Size.Value.Width, i.Size.Value.Height, i.Font.Value.Name, i.Font.Value.Size, i.TextAlignment.Value, look,
+					value(i.Element, "UDP_FunctionID", "function"), value(i.Element, "GID", "system"))
+				picture(i.BitmapNormal.Target)
+				picture(i.BitmapPressed.Target)
+				for _, b := range i.Bitmaps {
+					picture(b.Target)
+				}
+				actions("      ", i.ActionList.Target)
+			}
+		}
+	}
+	for _, start := range []*pcf.Device{f.Home.Target, f.FirstDevice.Target, f.TemplateDevice.Target, f.SystemDevice.Target} {
+		for d := start; d != nil; d = d.Next.Target {
+			device(d)
+		}
+	}
+	for _, r := range f.Timers {
+		line("timer%s %s %s to %s end %s %s %s %s", label(r.Label.Target), r.StartDate.Value, r.StartTime.Value, r.StopTime.Value,
+			r.EndDate.Value, r.EndDateUsed.Value, r.RepeatRate.Value, r.Active.Value)
+		actions("  ", r.Start.Target)
+		actions("  ", r.Stop.Target)
+	}
+	line("records strings %d lists %d actions %d bitmaps %d items %d keys %d pages %d databases %d",
+		len(f.Strings), len(f.ActionLists), len(f.Actions), len(f.Bitmaps), len(f.Items), len(f.Keys), len(f.Pages), len(f.Settings))
+	return out.String()
+}

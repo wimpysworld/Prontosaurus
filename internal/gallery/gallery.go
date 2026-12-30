@@ -112,7 +112,7 @@ func decode(data []byte) ([]Item, error) {
 	// An array drops the elements after its end, so a hostile list takes no memory.
 	var read [maxItems + 1]*Item
 	if json.Unmarshal(data, &read) != nil {
-		return nil, errors.New("the gallery file is damaged. Try a backup copy of the file")
+		return nil, errors.New("the file is damaged, or it is not a gallery. Try a backup copy of your gallery")
 	}
 	if read[maxItems] != nil {
 		return nil, fmt.Errorf("the gallery file has more than %d items", maxItems)

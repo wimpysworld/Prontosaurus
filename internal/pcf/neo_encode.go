@@ -314,7 +314,7 @@ func (w *writer) checkList(l *ActionList, old int) {
 
 // neoLabelText returns the content of a label as the vendor editor writes it.
 func neoLabelText(raw []byte) string {
-	if text := escape(raw); !strings.ContainsAny(text, ` \`) {
+	if text := Escape(raw); !strings.ContainsAny(text, ` \`) {
 		return "<chars>" + text + "</chars>"
 	}
 	var all []string

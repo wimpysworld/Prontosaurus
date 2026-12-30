@@ -104,6 +104,7 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - use the gallery
 - choose infrared or an RF extender for each device, and change the RF channel
 - copy devices from a `.ccf` file
+- open a raw backup (`.bin`) of a Pronto NG remote as a new `.pcf` configuration, with [some limits](Connect-a-Remote#open-the-backup)
 
 <details>
 <summary>Limits of Pronto NG files</summary>
@@ -117,6 +118,7 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - Version `001.000` merges only with version `001.000`.
 - Version `003.001` cannot go into version `003.000`.
 - A grey file and a colour file cannot merge.
+- A raw backup (`.bin`) cannot merge. Open it, save it as a `.pcf` file, then merge that file.
 
 </details>
 

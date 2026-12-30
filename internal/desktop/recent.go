@@ -31,11 +31,14 @@ func (w *window) keep(change func(s *settings.Settings)) {
 
 // remember puts the open file first in the recent files, and keeps its remote. A
 // new file has no path.
-func (w *window) remember() {
-	if w.doc.Path == "" {
+func (w *window) remember() { w.rememberAs(w.doc.Path) }
+
+// rememberAs is remember with the path of the file that the document comes from.
+func (w *window) rememberAs(path string) {
+	if path == "" {
 		return
 	}
-	path, err := filepath.Abs(w.doc.Path)
+	path, err := filepath.Abs(path)
 	if err != nil {
 		return
 	}
