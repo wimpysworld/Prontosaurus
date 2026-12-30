@@ -73,13 +73,18 @@ func (l *loader) answer(frame []byte) []string {
 	for part := range slices.Chunk(append(sent, total, 0x16), 30) {
 		parts = append(parts, string(part))
 	}
+	if l.family == Colour && (len(sent)+2)%64 == 0 {
+		// A real RU980 damaged the reply after one of 384 bytes. No capture shows
+		// the bytes, so these are ours.
+		parts = append(parts, "\x00\x00")
+	}
 	return parts
 }
 
 // A partial, damaged or strange copy must never replace a good file, and a
 // firmware that nobody analysed must not get the command that starts the read.
 func TestBackup(t *testing.T) {
-	const sizeGrey, sizeColour = 0xfff0 + 201, 9001
+	const sizeGrey, sizeColour = 0xfff0 + 201, 8366
 	content := make([]byte, sizeGrey)
 	for i := range content {
 		content[i] = byte(i ^ i>>8) //nolint:gosec // Only a pattern.
@@ -98,8 +103,9 @@ func TestBackup(t *testing.T) {
 		// 00 and 0B, then for each read two 0C, 547 0D for the first block and two
 		// for the second one. The damaged frame is the last one.
 		{Grey, content, "PCCF12345\x02", "App. 3.9.12", "ULCF\r\n", 2 + 547 + 2, "App. 3.9.11", errFrame, 2 + 551 + 2},
-		// 00, then three 08 for each read. Only the comparison finds the damage.
-		{Colour, content[:sizeColour], "SEGHEAD", "App. 3.8.17", "PARK UP\r\n", 3, "App. 3.8.1", ErrDiffer, 1 + 3 + 3},
+		// 00, then four 08 for each read: a last part of 366 bytes would fill the
+		// last packet of its reply. Only the comparison finds the damage.
+		{Colour, content[:sizeColour], "SEGHEAD", "App. 3.8.17", "PARK UP\r\n", 4, "App. 3.8.1", ErrDiffer, 1 + 4 + 4},
 	} {
 		contact := 2
 		if test.family == Colour {
@@ -129,13 +135,13 @@ func TestBackup(t *testing.T) {
 					"GBLV\r\n":    {"ACK\n\r2 \n\r"},
 					"GAPV\r\n":    {"ACK\n\r" + version + "\n\r"},
 					"GCFI\r\n":    {strings.Repeat("a 1\n\r", 10) + "Current_CF_Size 65720\n\r"},
-					"GVCF\r\n":    {"ACK\n\r4096\n\r9001\n\r8945\n\r"}, // A full remote.
+					"GVCF\r\n":    {"ACK\n\r4096\n\r8366\n\r8310\n\r"}, // A full remote.
 					test.begin:    {"ACK\n\r"},
 				}}
 				if name == "late" { // The size reply stops before its end.
 					s.pause = 150 * time.Millisecond
 					s.replies["GCFI\r\n"] = []string{"a 1\n\rCF_VersionString \"a", " text of the owner\"\n\r"}
-					s.replies["GVCF\r\n"] = []string{"ACK\n\r40", "96\n\r9001\n\r8945\n\r"}
+					s.replies["GVCF\r\n"] = []string{"ACK\n\r40", "96\n\r8366\n\r8310\n\r"}
 				}
 				var id *Identity
 				var err error

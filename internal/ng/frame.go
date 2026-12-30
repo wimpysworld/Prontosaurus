@@ -22,6 +22,10 @@ const (
 	blockSize = 0xfff0 // The most data in one block of a grey remote.
 	maxPart   = 120    // The most data in one framePacked.
 	maxRead   = 4000   // The most data in one frameRead.
+	// bulkPacket is the size of a USB packet of a colour remote. The firmware
+	// has a special case for a reply that ends with a full packet. After such a
+	// reply, the next one from a real RU980 was damaged.
+	bulkPacket = 64
 
 	frameStart  = 0x68
 	frameEnd    = 0x16
@@ -115,8 +119,12 @@ func (r *Remote) receiveFrame(ctx context.Context, number byte) ([]byte, error) 
 			continue
 		}
 		reply = append(reply, part...)
-		if data, complete, err := unpackFrame(r.family, number, reply); err != nil || complete {
-			return data, err
+		data, complete, err := unpackFrame(r.family, number, reply)
+		if err != nil {
+			return nil, fmt.Errorf("%w, after %d bytes of it", err, len(reply))
+		}
+		if complete {
+			return data, nil
 		}
 		if number == frameRead {
 			deadline = time.Now().Add(limit)
