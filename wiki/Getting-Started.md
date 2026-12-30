@@ -1,7 +1,7 @@
 Edit a built-in example, look at the result in the preview, and save a copy. You need no remote and no file of your own.
 
 > [!IMPORTANT]
-> Nobody has loaded a saved file on a real remote. Before you edit a file of your own, keep a copy of it.
+> Nobody has written an edited file to a real remote yet. The only test wrote the built-in example and a backup to an RU940. Before you edit a file of your own, keep a copy of it.
 
 ## Before you start
 

@@ -537,11 +537,12 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		if v.send != sendNothing {
 			v.buildSend(a, text)
 		} else {
-			made := classicModels
+			made, tested := classicModels, "Only a real RU940 has"
 			if v.takesUSB() {
 				made += " on a serial port, and for the " + usbModels + " on USB"
+				tested = "Only a real RU940, RU960, RU980 and TSU7000 have"
 			}
-			text(&v.models, "Experimental. It is made for the "+made+". Nobody has tested it with a real remote yet.", theme.subtle, smallText, false)
+			text(&v.models, "Experimental. It is made for the "+made+". "+tested+" passed a test.", theme.subtle, smallText, false)
 		}
 		if v.warnsUSB() {
 			title, rest := usbWarning(v.remote().Family)

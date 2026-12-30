@@ -23,7 +23,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 ![Prontosaurus with a selected button, its properties and its actions](packaging/screenshots/main-mocha.png)
 
 > [!IMPORTANT]
-> Prontosaurus is in early development. It can back up a Classic remote and write to it, but nobody has tested that with a real remote, and a write that fails can leave the remote without a usable configuration. On Linux, it can also identify a Pronto NG remote over USB and back up its raw data, which nobody has tested with a real remote either. Nobody has loaded a saved file on a real remote, so keep a copy of your original file.
+> Prontosaurus is in early development, so keep a copy of your original file. It has backed up a real RU940, written our example to it, and then written the backup back. On Linux, it has also backed up a real RU960, RU980 and TSU7000 over USB. Nobody has tested the other models with a real remote, or written an edited file to one. A write that fails can leave a Classic remote without a usable configuration.
 
 ## Features
 

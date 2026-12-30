@@ -299,11 +299,10 @@ func sendOutcome(port, backup string, restore bool, err error, stage classic.Sta
 // buildSend shows the warning of the first step of Write or Restore, and the
 // models.
 func (v *link) buildSend(a *guigui.ChildAdder, text linkText) {
-	rest := "It is experimental, and nobody has tested it with a real remote yet."
 	if v.send == sendFile {
-		v.tell(a, 1, "This replaces the whole configuration in the remote with "+v.name+".", rest+" A write that fails can leave the remote without a usable configuration, so Prontosaurus backs up the remote first.")
+		v.tell(a, 1, "This replaces the whole configuration in the remote with "+v.name+".", "It is experimental, and only a real RU940 has passed a test. A write that fails can leave the remote without a usable configuration, so Prontosaurus backs up the remote first.")
 	} else {
-		v.tell(a, 1, "This sends the backup to the remote, and replaces what the remote holds now.", rest+" The backup is "+breakable(v.rescue.backup)+".")
+		v.tell(a, 1, "This sends the backup to the remote, and replaces what the remote holds now.", "It is experimental, and nobody has tested it with a real remote yet. The backup is "+breakable(v.rescue.backup)+".")
 	}
 	text(&v.kind, "Model", theme.subtle, 1, false)
 	v.kind.SetVerticalAlign(bw.VerticalAlignMiddle)
