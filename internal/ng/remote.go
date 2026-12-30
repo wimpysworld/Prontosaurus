@@ -6,9 +6,9 @@
 // restarts after it and can lose the time of its clock, and a colour remote
 // writes a block again when it corrects a bit error in it.
 //
-// Nothing here has run against a remote, and nobody has seen a real reply. The
-// protocol comes from an analysis of the Philips software, so an unexpected
-// reply is refused and its text is in the log.
+// The protocol comes from an analysis of the Philips software. A real RU960, RU980
+// and TSU7000 passed Identify and Back Up. The other models can answer in another
+// way, so an unexpected reply is refused and its text is in the log.
 package ng
 
 import (
@@ -330,8 +330,8 @@ func hideText(reply []byte) []byte {
 	return bytes.Join(items, []byte("\r"))
 }
 
-// quote returns a reply for the log. Nobody has seen a real reply yet, so a
-// report needs it.
+// quote returns a reply for the log. A report needs it, because nobody has seen a
+// reply of each model.
 func quote(reply []byte) string {
 	const text, other = 512, 16
 	for _, b := range reply {

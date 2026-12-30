@@ -17,7 +17,7 @@
       <li>See what each button does in a preview, and undo each edit</li>
     </ul>
     <p>When a save fails, the last good file stays in place.</p>
-    <p>Prontosaurus can also back up a Classic remote control over a serial port or a USB to serial adapter, and write a configuration to it. These functions are experimental, and nobody has tested them with a real remote. A write that fails can leave the remote control without a usable configuration.</p>
+    <p>Prontosaurus can also back up a Classic remote control over a serial port or a USB to serial adapter, and write a configuration to it. These functions are experimental, and an RU940 is the only real Classic remote that has passed a test. A write that fails can leave the remote control without a usable configuration.</p>
   </description>
   <launchable type="desktop-id">world.wimpys.prontosaurus.desktop</launchable>
   <screenshots>

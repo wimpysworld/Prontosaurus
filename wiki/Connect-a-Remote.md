@@ -1,7 +1,7 @@
 Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it. On Linux, you can also identify a Pronto NG over USB and back up its raw data.
 
 > [!IMPORTANT]
-> These functions are experimental. Nobody has tested them with a real remote. **Identify** only reads. **Back Up** only reads too, but on a Pronto NG the read has [effects that you must know](#what-the-backup-does-to-the-remote). **Write** replaces the whole configuration, and a write that fails can leave the remote without a usable one.
+> These functions are experimental, and only [some models](#which-remotes-have-passed-a-test) have passed a test. **Identify** only reads. **Back Up** only reads too, but on a Pronto NG the read has [effects that you must know](#what-the-backup-does-to-the-remote). **Write** replaces the whole configuration, and a write that fails can leave the remote without a usable one.
 
 ## Which remotes it is made for
 
@@ -13,6 +13,15 @@ The other models do not work:
 
 - ProntoNEO models have a serial cable too, but their protocol is not known.
 - Professional models connect with USB, and iPronto models connect with Wi-Fi. A USB to serial adapter cannot reach them.
+
+### Which remotes have passed a test
+
+| Real remote | What worked |
+| --- | --- |
+| RU940 | **Identify**, **Back Up**, and **Write**, first with a built-in example and then with the backup |
+| RU960, RU980, TSU7000 | **Identify** and **Back Up** |
+
+Nobody has tested the other models with a real remote. Nobody has written an edited file to a remote, or used **Restore the Backup…** with one.
 
 ## Before you start with a Classic remote
 
@@ -72,11 +81,11 @@ This needs Linux and the USB cable of the remote. It only asks questions, and it
 
 The window also tells you whether **Back Up** accepts the remote, or why it does not.
 
-An RU960 and an RU980 gave correct answers. For each other model, please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
+An RU960, an RU980 and a TSU7000 gave correct answers. For each other model, please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
 
 ## Back up a Pronto NG over USB
 
-This needs Linux and the USB cable of the remote. Nobody has tested it with a real remote.
+This needs Linux and the USB cable of the remote. It has worked with a real RU960, RU980 and TSU7000.
 
 ### What the backup does to the remote
 

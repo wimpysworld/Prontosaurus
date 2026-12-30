@@ -27,7 +27,7 @@ release:
   header: |
     Edit Philips Pronto remote control configurations on Linux and macOS.
 
-    Prontosaurus is in early development. Keep a copy of your original file, because nobody has loaded a saved file on a real remote. The functions that connect to a remote are experimental, and nobody has tested them with a real remote. A write that fails can leave a Classic remote without a usable configuration.
+    Prontosaurus is in early development, so keep a copy of your original file. The functions that connect to a remote are experimental. **Identify** and **Back Up** have worked with a real RU940, RU960, RU980 and TSU7000, and **Write** with a real RU940. Nobody has tested the other models. A write that fails can leave a Classic remote without a usable configuration.
 
     ## Install
 

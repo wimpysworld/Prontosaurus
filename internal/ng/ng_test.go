@@ -239,8 +239,8 @@ func TestUnpackReportRefusesLargeCount(t *testing.T) {
 	}
 }
 
-// The descriptors of the two families. No remote was available, so they follow
-// the USB and HID standards and the sizes that check needs.
+// The descriptors of the two families. They follow the USB and HID
+// standards and the sizes that check needs, and not a real remote.
 const (
 	greyReports = "06a0ff0901a101" + "0902150026ff0075089520" + "8102" + "0903" + "9102" + "0904" + "9505" + "b102" + "c0"
 	device      = "12010001000000407104250200010102" + "0301"
