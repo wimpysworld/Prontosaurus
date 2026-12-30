@@ -89,14 +89,27 @@ So charge the battery first, and do not take it out during the backup. Prontosau
 
 ### Make the backup
 
-**Back Up** works only with the firmware that we analysed: `App. 3.9.12` for a grey model, and `App. 3.8.17` with `Boot V4.31` for a colour model. Prontosaurus checks the version before the read starts.
+**Back Up** works only with the firmware that we analysed. Prontosaurus checks the version before the read starts, and the log shows it.
+
+| Models | Firmware |
+| --- | --- |
+| TSU3000, TSU3500, RU950, RU960 (grey) | `App. 3.6.7`, `App. 3.9.8` or `App. 3.9.12` |
+| TSU7000, TSU7500, RU980, RU990 (colour) | `App. 3.4.16` with `Boot V4.21` |
+| | `App. 3.7.7` with `Boot V4.25` |
+| | `App. 3.8.11`, `App. 3.8.14` or `App. 3.8.16` with `Boot V4.30` |
+| | `App. 3.8.17` with `Boot V4.31` |
+
+With `App. 3.6.7`, a TSU3500 can name itself TSU3000, and an RU960 can name itself RU950.
+
+Older firmware has another program for the read, and no Philips updater holds it. We cannot check it, so Prontosaurus refuses it.
 
 1. [Identify the remote](#identify-a-pronto-ng-over-usb), and check that the battery level is 2 or more.
 2. Do not let the computer go to sleep.
 3. Choose **Remote › Back Up…**, then choose the remote at the top of the list. Read the warning for your remote.
-4. Select **Back Up…** and choose a file name. The window proposes `backup.bin`.
-5. Leave the remote alone until the window shows the result. The remote does not react to its keys during the read. Prontosaurus reads the configuration two times and compares the reads, so a large configuration can take many minutes.
-6. For a grey model, wait until the remote has restarted, then check its clock.
+4. Do not touch the remote now, because it saves its own changes for some seconds.
+5. Select **Back Up…** and choose a file name. The window proposes `backup.bin`.
+6. Leave the remote alone until the window shows the result. The remote does not react to its keys during the read. Prontosaurus reads the configuration two times and compares the reads, so a large configuration can take many minutes.
+7. For a grey model, wait until the remote has restarted, then check its clock.
 
 Prontosaurus saves the file only when both reads are the same. When the data does not start as a known configuration, the window tells you. The copy then gets a new name that ends with `.unknown`, and no other file changes.
 

@@ -142,7 +142,7 @@ func usbOutcome(d ng.Device, file string, id *ng.Identity, err error) linkOutcom
 		o.text = "Nothing was sent to the remote. Save the log and send it with your report."
 	case errors.As(err, &version):
 		o.title = "Prontosaurus does not know the firmware of this remote."
-		o.text = "Back Up works only with the firmware " + usbFirmware(d.Family) + " on this kind of remote. The read did not start. Save the log and send it with your report."
+		o.text = "On this kind of remote, Back Up works only with the firmware " + usbFirmware(d.Family) + ". The read did not start. Save the log and send it with your report."
 		found := version.Version
 		if found == "" {
 			found = "Not known."
@@ -181,12 +181,15 @@ func usbOutcome(d ng.Device, file string, id *ng.Identity, err error) linkOutcom
 	return o
 }
 
-// usbFirmware returns the version that Back Up accepts for a family.
+// usbFirmware returns the versions that Back Up accepts for a family.
 func usbFirmware(f ng.Family) string {
+	all := ng.Firmware(f)
+	last := len(all) - 1
+	text := strings.Join(all[:last], ", ") + " and " + all[last]
 	if f == ng.Colour {
-		return "App. 3.8.17 with Boot V4.31"
+		text += ", each with the Boot version of its Philips updater"
 	}
-	return "App. 3.9.12"
+	return text
 }
 
 func usbFacts(id *ng.Identity) [][2]string {
