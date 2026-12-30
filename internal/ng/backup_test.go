@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,7 @@ type loader struct {
 	damage  bool   // Change a byte in the second read.
 	started int    // The number of reads that started.
 	stream  []byte // The packed block of a grey remote.
+	hello   string // The reply to 00, when it is not that of an RU950.
 }
 
 func (l *loader) answer(frame []byte) []string {
@@ -33,6 +35,9 @@ func (l *loader) answer(frame []byte) []string {
 	switch number {
 	case 0x00:
 		reply = []byte("\x00\xaf\x01\x00\x00\x06M16C80\x1aRU950 Jan 01 2004 00:00:00\x00\x00\xc0\x00\x00\x00\x40\x00")
+		if l.hello != "" {
+			reply = []byte(l.hello)
+		}
 	case 0x0b:
 		reply = []byte("\xf0\xff\x00\x00ELR_")
 	case 0x0c:
@@ -207,6 +212,58 @@ func TestBackup(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A read of analysed firmware must not stop at a check for the reply of another
+// model or version. A boot loader that belongs to other firmware must not get the
+// command that starts the read.
+// The replies come from the firmware in the Philips updaters.
+func TestBackupOtherFirmware(t *testing.T) {
+	const (
+		tsu   = "\x06M16C80\x1cTSU3000 Mar  7 2005 01:52:43\x00\x00\xc0\x00\xf0\x7f\x3f\x00"
+		start = "PCCF12345\x02"
+	)
+	for name, test := range map[string]struct {
+		family             Family
+		model, app, boot   string
+		hello, data, begin string
+		good               bool
+	}{
+		"TSU":               {Grey, "TSU3000", "App. 3.9.12", "", "\x00\xaf\x01\x00\x00" + tsu, start + "abc\xff", "ULCF\r\n", true},
+		"grey 3.6.7":        {Grey, "TSU3000", "App. 3.6.7", "", "\x00\xa7\x01\x00\x00" + tsu, start + "abc\xff", "ULCF\r\n", true},
+		"colour 3.4.16":     {Colour, "RU980", "App. 3.4.16", "Boot V4.21", "\x00\xa5\x01\x00\x00", "SEGHEAD" + strings.Repeat("ab", 40), "PARK UP\r\n", true},
+		"other boot":        {Colour, "RU980", "App. 3.4.16", "Boot V4.31", "\x00\xaf\x01\x00\x00", "SEGHEAD" + strings.Repeat("ab", 40), "PARK UP\r\n", false},
+		"boot not analysed": {Colour, "RU980", "App. 3.8.17", "Boot V4.30", "\x00\xae\x01\x00\x00", "SEGHEAD" + strings.Repeat("ab", 40), "PARK UP\r\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "copy.bin")
+			l := &loader{t: t, family: test.family, data: []byte(test.data), hello: test.hello}
+			s := &script{frame: l.answer, replies: map[string][]string{
+				"DUMMY\n\r\n": {"NAK\n\r"},
+				"GBOV\r\n":    {"ACK\n\r" + test.boot + " OEM 35243\n\r"},
+				"GPID\r\n":    {"ACK\n\r" + test.model + "\n\r"},
+				"GBLV\r\n":    {"ACK\n\r4 \n\r"},
+				"GAPV\r\n":    {"ACK\n\r" + test.app + "\n\r"},
+				"GCFI\r\n":    {strings.Repeat("a 1\n\r", 10) + fmt.Sprintf("Current_CF_Size %d\n\r", len(test.data)-1)},
+				"GVCF\r\n":    {fmt.Sprintf("ACK\n\r4096\n\r%d\n\r9000\n\r", len(test.data))},
+				test.begin:    {"ACK\n\r"},
+			}}
+			var err error
+			synctest.Test(t, func(t *testing.T) {
+				_, err = (&Remote{s, test.family, &session.Log{}}).Backup(t.Context(), path, func(int, int) {})
+			})
+			if test.good {
+				if saved, failed := os.ReadFile(path); err != nil || failed != nil || string(saved) != test.data {
+					t.Errorf("the backup has %d bytes and the error %v", len(saved), err)
+				}
+				return
+			}
+			var refusal *VersionError
+			if !errors.As(err, &refusal) || slices.Contains(s.sent, test.begin) {
+				t.Errorf("the remote got %q, and the error is %v", s.sent, err)
+			}
+		})
 	}
 }
 

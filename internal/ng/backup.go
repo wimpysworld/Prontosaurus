@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,7 +61,9 @@ const (
 	// because a colour remote reports its own.
 	maxColour = 64 << 20
 
-	restTime  = 3 * time.Second        // Without a command before PARK UP.
+	// restTime is without a command before the read mode starts. Within about two
+	// seconds, a remote saves what a person changed on it.
+	restTime  = 3 * time.Second
 	parkTime  = 5 * time.Second        // The longest wait for the reply to PARK UP.
 	busyTime  = 500 * time.Millisecond // Between two PARK UP.
 	parkTries = 4
@@ -100,17 +103,19 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	if found := appForm.FindStringSubmatch(reply); found != nil {
 		version = found[1]
 	}
-	size, err := id.mayRead(version, boot)
+	known, err := findFirmware(r.family, version, boot)
+	size := 0
+	if err == nil {
+		size, err = id.mayRead()
+	}
 	if err != nil {
 		r.log.Add("the read does not start: %v", err)
 		return nil, err
 	}
-	if r.family == Colour {
-		if err := pause(ctx, restTime); err != nil {
-			return nil, err
-		}
+	if err := pause(ctx, restTime); err != nil {
+		return nil, err
 	}
-	data, err := r.readTwice(ctx, id.Start, size, progress)
+	data, err := r.readTwice(ctx, known.loader, id.Start, size, progress)
 	if err == nil {
 		err = ctx.Err() // The person stopped at the last byte.
 	}
@@ -128,26 +133,71 @@ func (r *Remote) Backup(ctx context.Context, path string, progress func(done, to
 	return id, nil
 }
 
-// mayRead refuses a remote for which the read is not known or not safe, and
-// returns the size of its configuration. The version comes from GAPV, and boot is
-// the reply to GBOV.
-func (id *Identity) mayRead(version, boot string) (int, error) {
-	want, largest := "App. 3.9.12", int64(maxRU)
+// firmware is a version of a remote whose code for the read was analysed.
+type firmware struct {
+	app string // From GAPV.
+	// boot comes from GBOV. It is empty for a grey remote, because the code for
+	// the read of these is not in the boot loader.
+	boot   string
+	loader uint32 // In the reply to frameContact.
+}
+
+// readable has each firmware for which the read was compared, step by step, with
+// the first analysis. Those were App. 3.9.12 and App. 3.8.17. Older firmware has
+// another loader, which no Philips updater holds, so it stays out.
+var readable = map[Family][]firmware{
+	Grey: {
+		{"App. 3.6.7", "", 423},
+		{"App. 3.9.8", "", 431},
+		{"App. 3.9.12", "", 431},
+	},
+	Colour: {
+		{"App. 3.4.16", "Boot V4.21", 421},
+		{"App. 3.7.7", "Boot V4.25", 425},
+		{"App. 3.8.11", "Boot V4.30", 430},
+		{"App. 3.8.14", "Boot V4.30", 430},
+		{"App. 3.8.16", "Boot V4.30", 430},
+		{"App. 3.8.17", "Boot V4.31", 431},
+	},
+}
+
+// Firmware returns the versions that Backup accepts for a family. Each one of a
+// colour remote also needs its own version of the boot loader.
+func Firmware(f Family) []string {
+	var all []string
+	for _, known := range readable[f] {
+		all = append(all, known.app)
+	}
+	return all
+}
+
+// findFirmware refuses a remote for which the read is not known. The version
+// comes from GAPV, and boot is the reply to GBOV of a colour remote.
+func findFirmware(f Family, version, boot string) (firmware, error) {
+	at := slices.IndexFunc(readable[f], func(known firmware) bool { return known.app == version })
+	if at < 0 {
+		return firmware{}, &VersionError{version}
+	}
+	known := readable[f][at]
+	if found := bootForm.FindString(boot); f == Colour && found != known.boot {
+		if found == "" {
+			found = "without a boot version"
+		}
+		return firmware{}, &VersionError{version + " " + found}
+	}
+	return known, nil
+}
+
+// mayRead refuses a remote for which the read is not safe, and returns the size
+// of its configuration.
+func (id *Identity) mayRead() (int, error) {
+	largest := int64(maxRU)
 	if strings.HasPrefix(id.Model, "TSU") {
 		largest = maxTSU
 	}
 	smallest := int64(2) // The read of a grey remote leaves out the last byte.
 	if id.Family == Colour {
-		want, smallest, largest = "App. 3.8.17", headColour, min(id.Largest+headColour, maxColour)
-	}
-	if version != want {
-		return 0, &VersionError{version}
-	}
-	if found := bootForm.FindString(boot); id.Family == Colour && found != "Boot V4.31" {
-		if found == "" {
-			found = "without a boot version"
-		}
-		return 0, &VersionError{version + " " + found}
+		smallest, largest = headColour, min(id.Largest+headColour, maxColour)
 	}
 	if id.Battery < minBattery || id.Battery > maxBattery {
 		return 0, fmt.Errorf("ng: %w: a read needs %d or more, and the level is %d", ErrBattery, minBattery, id.Battery)
@@ -163,12 +213,12 @@ func (id *Identity) mayRead(version, boot string) (int, error) {
 // readTwice starts the read mode, and reads the configuration two times in one
 // session. It sends nothing after the last read, because no command ends the
 // mode.
-func (r *Remote) readTwice(ctx context.Context, address int64, size int, progress func(done, total int)) ([]byte, error) {
+func (r *Remote) readTwice(ctx context.Context, loader uint32, address int64, size int, progress func(done, total int)) ([]byte, error) {
 	start, read := r.startColour, r.readColour
 	if r.family == Grey {
 		start, read, size = r.startGrey, r.readGrey, size-1
 	}
-	if err := start(ctx); err != nil {
+	if err := start(ctx, loader); err != nil {
 		return nil, err
 	}
 	var reads [2][]byte
@@ -204,7 +254,7 @@ func knownForm(data []byte, family Family) bool {
 
 // startGrey brings a grey remote into the read mode. It sends ULCF again only
 // after a complete NAK, because the remote then did not take it.
-func (r *Remote) startGrey(ctx context.Context) error {
+func (r *Remote) startGrey(ctx context.Context, loader uint32) error {
 	reply, err := r.request(ctx, ulcf, answerTime)
 	if err == nil && reply == nak {
 		reply, err = r.request(ctx, ulcf, answerTime)
@@ -220,7 +270,7 @@ func (r *Remote) startGrey(ctx context.Context) error {
 	if err := r.stream.loaderMode(); err != nil {
 		return fmt.Errorf("cannot set the connection for the read: %w", err)
 	}
-	if err := r.contact(ctx); err != nil {
+	if err := r.contact(ctx, loader); err != nil {
 		return err
 	}
 	info, err := r.exchange(ctx, frameInfo, nil)
@@ -234,7 +284,7 @@ func (r *Remote) startGrey(ctx context.Context) error {
 }
 
 // startColour brings a colour remote into the read mode.
-func (r *Remote) startColour(ctx context.Context) error {
+func (r *Remote) startColour(ctx context.Context, loader uint32) error {
 	for try := range parkTries {
 		if try > 0 {
 			if err := pause(ctx, busyTime); err != nil {
@@ -251,7 +301,7 @@ func (r *Remote) startColour(ctx context.Context) error {
 		if refused(reply) || !strings.Contains(reply, "ACK") {
 			return errors.New("the remote does not accept PARK UP")
 		}
-		return r.contact(ctx)
+		return r.contact(ctx, loader)
 	}
 	return ErrWorks
 }
@@ -280,18 +330,24 @@ func (r *Remote) request(ctx context.Context, c command, limit time.Duration) (s
 }
 
 // contact sends the first frame and checks who answers.
-func (r *Remote) contact(ctx context.Context) error {
-	const version = 431
+func (r *Remote) contact(ctx context.Context, loader uint32) error {
 	data, err := r.exchange(ctx, frameContact, nil)
 	if err != nil {
 		return err
 	}
 	r.log.Add("frame %02X gives %d bytes", frameContact, len(data))
-	if len(data) < 5 || data[0] != 0 || binary.LittleEndian.Uint32(data[1:]) != version {
+	if len(data) < 5 || data[0] != 0 || binary.LittleEndian.Uint32(data[1:]) != loader {
 		return errors.New("the status or the version of the loader is not the known one")
 	}
-	// The start of the flash follows the names of the processor and of the build.
-	if r.family == Grey && (len(data) != 47 || binary.LittleEndian.Uint32(data[39:]) != greyStart) {
+	// The start and the size of the flash follow the names of the processor and of
+	// the build. Each name has its length before it.
+	at := 5
+	for range 2 {
+		if at < len(data) {
+			at += 1 + int(data[at])
+		}
+	}
+	if r.family == Grey && (len(data) != at+8 || binary.LittleEndian.Uint32(data[at:]) != greyStart) {
 		return errors.New("the flash of the remote does not start at the known address")
 	}
 	return nil
