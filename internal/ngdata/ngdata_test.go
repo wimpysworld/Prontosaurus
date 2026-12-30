@@ -45,15 +45,19 @@ func TestConvert(t *testing.T) {
 		if got := dump(t, f); got != string(want) {
 			t.Errorf("%s: got:\n%s\nwant:\n%s", name, got, want)
 		}
-		if len(notes) != 1 || !strings.HasPrefix(notes[0], "1 disabled key ") { // The key 9.
+		if len(notes) != 1 || !strings.HasPrefix(notes[0], "3 disabled keys ") { // The keys 6, 9 and 22.
 			t.Errorf("%s: got the notes %q", name, notes)
 		}
 	}
 }
 
-// TestDamaged catches a panic or an endless loop on data with a wrong offset or count.
+// TestDamaged catches a panic or an endless loop on data with a wrong offset or count,
+// and a fault that gives a wrong or incomplete configuration without an error.
 func TestDamaged(t *testing.T) {
-	const home, firstDevice = 0x22, 0x2a // In the root record.
+	const (
+		home, firstDevice = 0x22, 0x2a // In the root record.
+		database          = 0x3f0      // In a code from a database, in the grey example.
+	)
 	for name, damage := range map[string]func(data []byte){
 		"devices in a loop": func(data []byte) {
 			first := binary.LittleEndian.Uint32(data[firstDevice:])
@@ -68,6 +72,11 @@ func TestDamaged(t *testing.T) {
 			list := binary.LittleEndian.Uint32(data[binary.LittleEndian.Uint32(data[firstDevice:])+0x16:])
 			binary.LittleEndian.PutUint16(data[list:], 0xffff)
 		},
+		"code without its database": func(data []byte) { binary.LittleEndian.PutUint32(data[database:], 0) },
+		"unknown byte in a database": func(data []byte) {
+			data[binary.LittleEndian.Uint32(data[database:])+1] = 1
+		},
+		"extra data that is not text": func(data []byte) { data[len(data)-1] = 0xfe },
 	} {
 		data := example(t, "grey")
 		damage(data)

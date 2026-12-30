@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -60,8 +61,17 @@ func (b *Backup) Open(model string) (c Configuration, notes []string, err error)
 	return c, notes, nil
 }
 
-// isBackup reports whether the file at path is a raw backup.
-func isBackup(path string) bool {
+// keepBackup returns an error when the file at path is a raw backup, or when
+// nobody can tell because it does not open.
+func keepBackup(path string) error {
 	start, err := ccf.ReadRegular(path, 1<<10)
-	return err == nil && ngdata.Is(start)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return reason(err)
+	case ngdata.Is(start):
+		return errKeepBackup
+	}
+	return nil
 }

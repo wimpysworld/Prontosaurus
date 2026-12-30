@@ -127,8 +127,8 @@ func decode(data []byte, path string) (Configuration, error) {
 // When known is not nil, the file must still have that content, or be gone. It
 // never replaces a raw backup.
 func Save(data []byte, path string, known []byte) error {
-	if isBackup(path) {
-		return errKeepBackup
+	if err := keepBackup(path); err != nil {
+		return err
 	}
 	if isProject(data) {
 		return reason(saveProject(data, path, known))

@@ -1,7 +1,10 @@
 package document
 
 import (
+	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -25,6 +28,39 @@ func TestOpenBackup(t *testing.T) {
 		}
 		if _, _, err := b.Open(models[1]); err == nil {
 			t.Errorf("%s: a %s took the backup", name, models[1])
+		}
+	}
+}
+
+// Save over a raw backup to catch the loss of the backup. The second one has no
+// read permission, so nobody can tell what it is.
+func TestSaveKeepsBackup(t *testing.T) {
+	backup, err := os.ReadFile("../ngdata/testdata/grey-example.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Document
+	d.Open(c)
+	data, err := d.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []os.FileMode{0o600, 0o200} {
+		path := filepath.Join(t.TempDir(), "backup.bin")
+		//nolint:gosec // The path is in a temporary folder.
+		if err := errors.Join(os.WriteFile(path, backup, 0o600), os.Chmod(path, mode)); err != nil {
+			t.Fatal(err)
+		}
+		failed := Save(data, path, nil)
+		if err := os.Chmod(path, 0o600); err != nil { //nolint:gosec // The test reads it again.
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); failed == nil || err != nil || !bytes.Equal(got, backup) {
+			t.Errorf("mode %o: the save replaced the backup, or gave no error: %v", mode, failed)
 		}
 	}
 }

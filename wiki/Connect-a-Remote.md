@@ -131,7 +131,7 @@ You do not need the remote or Linux for this.
 
 Prontosaurus never changes the `.bin` file, and it does not save over it. Keep that file, because the copy can have less than the backup:
 
-- The copy leaves out the stored actions of disabled keys. The window tells you how many keys that are.
+- The copy leaves out the stored label, function and actions of disabled keys. The window tells you how many keys that are.
 - The pictures of a colour remote have fewer colours than the original artwork, because the remote stores them in this way.
 
 A backup does not open yet when its configuration has one of these parts:

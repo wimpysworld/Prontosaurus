@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/archive"
@@ -97,7 +98,7 @@ type converter struct {
 	images  []*pcf.Member
 	written int // The size of the texts.
 	pixels  int // The size of the images, or more.
-	lost    int // The disabled keys with stored actions.
+	lost    int // The disabled keys with a stored label, system function or action.
 }
 
 // Convert returns the PCF archive of the raw data, and notes about what it left
@@ -127,9 +128,9 @@ func Convert(data []byte, typ string) (converted []byte, notes []string, err err
 	switch c.lost {
 	case 0:
 	case 1:
-		notes = append(notes, "1 disabled key has stored actions. The converted file does not have them.")
+		notes = append(notes, "1 disabled key has a stored label, function or action. The converted file does not have it.")
 	default:
-		notes = append(notes, fmt.Sprintf("%d disabled keys have stored actions. The converted file does not have them.", c.lost))
+		notes = append(notes, fmt.Sprintf("%d disabled keys have a stored label, function or action. The converted file does not have them.", c.lost))
 	}
 	return converted, notes, nil
 }
@@ -171,6 +172,10 @@ func (c *converter) open(data []byte) {
 			c.damaged("the check sums of its header are not correct")
 			return
 		}
+		if uint64(binary.LittleEndian.Uint32(header[0x2d:])) > uint64(len(data)) {
+			c.damaged("it is not complete")
+			return
+		}
 		data = data[headerSize:]
 	}
 	c.data = data
@@ -190,7 +195,7 @@ func (c *converter) open(data []byte) {
 	if size%2 == 1 && len(rest) > 0 && rest[0] == 0 {
 		rest = rest[1:]
 	}
-	if len(bytes.Trim(rest, "\xff")) > 0 {
+	if slices.ContainsFunc(rest, func(b byte) bool { return b != 0xff }) {
 		c.refuse("extra data after its end, such as from a change on the remote")
 	}
 	if c.record(root.u32(0x12), 0x20).u32(0x14) != size {
@@ -264,6 +269,9 @@ func (c *converter) id(k kind, at uint32) int {
 }
 
 func (c *converter) ref(name string, k kind, at uint32) string {
+	if at == 0 {
+		c.damaged("it refers to a record that it does not have")
+	}
 	return fmt.Sprintf("<%s id=\"%d\"/>\n", name, c.id(k, at))
 }
 
@@ -408,6 +416,9 @@ func (c *converter) settings(at uint32) string {
 	if r[6] != 0 || r[7] != 0 {
 		c.refuse("a radio channel or an extender")
 	}
+	if r[1] != 0 {
+		c.refuse("a code database with an unknown setting")
+	}
 	return fmt.Sprintf("<UDP_RCSDeviceID>%x</UDP_RCSDeviceID>\n<UDP_RCSCodeSetID>%x</UDP_RCSCodeSetID>\n<UDP_RCSBrandID>%x</UDP_RCSBrandID>\n",
 		r[0], r.u16(2), r.u16(4))
 }
@@ -442,7 +453,11 @@ func (c *converter) key(at uint32) string {
 	system, use := r[0]&0x80 != 0, ""
 	switch {
 	case disabled:
-		if list := r.u32(target); !system && list != 0 && c.record(list, 6).u16(0) > 0 {
+		list, label := r.u32(target), uint32(0)
+		if firm {
+			label = r.u32(4)
+		}
+		if system || list != 0 && c.record(list, 6).u16(0) > 0 || label != 0 && c.record(label, 1)[0] > 0 {
 			c.lost++
 		}
 	case system:
