@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
+	"github.com/wimpysworld/Prontosaurus/internal/ngdata"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
@@ -25,16 +26,21 @@ const (
 type Configuration struct {
 	format      format
 	path        string
+	name        string // The proposed name of a converted backup, or empty.
 	disk        []byte // The content of the file at path.
 	diagnostics []ccf.Diagnostic
 	remote      string // The model that New made the file for, or empty.
 }
 
-// Load reads a file of any kind. It can run on any goroutine.
+// Load reads a file of any kind. For a raw backup, the error is a *Backup. It can
+// run on any goroutine.
 func Load(path string) (Configuration, error) {
 	data, err := read(path)
 	if err != nil {
 		return Configuration{}, err
+	}
+	if ngdata.Is(data) {
+		return Configuration{}, &Backup{path, data}
 	}
 	c, err := decode(data, path)
 	c.disk = data
@@ -118,8 +124,12 @@ func decode(data []byte, path string) (Configuration, error) {
 }
 
 // Save writes the data from Encode to a file. It can run on any goroutine.
-// When known is not nil, the file must still have that content, or be gone.
+// When known is not nil, the file must still have that content, or be gone. It
+// never replaces a raw backup.
 func Save(data []byte, path string, known []byte) error {
+	if err := keepBackup(path); err != nil {
+		return err
+	}
 	if isProject(data) {
 		return reason(saveProject(data, path, known))
 	}
@@ -169,7 +179,7 @@ func read(path string) ([]byte, error) {
 		return nil, reason(err)
 	}
 	limit := maxFile
-	if isNG(data) || isProject(data) {
+	if isNG(data) || isProject(data) || ngdata.Is(data) {
 		limit = maxNG
 	}
 	if len(data) > limit {

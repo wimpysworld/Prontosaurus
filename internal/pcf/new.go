@@ -60,7 +60,7 @@ func New(typ string) ([]byte, error) {
 	if (Variant{Type: typ, Version: "001.000"}).Family() == NEO {
 		return newNEO(typ)
 	}
-	data, err := newArchive("/ConfigEdit.xml", emptyXML, "Type:"+typ+"\nVersion:003.001\n")
+	data, err := Build(typ, emptyXML, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +89,16 @@ func New(typ string) ([]byte, error) {
 		text = bytes.Replace(text, []byte(old), []byte(with), 1)
 	}
 	return f.archive(text)
+}
+
+// Build returns the archive of a Pronto NG file from the text of its XML file and
+// its images. The type is that of the archive comment, such as "007".
+func Build(typ, text string, images []*Member) ([]byte, error) {
+	data, err := newArchive("/ConfigEdit.xml", text, "Type:"+typ+"\nVersion:003.001\n")
+	if err != nil {
+		return nil, err
+	}
+	return archive.Replace(data, nil, nil, images)
 }
 
 // newArchive returns an archive with only the XML file.

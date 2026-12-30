@@ -127,11 +127,11 @@ func (v *link) workUSB(ctx context.Context, d ng.Device, backup bool, log *sessi
 // file is the backup, or empty when there is none.
 func usbOutcome(d ng.Device, backup bool, file string, id *ng.Identity, err error) linkOutcome {
 	if err == nil && backup {
-		// Without the file, because Open cannot read it.
 		o := linkOutcome{
 			title: "The backup is complete.",
-			text:  "The file holds the raw data of the remote. It is not a PCF, and Prontosaurus cannot open it yet. Keep it in a safe place.",
+			text:  "The file holds the raw data of the remote. Keep it in a safe place. Open makes a converted copy of it, but some configurations do not convert yet.",
 			facts: append([][2]string{{"Model", id.Model}}, fileFacts(file)...),
+			file:  file,
 		}
 		if id.Family == ng.Colour {
 			o.facts = append(o.facts, startFact(id))

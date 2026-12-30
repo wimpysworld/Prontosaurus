@@ -1,0 +1,96 @@
+device "Home" size 240x320 hidden false database 0 0 0
+  page "Main"
+    PANEL "Power" at 0,0 size 240x40 NONE 0 CENTER CENTER 0080ff ffff80
+      picture 3x2 NoTransparency f80000ff 00fc00ff 0000f8ff f8fcf8ff 1044a0ff 000000ff
+    BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff ffff80 000000 0080ff function 68
+      picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
+      picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
+      list of 4
+        BUTTONALIAS "TV" "Power"
+        BASICIRCODE "Send" 5 0 f 6c a ff
+        Delay 70000
+        BASICIRCODE 2 0 f for 2000
+    BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
+      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      list of 4
+        DBCODE
+        SPECIFICDBCODE 68 2 1f 15b
+        JUMPALIAS "DVD" "Discs"
+        KEYALIAS "TV" 8
+  page "More"
+    BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
+      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      list of 4
+        DBCODE
+        SPECIFICDBCODE 68 2 1f 15b
+        JUMPALIAS "DVD" "Discs"
+        KEYALIAS "TV" 8
+    BUTTON "" at 5,5 size 9x8 STANDARD 8 RIGHT CENTER 000000 000000 000000 000000 system 417
+    PANEL at 1,2 size 3x4 STANDARD 12 CENTER CENTER 000000 ffffff system 420
+      picture 2x2 AlphaTransparency f800f880 808080ff 08080801 f8fcf8fe
+device "TV" size 240x320 hidden false database 2 1f 15b
+  list of 4
+    BUTTONALIAS "TV" "Power"
+    BASICIRCODE "Send" 5 0 f 6c a ff
+    Delay 70000
+    BASICIRCODE 2 0 f for 2000
+  FIRMKEY 4 "Menu"
+    list of 1
+      BASICIRCODE "Send" 5 0 f 6c a ff
+  FIRMKEY 5 "Menu"
+  FIRMKEY 6
+  HARDKEY 8 function 7
+    list of 1
+      BASICIRCODE "Send" 5 0 f 6c a ff
+  HARDKEY 9 function 6
+  HARDKEY 25 system 401
+  HARDKEY 22
+  page "Main"
+    PANEL "Power" at 0,0 size 240x40 NONE 0 CENTER CENTER 0080ff ffff80
+      picture 3x2 NoTransparency f80000ff 00fc00ff 0000f8ff f8fcf8ff 1044a0ff 000000ff
+    BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff ffff80 000000 0080ff function 68
+      picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
+      picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
+      list of 4
+        BUTTONALIAS "TV" "Power"
+        BASICIRCODE "Send" 5 0 f 6c a ff
+        Delay 70000
+        BASICIRCODE 2 0 f for 2000
+    BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
+      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      list of 4
+        DBCODE
+        SPECIFICDBCODE 68 2 1f 15b
+        JUMPALIAS "DVD" "Discs"
+        KEYALIAS "TV" 8
+  page "More"
+    BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
+      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      list of 4
+        DBCODE
+        SPECIFICDBCODE 68 2 1f 15b
+        JUMPALIAS "DVD" "Discs"
+        KEYALIAS "TV" 8
+    BUTTON "" at 5,5 size 9x8 STANDARD 8 RIGHT CENTER 000000 000000 000000 000000 system 417
+    PANEL at 1,2 size 3x4 STANDARD 12 CENTER CENTER 000000 ffffff system 420
+      picture 2x2 AlphaTransparency f800f880 808080ff 08080801 f8fcf8fe
+device "DVD" size 2x3 hidden true database 2 1f 15b
+  HARDKEY 8 function 7
+    list of 1
+      BASICIRCODE "Send" 5 0 f 6c a ff
+  page "Discs"
+    BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff ffff80 000000 0080ff function 68
+      picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
+      picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
+      list of 4
+        BUTTONALIAS "TV" "Power"
+        BASICIRCODE "Send" 5 0 f 6c a ff
+        Delay 70000
+        BASICIRCODE 2 0 f for 2000
+    STATUSFIELD at 70,3 size 90x9 STANDARD 14 RIGHT CENTER 000000 0080ff TIMESTATUS system 100
+      picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
+      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+device "Spare" size 2x3 hidden false database 0 0 0
+device "System" size 240x320 hidden false database 0 0 0
+  HARDKEY 25 system 401
+records strings 13 lists 3 actions 8 bitmaps 4 items 6 keys 7 pages 3 databases 2

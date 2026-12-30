@@ -286,7 +286,7 @@ func (w *writer) record(r any, e *Element) {
 		setRef(w, e, "StopActionList", r.Stop, "ActionLists")
 	case *String:
 		if old, _ := unescape(e); !bytes.Equal(old, r.Raw.Value) {
-			w.value(e, "Value", escape(r.Raw.Value))
+			w.value(e, "Value", Escape(r.Raw.Value))
 		}
 	case *ActionList:
 		setRefs(w, e, "Action", r.Actions, "Actions")
@@ -471,7 +471,7 @@ func refID[T any, P recorder[T]](w *writer, r Ref[T], name string) int {
 	t.texts = append(t.texts, "")
 	switch target := any(r.Target).(type) {
 	case *String:
-		text = "<Value>" + escape(target.Raw.Value) + "</Value>"
+		text = "<Value>" + Escape(target.Raw.Value) + "</Value>"
 	case *ActionList:
 		text = w.eol
 		for _, a := range target.Actions {
@@ -555,8 +555,8 @@ func (f *File) oldText(parent *Element, name string) string {
 	return e.Text
 }
 
-// escape writes a string as real files do.
-func escape(raw []byte) string {
+// Escape writes a string as real files do.
+func Escape(raw []byte) string {
 	var out strings.Builder
 	for _, c := range raw {
 		if c == ' ' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' {

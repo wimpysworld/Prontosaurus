@@ -117,9 +117,32 @@ Prontosaurus saves the file only when both reads are the same. When the data doe
 
 ### What the file is
 
-The file holds the raw data of the remote, and it is for safe keeping. It is not a `.pcf` file. Prontosaurus cannot open it yet, and it cannot send it back to the remote. For a colour model, the window also shows the start address of the data.
+The file holds the raw data of the remote, and it is for safe keeping. It is not a `.pcf` file. Prontosaurus can [open a converted copy](#open-the-backup), but it cannot send anything to a Pronto NG. For a colour model, the window also shows the start address of the data.
 
 For a grey model, the last byte of the file is always `FF`. Prontosaurus writes it, as the Philips editor does, and does not read it from the remote.
+
+### Open the backup
+
+You do not need the remote or Linux for this.
+
+1. Select **Open** when the backup is complete, or choose **File › Open…** later and select the `.bin` file.
+2. Choose the model of your remote. The backup does not name it reliably, so Prontosaurus asks each time. You cannot change the model later.
+3. Choose **File › Save** and give the copy a name that ends in `.pcf`.
+
+Prontosaurus never changes the `.bin` file, and it does not save over it. Keep that file, because the copy can have less than the backup:
+
+- The copy leaves out the stored label, function and actions of disabled keys. The window tells you how many keys that are.
+- The pictures of a colour remote have fewer colours than the original artwork, because the remote stores them in this way.
+
+A backup does not open yet when its configuration has one of these parts:
+
+- a frame
+- a button with several states
+- a hidden item or a hidden page
+- an active timer
+- radio settings, such as a radio channel or an RF extender
+
+Other parts that Prontosaurus does not know also stop it. The window then names the part, and the backup is still good for safe keeping.
 
 ### When the backup stops
 

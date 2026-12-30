@@ -92,6 +92,7 @@ type menuLine struct{ top, start, end int }
 func (v *menu) show(items []menuItem, anchor image.Rectangle) {
 	v.set(items)
 	v.anchor, v.at, v.scroll = anchor, -1, 0
+	v.lines = v.lines[:0] // A tick can come before the next Build, with the pointer on a line that is gone.
 	v.entered, v.left = true, false
 	v.list.of, v.list.cursor = v, image.Pt(ebiten.CursorPosition())
 	v.list.explain(-1, image.Rectangle{})

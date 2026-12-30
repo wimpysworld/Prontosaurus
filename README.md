@@ -34,7 +34,8 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 - **Write scripts:** edit the scripts and script libraries in Professional files.
 - **Reuse your work:** copy devices or activities from another file, and import PNG images.
 - **Back up a Classic remote and write to it (experimental):** use a serial port or a USB to serial adapter with a TS1000, TSU2000, TSU6000, RU890, RU940 or RU970. Prontosaurus makes a backup before each write.
-- **Identify and back up a Pronto NG remote (experimental):** on Linux, connect it with its USB cable to see its model and the size of its configuration, and to save its raw data for safe keeping. Prontosaurus cannot open that file yet. Read [the effects on the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#back-up-a-pronto-ng-over-usb) first.
+- **Identify and back up a Pronto NG remote (experimental):** on Linux, connect it with its USB cable to see its model and the size of its configuration, and to save its raw data for safe keeping. Read [the effects on the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#back-up-a-pronto-ng-over-usb) first.
+- **Open a backup of a Pronto NG remote:** Prontosaurus converts the raw data (`.bin`) to a new `.pcf` configuration. [Some backups do not open yet](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#open-the-backup).
 - **Keep your file safe:** a file that you save without an edit stays identical, byte for byte. You can undo each edit, and a failed save leaves the last good file in place.
 
 <!-- tailor:social-stats:start -->
@@ -125,7 +126,7 @@ To build it yourself, see [Development](#development).
 ## What is not possible
 
 - Prontosaurus can write only to the six Classic models that use a serial cable. For each model that is not Classic, you need the file on your computer, and other software to load it.
-- Its backup of a Pronto NG model holds raw data. It is not a `.pcf` file, and Prontosaurus cannot open it or send it back to the remote. The backup works only on Linux, and only with the [firmware that we analysed](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#make-the-backup): `App. 3.6.7`, `3.9.8` and `3.9.12` for a grey screen, and `App. 3.8.11`, `3.8.14`, `3.8.16` and `3.8.17` for a colour screen.
+- It cannot send anything to a Pronto NG model, and this includes a backup. A backup of such a model holds raw data, and [some backups do not open yet](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#open-the-backup). The backup works only on Linux, and only with the [firmware that we analysed](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#make-the-backup): `App. 3.6.7`, `3.9.8` and `3.9.12` for a grey screen, and `App. 3.8.11`, `3.8.14`, `3.8.16` and `3.8.17` for a colour screen.
 - It cannot connect to a ProntoNEO, iPronto or Professional model.
 - It never runs or checks a script.
 - It cannot change a TSU9200 project.

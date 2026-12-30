@@ -1041,7 +1041,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdNew:
 		w.askModel(w.tools.boxes[toolNew])
 	case cmdOpen:
-		w.openFile(choose(configurations("Open a configuration").Load))
+		w.openFile(choose(configurations("Open a configuration", "bin").Load))
 	case cmdSave:
 		w.saveFile(false, func() {})
 	case cmdSaveAs:
