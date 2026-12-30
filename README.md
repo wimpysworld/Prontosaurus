@@ -125,7 +125,7 @@ To build it yourself, see [Development](#development).
 ## What is not possible
 
 - Prontosaurus can write only to the six Classic models that use a serial cable. For each model that is not Classic, you need the file on your computer, and other software to load it.
-- Its backup of a Pronto NG model holds raw data. It is not a `.pcf` file, and Prontosaurus cannot open it or send it back to the remote. The backup works only on Linux, and only with the [firmware that we analysed](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#make-the-backup): `App. 3.6.7`, `3.9.8` and `3.9.12` for a grey screen, and six versions from `App. 3.4.16` to `App. 3.8.17` for a colour screen.
+- Its backup of a Pronto NG model holds raw data. It is not a `.pcf` file, and Prontosaurus cannot open it or send it back to the remote. The backup works only on Linux, and only with the [firmware that we analysed](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#make-the-backup): `App. 3.6.7`, `3.9.8` and `3.9.12` for a grey screen, and `App. 3.8.11`, `3.8.14`, `3.8.16` and `3.8.17` for a colour screen.
 - It cannot connect to a ProntoNEO, iPronto or Professional model.
 - It never runs or checks a script.
 - It cannot change a TSU9200 project.

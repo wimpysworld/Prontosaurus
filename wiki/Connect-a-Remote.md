@@ -94,14 +94,14 @@ So charge the battery first, and do not take it out during the backup. Prontosau
 | Models | Firmware |
 | --- | --- |
 | TSU3000, TSU3500, RU950, RU960 (grey) | `App. 3.6.7`, `App. 3.9.8` or `App. 3.9.12` |
-| TSU7000, TSU7500, RU980, RU990 (colour) | `App. 3.4.16` with `Boot V4.21` |
-| | `App. 3.7.7` with `Boot V4.25` |
-| | `App. 3.8.11`, `App. 3.8.14` or `App. 3.8.16` with `Boot V4.30` |
+| TSU7000, TSU7500, RU980, RU990 (colour) | `App. 3.8.11`, `App. 3.8.14` or `App. 3.8.16` with `Boot V4.30` |
 | | `App. 3.8.17` with `Boot V4.31` |
 
 With `App. 3.6.7`, a TSU3500 can name itself TSU3000, and an RU960 can name itself RU950.
 
 Older firmware has another program for the read, and no Philips updater holds it. We cannot check it, so Prontosaurus refuses it.
+
+Prontosaurus also refuses `App. 3.4.16` and `App. 3.7.7` on a colour model. When a part of the memory is worn out, a backup can make the remote lose the next change that it stores.
 
 1. [Identify the remote](#identify-a-pronto-ng-over-usb), and check that the battery level is 2 or more.
 2. Do not let the computer go to sleep.
