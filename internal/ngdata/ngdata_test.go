@@ -57,7 +57,7 @@ func TestConvert(t *testing.T) {
 func TestDamaged(t *testing.T) {
 	const (
 		home, firstDevice = 0x22, 0x2a // In the root record.
-		database          = 0x424      // In a code from a database, in the grey example.
+		database          = 0x45c      // In a code from a database, in the grey example.
 	)
 	for name, damage := range map[string]func(data []byte){
 		"devices in a loop": func(data []byte) {
@@ -294,6 +294,36 @@ func dump(t *testing.T, f *pcf.File) string {
 		}
 		line("      picture %dx%d %s%s", size.X, size.Y, mode, pixels)
 	}
+	var item func(i *pcf.Item)
+	item = func(i *pcf.Item) {
+		if i.Kind == pcf.ItemFrame {
+			line("    FRAME of %d", len(i.Items))
+			for _, r := range i.Items {
+				item(r.Target)
+			}
+			return
+		}
+		colours := []pcf.Color{i.TextColor.Value, i.BGColor.Value}
+		if i.Kind == pcf.ItemButton {
+			colours = append(colours, i.TextColorPressed.Value, i.BGColorPressed.Value)
+		}
+		look := ""
+		for _, c := range colours {
+			look += fmt.Sprintf(" %02x%02x%02x", c.R, c.G, c.B)
+		}
+		if i.Status != "" {
+			look += " " + i.Status
+		}
+		line("    %s%s at %d,%d size %dx%d %s %d %s%s%s%s", i.Kind, label(i.Label.Target), i.Position.Value.X, i.Position.Value.Y,
+			i.Size.Value.Width, i.Size.Value.Height, i.Font.Value.Name, i.Font.Value.Size, i.TextAlignment.Value, look,
+			value(i.Element, "UDP_FunctionID", "function"), value(i.Element, "GID", "system"))
+		picture(i.BitmapNormal.Target)
+		picture(i.BitmapPressed.Target)
+		for _, b := range i.Bitmaps {
+			picture(b.Target)
+		}
+		actions("      ", i.ActionList.Target)
+	}
 	device := func(d *pcf.Device) {
 		line("device%s size %s hidden %t database %s", label(d.Name.Target),
 			strings.Join(strings.Fields(text(d.Element, "Dimension")), "x"), d.Hidden.Value, database(d.Settings.Target))
@@ -306,27 +336,7 @@ func dump(t *testing.T, f *pcf.File) string {
 		for p := d.FirstPage.Target; p != nil; p = p.Next.Target {
 			line("  page%s hidden %t", label(p.Name.Target), p.Hidden.Value)
 			for _, r := range p.Items {
-				i := r.Target
-				colours := []pcf.Color{i.TextColor.Value, i.BGColor.Value}
-				if i.Kind == pcf.ItemButton {
-					colours = append(colours, i.TextColorPressed.Value, i.BGColorPressed.Value)
-				}
-				look := ""
-				for _, c := range colours {
-					look += fmt.Sprintf(" %02x%02x%02x", c.R, c.G, c.B)
-				}
-				if i.Status != "" {
-					look += " " + i.Status
-				}
-				line("    %s%s at %d,%d size %dx%d %s %d %s%s%s%s", i.Kind, label(i.Label.Target), i.Position.Value.X, i.Position.Value.Y,
-					i.Size.Value.Width, i.Size.Value.Height, i.Font.Value.Name, i.Font.Value.Size, i.TextAlignment.Value, look,
-					value(i.Element, "UDP_FunctionID", "function"), value(i.Element, "GID", "system"))
-				picture(i.BitmapNormal.Target)
-				picture(i.BitmapPressed.Target)
-				for _, b := range i.Bitmaps {
-					picture(b.Target)
-				}
-				actions("      ", i.ActionList.Target)
+				item(r.Target)
 			}
 		}
 	}

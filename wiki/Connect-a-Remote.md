@@ -161,7 +161,6 @@ Prontosaurus never changes the `.bin` file, and it does not save over it. Keep t
 
 A backup does not open yet when its configuration has one of these parts:
 
-- a frame
 - a button with several states
 - a hidden item
 - an active timer
