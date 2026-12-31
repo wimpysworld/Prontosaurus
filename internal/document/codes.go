@@ -214,7 +214,12 @@ func (d *Document) codesIn(rows []Row) (codes []Code, all bool) {
 // share its records between many panels.
 func (d *Document) walk(rows []Row, visit func(at ActionPlace, owner string, s Step)) (all bool) {
 	examined, seen := 0, map[ID]bool{}
+	all = true
 	add := func(device, place, owner string, list ID, at Selection) {
+		if examined > maxExamined {
+			all = false
+			return
+		}
 		steps := d.format.steps(list)
 		examined += 1 + len(steps)
 		for i, s := range steps {
@@ -261,7 +266,7 @@ func (d *Document) walk(rows []Row, visit func(at ActionPlace, owner string, s S
 			add(device, r.Text+" › "+label(name), name, d.format.list(button, 0), at)
 		}
 	}
-	return true
+	return all
 }
 
 // SelectAction selects an action, and its button, key, device or timer. It
