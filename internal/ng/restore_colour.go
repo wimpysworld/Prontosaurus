@@ -60,9 +60,13 @@ var writeStarts = []uint32{0x01000000, 0x01004000}
 // writeMode permits the frames and the command of a write. Only Restore and Rescue
 // change it. The zero value permits nothing.
 type writeMode struct {
-	allowed    bool  // To send parkDown.
-	start, end int64 // The addresses that a frame can erase or write.
+	allowed    bool  // To send parkDown or dlcf.
+	start, end int64 // The addresses that a frame can erase, write or check.
 	last       time.Time
+
+	// The packed block of a grey remote, and how much of it went out.
+	block []byte
+	sent  int
 }
 
 // permits checks each address and size, because the remote does not.
@@ -172,7 +176,7 @@ func (r *Remote) writeColour(ctx context.Context, id *Identity, data []byte, pro
 // Before a write, it must come immediately before the first erase, on the same
 // device. The build keeps the erase from each other model, also in Rescue.
 func (r *Remote) writeStart(ctx context.Context) (int64, error) {
-	known := restorable[0] // The only colour remote.
+	known := known(Colour)
 	found, err := r.contact(ctx, known.loader)
 	if err != nil {
 		return 0, err
@@ -189,8 +193,17 @@ func (r *Remote) writeStart(ctx context.Context) (int64, error) {
 
 // step sends a frame of the write mode. It never sends a frame again.
 func (r *Remote) step(ctx context.Context, number byte, request []byte) ([]byte, error) {
-	if time.Since(r.write.last) > writePause {
+	longest := writePause
+	if r.family == Grey {
+		longest = greyPause
+	}
+	if time.Since(r.write.last) > longest {
 		return nil, errors.New("this computer paused too long during the write")
+	}
+	if r.family == Grey {
+		if err := pause(ctx, greyGap); err != nil {
+			return nil, err
+		}
 	}
 	data, err := r.exchange(ctx, number, request)
 	r.write.last = time.Now()
@@ -236,7 +249,7 @@ func (r *Remote) programColour(ctx context.Context, data []byte, progress func(s
 		progress(Sending, done, len(data))
 	}
 	r.log.Add("frames %02X sent %d bytes", frameWrite, len(data))
-	if err := r.checkSum(ctx, data); err != nil {
+	if err := r.checkSum(ctx, data, crc16); err != nil {
 		return err
 	}
 	if _, err := r.step(ctx, frameFinish, []byte(configName)); err != nil {
@@ -248,7 +261,7 @@ func (r *Remote) programColour(ctx context.Context, data []byte, progress func(s
 
 // checkSum compares the check sum of what the remote holds with that of the data.
 // The remote does not check the sum of a frame, so only this finds a damaged one.
-func (r *Remote) checkSum(ctx context.Context, data []byte) error {
+func (r *Remote) checkSum(ctx context.Context, data []byte, crc func(uint16, byte) uint16) error {
 	want := uint16(0xffff)
 	// The frame without data sets the sum back. Then it runs on from part to part.
 	for from, to := 0, 0; ; from, to = to, min(to+maxSum, len(data)) {
@@ -257,7 +270,7 @@ func (r *Remote) checkSum(ctx context.Context, data []byte) error {
 			request = number32(number32(nil, r.write.start+int64(from)), int64(to-from))
 		}
 		for _, b := range data[from:to] {
-			want = crc16(want, b)
+			want = crc(want, b)
 		}
 		reply, err := r.step(ctx, frameSum, request)
 		if err != nil {
@@ -271,6 +284,19 @@ func (r *Remote) checkSum(ctx context.Context, data []byte) error {
 			return nil
 		}
 	}
+}
+
+// readBackColour is the read of a driver.
+func (r *Remote) readBackColour(ctx context.Context, size int, received func(done int)) ([]byte, error) {
+	if err := r.park(ctx, parkUp); err != nil {
+		return nil, err
+	}
+	// The address of an empty remote can change with its first configuration.
+	start, err := r.writeStart(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.readColour(ctx, start, size, received)
 }
 
 // crc16 adds a byte to a CRC-CCITT with the low bit first.

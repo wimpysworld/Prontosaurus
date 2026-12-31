@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -17,12 +18,19 @@ const (
 	framePack    byte = 0x0c // A grey remote packs a block.
 	framePacked  byte = 0x0d // A part of the packed block.
 
-	// These are only for the write mode of a colour remote. See writeMode.
-	frameWrite  byte = 0x02 // Data for the remote.
+	// These are only for the write mode. See writeMode.
+	frameWrite byte = 0x02 // Data for the remote.
+	frameSum   byte = 0x05 // The check sum of what the remote holds.
+
+	// These are only for the write mode of a colour remote.
 	frameErased byte = 0x04 // The remote sends it after frameErase.
-	frameSum    byte = 0x05 // The check sum of what the remote holds.
 	frameErase  byte = 0x0e
 	frameFinish byte = 0x13 // The remote marks the new configuration as valid.
+
+	// These are only for the write mode of a grey remote.
+	frameLeave   byte = 0x03 // It restarts with the new configuration.
+	frameSetup   byte = 0x09 // The block size and the compression.
+	frameProgram byte = 0x0a // It unpacks the data of frameWrite into its flash.
 )
 
 const (
@@ -74,7 +82,11 @@ func (f Family) permitted(number byte, data []byte) bool {
 // sendFrame and send are the only functions that write to a remote. It refuses
 // each frame that is not permitted.
 func (r *Remote) sendFrame(number byte, data []byte) error {
-	if !r.family.permitted(number, data) && (r.family != Colour || !r.write.permits(number, data)) {
+	writes := r.write.permits
+	if r.family == Grey {
+		writes = r.write.permitsGrey
+	}
+	if !r.family.permitted(number, data) && !writes(number, data) {
 		return fmt.Errorf("ng: the frame %02X is not permitted for the %s family", number, r.family)
 	}
 	high, low := byte(len(data)>>8), byte(len(data)) //nolint:gosec // At most 4 + maxWrite.
@@ -118,6 +130,12 @@ func (r *Remote) receiveFrame(ctx context.Context, number byte) ([]byte, error) 
 	case frameErase:
 		limit = 10 * time.Second // The remote erases 32 blocks or more.
 	}
+	if r.family == Grey && r.write.allowed {
+		limit = greyLimit
+		if number == frameContact {
+			limit = greyAsk
+		}
+	}
 	var reply []byte
 	for deadline := time.Now().Add(limit); ; {
 		if err := ctx.Err(); err != nil {
@@ -155,7 +173,7 @@ func (r *Remote) receiveFrame(ctx context.Context, number byte) ([]byte, error) 
 // that has no end yet.
 func unpackFrame(family Family, number byte, reply []byte) (data []byte, complete bool, err error) {
 	switch number {
-	case frameWrite, frameFinish:
+	case frameWrite, frameFinish, frameLeave, frameProgram:
 		if len(reply) == 1 && reply[0] == frameByte {
 			return nil, true, nil
 		}
@@ -186,6 +204,15 @@ func unpackFrame(family Family, number byte, reply []byte) (data []byte, complet
 		return nil, false, errFrame
 	}
 	end := frameHead + size
+	if number == frameSum && family == Grey { // Another frameByte follows.
+		if len(reply) < end+3 {
+			return nil, false, nil
+		}
+		if reply[end+2] != frameByte {
+			return nil, false, errFrame
+		}
+		reply = slices.Delete(reply, end+2, end+3)
+	}
 	switch {
 	case len(reply) < end+2:
 		return nil, false, nil

@@ -45,11 +45,13 @@ var (
 var ErrStarted = errors.New("the remote started, so it needs no rescue")
 
 // UncertainError tells that the write failed after the erase started, so the
-// remote can be without a usable configuration.
+// remote can be without a usable configuration. The way out is a new Restore. When
+// a grey remote does not answer any more, no other one is known.
 type UncertainError struct {
 	Err error
 	// Silent tells that the remote is connected, but did not report its start, and
-	// did not answer after that.
+	// did not answer after that. Rescue can help then. It is never true for a grey
+	// remote, which has no Rescue.
 	Silent bool
 }
 
@@ -71,6 +73,7 @@ type Target struct {
 // Restorable is a remote that Restore accepts.
 type Restorable struct {
 	Model, Firmware, Boot string
+	family                Family // Each one has one entry.
 	loader                uint32 // In the reply to frameContact.
 	build                 string // The same. It also tells the model.
 }
@@ -78,7 +81,14 @@ type Restorable struct {
 // restorable has each remote whose write was tested, with its own firmware in an
 // emulator.
 var restorable = []Restorable{
-	{"RU980", "App. 3.8.17", "Boot V4.31", 431, "RU980 Mar  6 2007 17:35:25"},
+	{"RU980", "App. 3.8.17", "Boot V4.31", Colour, 431, "RU980 Mar  6 2007 17:35:25"},
+	// A grey remote does not report its boot loader.
+	{"RU960", "App. 3.9.8", "", Grey, 431, "RU960 Nov  3 2005 16:21:12"},
+}
+
+// known returns the entry of a family.
+func known(f Family) Restorable {
+	return restorable[slices.IndexFunc(restorable, func(known Restorable) bool { return known.family == f })]
 }
 
 // Restorables returns the remotes that Restore accepts.
@@ -89,9 +99,10 @@ const (
 	// go away for some seconds, and come back as a new device.
 	reachTime  = 30 * time.Second
 	reachPause = time.Second
-	// readPause is before a second read of the new configuration. The remote can
-	// still be busy when the first one fails.
-	readPause = 5 * time.Second
+	// startPause is without a byte while a grey remote restarts, as in the Philips
+	// editor. It is also before a second read of the new configuration, because
+	// the remote can still be busy when the first one fails.
+	startPause = 8 * time.Second
 )
 
 // driver has the steps of Restore that depend on the family.
@@ -103,11 +114,14 @@ type driver struct {
 	// returns what a read must give now. Its error is an UncertainError from the
 	// first erase on.
 	write func(r *Remote, ctx context.Context, id *Identity, data []byte, progress func(s Stage, done, total int)) (want []byte, err error)
+	// read starts the read mode, and returns so many bytes of the configuration.
+	read func(r *Remote, ctx context.Context, size int, received func(done int)) ([]byte, error)
 }
 
 // drivers has each family that CanRestore can accept.
 var drivers = map[Family]driver{
-	Colour: {checkColour, (*Remote).writeColour},
+	Colour: {checkColour, (*Remote).writeColour, (*Remote).readBackColour},
+	Grey:   {checkGrey, (*Remote).writeGrey, (*Remote).readBackGrey},
 }
 
 // CanRestore returns the error that stops Restore for a remote, or nil. It is a
@@ -117,8 +131,9 @@ func (id *Identity) CanRestore() error {
 	switch {
 	case at < 0:
 		return &VersionError{strings.TrimSpace(id.Firmware + " of a " + id.Model)}
-	case id.Size < 0:
-		return errors.New("ng: a write needs the size of the configuration in the remote")
+	case id.Size < 0, id.Family == Grey && (id.Size == 0 || id.Largest != maxRU):
+		// A grey remote erases as much as this size tells, also its calibration.
+		return errors.New("ng: a write needs the correct size of the configuration in the remote")
 	case id.Firmware != restorable[at].Firmware:
 		return &VersionError{id.Firmware}
 	case id.Boot != restorable[at].Boot:
@@ -137,7 +152,7 @@ func (id *Identity) CanRestore() error {
 //
 // Restore calls progress at the start of each stage and after each part, with the
 // total 0 when it is not known. That function must return at once, because a pause
-// of 2 s ends the write.
+// of 0.3 s ends the write.
 //
 // It returns the path of the backup, also with an error. It is empty when there is
 // no backup. A FormError of Backup stops Restore before the erase, and the path is
@@ -195,11 +210,11 @@ func saveOld(ctx context.Context, open func() (*Remote, error), data []byte, pro
 	if err := drivers[id.Family].check(id, data); err != nil {
 		return nil, "", err
 	}
-	path, yes := confirm(Target{Identity: id, NewSize: len(data), Empty: id.Size == 0})
+	path, yes := confirm(Target{Identity: id, NewSize: len(data), Empty: id.empty()})
 	if !yes {
 		return nil, "", ErrDeclined
 	}
-	if id.Size == 0 {
+	if id.empty() {
 		return id, "", nil
 	}
 	progress(BackingUp, 0, 0)
@@ -212,11 +227,25 @@ func saveOld(ctx context.Context, open func() (*Remote, error), data []byte, pro
 	if err != nil {
 		return nil, "", err
 	}
+	if r.build != known(id.Family).build {
+		return nil, path, &VersionError{r.build}
+	}
 	return id, path, nil
+}
+
+// empty tells that the remote has no configuration. The size of a grey remote
+// counts the byte that Backup adds.
+func (id *Identity) empty() bool {
+	return id.Size == 0 || id.Family == Grey && id.Size == 1
 }
 
 // replace finds the remote again, and writes only when it is still as id tells.
 func replace(ctx context.Context, open func() (*Remote, error), id *Identity, data []byte, progress func(s Stage, done, total int)) ([]byte, error) {
+	if id.Family == Grey && !id.empty() { // It restarts after the backup.
+		if err := pause(ctx, startPause); err != nil {
+			return nil, err
+		}
+	}
 	r, now, err := reach(ctx, open)
 	if err != nil {
 		return nil, err
@@ -275,7 +304,7 @@ func compareTwice(ctx context.Context, open func() (*Remote, error), want []byte
 		return nil
 	}
 	log.Add("the first comparison failed: %v", err)
-	if err := pause(ctx, readPause); err != nil {
+	if err := pause(ctx, startPause); err != nil {
 		return err
 	}
 	if err = compare(ctx, open, want, progress); err != nil {
@@ -294,18 +323,13 @@ func compare(ctx context.Context, open func() (*Remote, error), want []byte, pro
 	if err := id.CanBackUp(); err != nil { // Such as a remote without a configuration.
 		return err
 	}
+	if id.Family == Grey && id.Size != int64(len(want)+1) { // It counts the byte that Backup adds.
+		return errors.New("the remote reports another size than that of the data")
+	}
 	if err := pause(ctx, restTime); err != nil {
 		return err
 	}
-	if err := r.park(ctx, parkUp); err != nil {
-		return err
-	}
-	// The address of an empty remote can change with its first configuration.
-	start, err := r.writeStart(ctx)
-	if err != nil {
-		return err
-	}
-	data, err := r.readColour(ctx, start, len(want), func(done int) { progress(Comparing, done, len(want)) })
+	data, err := drivers[id.Family].read(r, ctx, len(want), func(done int) { progress(Comparing, done, len(want)) })
 	if err != nil {
 		return err
 	}

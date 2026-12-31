@@ -105,7 +105,7 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - choose infrared or an RF extender for each device, and change the RF channel
 - copy devices from a `.ccf` file
 - open a raw backup (`.bin`) of a Pronto NG remote as a new `.pcf` configuration, with [some limits](Connect-a-Remote#open-the-backup)
-- on Linux, [write a file for the RU980](Connect-a-Remote#write-to-a-pronto-ng-over-usb) to the remote over USB. This is experimental, and nobody has tried it with a real remote
+- on Linux, [write a file for the RU960 or RU980](Connect-a-Remote#write-to-a-pronto-ng-over-usb) to the remote over USB. This is experimental, and nobody has tried it with a real remote
 
 <details>
 <summary>Limits of Pronto NG files</summary>
