@@ -2,6 +2,7 @@ package ngdata
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"image"
 	"image/color"
 	"slices"
@@ -50,12 +51,12 @@ func (e *encoder) item(i *pcf.Item) spot {
 	switch i.Kind {
 	case pcf.ItemPanel:
 		if len(i.Bitmaps) > 0 {
-			links[l.image] = e.picture(i.Bitmaps[0])
+			links[l.image] = e.picture(i.Bitmaps[0], e.clearing(i.Bitmaps[0]))
 		}
-		links[l.label] = e.text(i.Label, false)
+		links[l.label] = e.text(i.Label)
 	case pcf.ItemStatus:
 		for _, b := range i.Bitmaps {
-			images = append(images, e.picture(b))
+			images = append(images, e.picture(b, e.clearing(b)))
 		}
 		if len(images) > 0xff {
 			e.refuse("a status field with more than 255 images")
@@ -68,10 +69,20 @@ func (e *encoder) item(i *pcf.Item) spot {
 	case pcf.ItemButton:
 		e.setColours(r, 2, i.TextColorPressed.Value, i.BGColorPressed.Value)
 		r[l.function] = byte(e.number(content, "UDP_FunctionID", 16, 8)) //nolint:gosec // The number of bits limits it.
-		links[l.label] = e.text(i.Label, false)
-		images = []any{e.picture(i.BitmapNormal), e.picture(i.BitmapPressed)}
+		links[l.label] = e.text(i.Label)
+		normal, pressed := e.clearing(i.BitmapNormal), e.clearing(i.BitmapPressed)
+		if !e.grey { // The colour editor has one transparency for the two images.
+			if i.BitmapNormal.Target == nil {
+				normal.mode = "AlphaTransparency"
+			}
+			if normal.mode == "NoTransparency" && i.BitmapPressed.Target != nil {
+				normal = pressed
+			}
+			pressed = normal
+		}
+		images = []any{e.picture(i.BitmapNormal, normal), e.picture(i.BitmapPressed, pressed)}
 		if list := target(e, i.ActionList); !i.System {
-			links[l.target] = e.list(i.ActionList, false)
+			links[l.target] = e.list(i.ActionList)
 		} else if list != nil && len(list.Actions) > 0 {
 			e.refuse("a button with a system function and actions")
 		}
@@ -140,22 +151,70 @@ func greys(count int) []shade {
 	return list
 }
 
-// picture adds an image. The form with the fewest bits that holds its colours is the
-// choice of the Philips converter.
-func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
+const pngStart = "\x89PNG"
+
+// clearing tells which pixels of an image are transparent.
+type clearing struct {
+	mode  string
+	level int // For TransparentColorIndex.
+}
+
+func (e *encoder) clearing(ref pcf.Ref[pcf.Bitmap]) clearing {
+	b := target(e, ref)
+	if b == nil {
+		return clearing{}
+	}
+	c := clearing{mode: b.Transparency}
+	if c.mode == "TransparentColorIndex" {
+		c.level = e.number(b.Element, c.mode, 10, 4)
+	}
+	return c
+}
+
+// look is an image file, as its member or its sum, with a transparency.
+type look struct {
+	file any
+	clearing
+}
+
+// picture adds an image. The editors merge the images with an equal file and an equal
+// transparency.
+func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap], c clearing) spot {
 	b := target(e, ref)
 	if b == nil || e.err != nil {
 		return spot{}
 	}
-	if at, ok := e.spots[b]; ok {
-		return at
+	if b.Member == nil {
+		e.refuse("an image that Prontosaurus cannot read")
+		return spot{}
+	}
+	at, ok := e.images[look{b.Member, c}] // Most images have many users, and need no new sum.
+	if !ok {
+		same := look{sha256.Sum256(b.Member.Data), c}
+		if at, ok = e.images[same]; !ok {
+			at = e.pixmap(b, c)
+			e.images[same] = at
+		}
+		e.images[look{b.Member, c}] = at
+	}
+	e.spots[b] = at
+	return at
+}
+
+// pixmap adds the data of an image. The form with the fewest bits that holds its colours
+// is the choice of the Philips converter.
+func (e *encoder) pixmap(b *pcf.Bitmap, c clearing) spot {
+	// The colour editor does not use the alpha setting for a BMP image,
+	// but does not merge the image with one without it.
+	if !e.grey && c.mode == "AlphaTransparency" && !bytes.HasPrefix(b.Member.Data, []byte(pngStart)) {
+		c.mode = "NoTransparency"
 	}
 	img, err := b.Image()
 	if err != nil {
 		e.refuse("an image that Prontosaurus cannot read")
 		return spot{}
 	}
-	size, alpha := img.Bounds().Size(), b.Transparency == "AlphaTransparency"
+	size, alpha := img.Bounds().Size(), c.mode == "AlphaTransparency"
 	// Many records can share one image file. The last term is for the headers.
 	if e.pixels += 4*size.X*size.Y + 2048; e.pixels > archive.MaxTotalSize-archive.MaxXMLSize {
 		e.refuse("too many or too large images")
@@ -168,9 +227,9 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 			pixels, solid = append(pixels, c), solid && c.A == 0xff
 		}
 	}
-	corner := b.Transparency == "UpperLeftTransparency"
+	corner := c.mode == "UpperLeftTransparency"
 	// The converter keeps the alpha values of a PNG image also with these settings.
-	kept := !e.grey && (corner || b.Transparency == "NoTransparency") && bytes.HasPrefix(b.Member.Data, []byte("\x89PNG"))
+	kept := !e.grey && (corner || c.mode == "NoTransparency") && bytes.HasPrefix(b.Member.Data, []byte(pngStart))
 	alpha = alpha || kept
 	if !solid && !alpha || alpha && e.grey {
 		e.refuse("an image with an unknown transparency")
@@ -183,12 +242,12 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 	palette, indexes := reduce(img, pixels)
 	reduced := false
 	hidden := -1 // The transparent level of the 16 greys.
-	if b.Transparency == "TransparentColorIndex" {
+	if c.mode == "TransparentColorIndex" {
 		if !e.grey {
 			e.refuse("an image with an unknown transparency")
 			return spot{}
 		}
-		hidden = e.number(b.Element, "TransparentColorIndex", 10, 4)
+		hidden = c.level
 	}
 	bits := 0
 	for _, form := range []int{1, 2, 4} {
@@ -285,8 +344,7 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 		}
 		r = append(r, c.R, c.G, c.B, c.A)
 	}
-	e.spots[b] = e.put(imageBlock, append(r, rows...), nil)
-	return e.spots[b]
+	return e.put(imageBlock, append(r, rows...), nil)
 }
 
 // reduce returns the palette of an image with at most 256 colours, and the index of

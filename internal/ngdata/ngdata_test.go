@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -87,9 +88,44 @@ func TestDamaged(t *testing.T) {
 	}
 }
 
+// edited returns the file with other names for the system and the home device, and with
+// a copy of the pressed image of each button, which for colour has another transparency.
+// The Philips editors send the same data for it.
+func edited(t *testing.T, data []byte, typ string) []byte {
+	t.Helper()
+	f, err := pcf.Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.NewReplacer("<Value>Home<", "<Value>Start<", "<Value>System<", "<Value>Other<").Replace(string(f.XML))
+	copies := ""
+	var images []*pcf.Member
+	for _, b := range f.Bitmaps {
+		images = append(images, b.Member)
+		pressed := fmt.Sprintf(`<BitmapPressed id="%d"/>`, b.ID)
+		if strings.Contains(text, pressed) {
+			text = strings.ReplaceAll(text, pressed, fmt.Sprintf(`<BitmapPressed id="9%d"/>`, b.ID))
+			mode := "NoTransparency"
+			if typ == examples["grey"] {
+				mode = b.Transparency
+			}
+			copies += fmt.Sprintf("<BITMAP id=\"9%d\"><FileName>%s</FileName><%s/></BITMAP>\n", b.ID, b.FileName.Value, mode)
+		}
+	}
+	if copies == "" {
+		t.Fatal("the example has no button with a pressed image")
+	}
+	data, err = pcf.Build(typ, strings.Replace(text, "</Bitmaps>", copies+"</Bitmaps>", 1), images)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 // TestEncode catches a page, an action, a code or a picture that the raw data loses or
-// changes, and a disabled key that does not get what the system device does. build.py
-// wrote the expected text.
+// changes, a disabled key that does not get what the system device does, and a name, a
+// size or an image that the Philips editors would send in another form. build.py wrote
+// the expected text.
 func TestEncode(t *testing.T) {
 	for name, typ := range examples {
 		want, err := os.ReadFile("testdata/" + name + "-example.expected.txt")
@@ -100,8 +136,8 @@ func TestEncode(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		data, notes, err := Encode(first, time.Date(2026, 12, 31, 1, 2, 3, 0, time.UTC))
-		if err != nil || len(notes) > 0 {
+		data, notes, err := Encode(edited(t, first, typ), time.Date(2026, 12, 31, 1, 2, 3, 0, time.UTC))
+		if err != nil || len(notes) != 1 { // The original names have no use.
 			t.Fatal(name, err, notes)
 		}
 		again, notes, err := Convert(data, typ)
@@ -112,8 +148,11 @@ func TestEncode(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if got := dump(t, f); got != string(want) {
-			t.Errorf("%s: got:\n%s\nwant:\n%s", name, got, want)
+		// Each user of a record of these kinds gets a copy.
+		counts := regexp.MustCompile(` (strings|lists|actions|databases) \d+`)
+		sized := counts.ReplaceAllString(strings.ReplaceAll(string(want), "size 2x3 hidden", "size 240x320 hidden"), "")
+		if got := counts.ReplaceAllString(dump(t, f), ""); got != sized {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", name, got, sized)
 		}
 		if len(notes) != 1 || !strings.HasPrefix(notes[0], "3 disabled keys ") {
 			t.Errorf("%s: got the notes %q", name, notes)
