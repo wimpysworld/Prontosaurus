@@ -81,6 +81,8 @@ func (f *ng) outline() *panel.Outline {
 		return panel.TSU501Remote
 	case f.neo():
 		return panel.NEORemote
+	case !f.file.Variant.Grey():
+		return panel.NGColorRemote
 	}
 	return panel.NGRemote
 }

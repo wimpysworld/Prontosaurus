@@ -7,7 +7,8 @@ The photos below are only references for measurement. Never trace one, and never
 | Drawing | Models | Published size, in mm | Source |
 | --- | --- | --- | --- |
 | `GreyRemote` | TS1000, TSU2000, RU890, RU940 | RU940: 92 x 138, screen 58 x 77. TSU2000: 89 wide at the top and 71 at the bottom | [Photo 4 of the TSU2000](https://www.remotecentral.com/tsu2000/photo4.htm), [review of the TSU2000](https://www.remotecentral.com/tsu2000/index2.htm), [leaflet of the RU940](https://www.manualslib.com/manual/129196/Philips-Pronto-Sbcru940.html) |
-| `NGRemote` | TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980, RU990 | TSU3500, TSU7500, RU960 and RU990: 92.4 x 154.2. TSU7000: 92 x 156, screen 59 x 79 | [Photo 1 of the TSU3000](https://www.remotecentral.com/tsu3000/photo01.htm), [review of the TSU7000](https://www.remotecentral.com/tsu7000/index2.htm), [guide of the TSU3500 and RU960](https://www.documents.philips.com/assets/20231206/8d910a13a0c2490ebea1b0d000a87a76.pdf), [guide of the TSU7500 and RU990](https://www.documents.philips.com/assets/20231122/3fd44174a89e449d9f56b0c20121e5e8.pdf), [press photo of the TSU7500](https://www.remotecentral.com/news/photo/65.html) |
+| `NGRemote` | TSU3000, TSU3500, RU950, RU960 | TSU3500 and RU960: 92.4 x 154.2 | [Photo 1 of the TSU3000](https://www.remotecentral.com/tsu3000/photo01.htm), [guide of the TSU3500 and RU960](https://www.documents.philips.com/assets/20231206/8d910a13a0c2490ebea1b0d000a87a76.pdf), and the photos of the frame below |
+| `NGColorRemote` | TSU7000, TSU7500, RU980, RU990 | TSU7500 and RU990: 92.4 x 154.2. TSU7000: 92 x 156, screen 59 x 79 | The drawing of `NGRemote`, [review of the TSU7000](https://www.remotecentral.com/tsu7000/index2.htm), [guide of the TSU7500 and RU990](https://www.documents.philips.com/assets/20231122/3fd44174a89e449d9f56b0c20121e5e8.pdf), [press photo of the TSU7500](https://www.remotecentral.com/news/photo/65.html), and the photos of the frame below |
 | `ColorRemote` | TSU6000, RU970 | TSU6000: 92 x 140, screen 56 x 74. RU970: 94 x 141 | [Photo 18 of the TSU6000](https://www.remotecentral.com/prontopro/photo18.htm), [review of the TSU6000](https://www.remotecentral.com/prontopro/index2.htm), [leaflet of the RU970](https://archive.org/details/manualsbase-id-459037) |
 | `ProfessionalRemote`, type `9300` | TSU9300 | 60 x 215, screen 2.8 inch, so 42.7 x 56.9 | [Photos of the remotes](http://onlyoneremote.com/remote_models.html), [manual of the TSU9300](https://files.remotecentral.com/view/2512-4392-1/pronto_tsu9300_manual.html) |
 | `ProfessionalRemote`, type `9400` | TSU9400 | 78 x 199.3, screen 3.5 inch, so 53.3 x 71.1 | The same photos, [guide of the TSU9400](https://www.documents.philips.com/assets/20231118/0865ac6765384c25a0adb0be012a17df.pdf) |
@@ -36,6 +37,31 @@ The photos are at an angle. We moved the four corners of the screen to a rectang
 - The cursor of a Pronto NG is one pad. The drawing divides it into four keys, because each direction has its own actions.
 - The TSU7500 and the RU990 have the body of the TSU7000. One guide describes both models with one figure and one size, and the guide of the TSU3500 gives the same size. We compared the press photo of the TSU7500 with [photo 15 of the TSU7000](https://www.remotecentral.com/tsu7000/photo15.htm), with the silver ring around the screen as the measure. The opening of the screen, the firm keys and the keys on the right edge are at the same places, within 1 percent of the height of the ring. The press photo is not a measure for the screen, because its picture fills the whole opening.
 - The manual of the TSU3000 puts the volume keys above the channel keys. The photo of a TSU3000 shows `CH` above the keys and `VOL` below them, as on the TSU7000, so the drawing follows the photo.
+
+### The frame of the screen of a Pronto NG
+
+`NGColorRemote` is `NGRemote` with a lower top of the frame around the screen. A colour screen is nearer to the top of its frame than a grey screen.
+
+On each photo, we moved the four corners of the opening of the screen to a rectangle. We then measured from the top of the frame to the top of the picture on the screen. The scale of a colour photo comes from its picture, which is 320 native pixels high in an opening of about 331. A grey screen shows no edge of its picture. Its scale comes from the height of the frame, which is the same on both bodies within 1 percent on the two press photos.
+
+| Model | Photo | Top of the frame above the screen, in native pixels | Top of the frame in the drawing |
+| --- | --- | --- | --- |
+| TSU3000 | [Photo 1](https://www.remotecentral.com/tsu3000/photo01.htm) and [photo 13](https://www.remotecentral.com/tsu3000/photo13.htm) | 64 and 64 | Measured 42 and 42, drawn 46 |
+| TSU3500 | [Press photo](https://www.remotecentral.com/news/photo/64.html) | 61 | Measured 45, drawn 46 |
+| TSU7000 | [Photo 15](https://www.remotecentral.com/tsu7000/photo15.htm), [photo 2](https://www.remotecentral.com/tsu7000/photo02.htm) and [photo 11](https://www.remotecentral.com/tsu7000/photo11.htm) | 47, 50 and 54 | Measured 59, 56 and 52, drawn 59 |
+| TSU7500 | [Press photo](https://www.remotecentral.com/news/photo/65.html) | 46 | Measured 60, drawn 59 |
+| RU950 | No usable photo | Not measured | 46, as the TSU3000 |
+| RU960 | No usable photo | Not measured | 46, as the TSU3500 |
+| RU980 | No usable photo | Not measured | 59, as the TSU7000 |
+| RU990 | No usable photo | Not measured | 59, as the TSU7500 |
+
+- The error of a measurement is about 4 native pixels, which is 0.6 percent of the height of the body. The three photos of the TSU7000 differ by 7 pixels.
+- The drawing of the colour models follows photo 15, because it is the photo that is nearest to a view from the front. The screen is below its opening, so a view from the bottom end moves the picture down in the opening. The black edge above the picture is about 3 native pixels wider than the edge below it on photo 15, 9 on photo 2 and at least 12 on photo 11.
+- The grey models keep their frame, because the difference of 1 to 4 pixels is not more than the error.
+- A press photo has a picture in place of the screen, which fills the whole opening. The opening is about 3 native pixels above the picture of a grey screen, and about 6 above the picture of a colour screen, so the table adds these to the measurement.
+- We found no photo of an RU950 or an RU980 that we could measure. The [review of the TSU3000](https://www.remotecentral.com/tsu3000/index2.htm) and the [review of the TSU7000](https://www.remotecentral.com/tsu7000/index2.htm) say that the European model differs only in its radio frequency, its code database and its default configuration.
+- One guide is for the TSU3500 and the RU960, and one guide is for the TSU7500 and the RU990. The pictures in the reviews of the [RU960](https://www.lesnumeriques.com/telecommande-universelle/philips-pronto-ru960-p1111/test.html) and the [RU990](https://www.lesnumeriques.com/telecommande-universelle/philips-pronto-ru990-p1110/test.html) are too coarse to measure. They show the frame of the TSU3500 and the ring of the TSU7500.
+- On the photos of the TSU7000, the body, the keys on the right edge and the cursor are also about 15 native pixels lower against the screen than in the drawing. The frame, these keys and the body agree with the TSU3000, so the colour screen is higher in the same body. The drawing moves only the top of the frame. On the corrected photo 15, the top of the frame is at 7.4 percent of the height of the body, and in the drawing it is at 9.3 percent.
 
 ## ProntoNEO, iPronto and TSU9200
 
