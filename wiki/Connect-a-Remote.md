@@ -1,13 +1,13 @@
-Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it. On Linux, you can also identify a Pronto NG over USB, back up its raw data, and send such a backup to an RU980.
+Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it. On Linux, you can also identify a Pronto NG over USB, back up its raw data, and send such a backup or an edited `.pcf` file to an RU980.
 
 > [!IMPORTANT]
 > These functions are experimental, and only [some models](#which-remotes-have-passed-a-test) have passed a test. **Identify** only reads. **Back Up** only reads too, but on a Pronto NG the read has [effects that you must know](#what-the-backup-does-to-the-remote). **Write** and **Restore** replace the whole configuration, and a write that fails can leave the remote without a usable one.
 
 ## Which remotes it is made for
 
-**Identify**, **Back Up** and **Write** are made for the six Classic models: TS1000, TSU2000, TSU6000, RU890, RU940 and RU970. The published description of their protocol comes from one RU890.
+**Identify**, **Back Up** and **Write** over a serial cable are made for the six Classic models: TS1000, TSU2000, TSU6000, RU890, RU940 and RU970. The published description of their protocol comes from one RU890.
 
-On Linux, **Identify** and **Back Up** are also made for the eight Pronto NG models with USB: TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and RU990. **Restore** is made only for an RU980 with one firmware version, and it has not passed a test with a real remote. Prontosaurus cannot send an edited configuration to a Pronto NG. See [Identify a Pronto NG over USB](#identify-a-pronto-ng-over-usb), [Back up a Pronto NG over USB](#back-up-a-pronto-ng-over-usb) and [Restore a Pronto NG over USB](#restore-a-pronto-ng-over-usb).
+On Linux, **Identify** and **Back Up** are also made for the eight Pronto NG models with USB: TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and RU990. **Restore** and **Write** over USB are made only for an RU980 with one firmware version, and they have not passed a test with a real remote. See [Identify a Pronto NG over USB](#identify-a-pronto-ng-over-usb), [Back up a Pronto NG over USB](#back-up-a-pronto-ng-over-usb), [Restore a Pronto NG over USB](#restore-a-pronto-ng-over-usb) and [Write to a Pronto NG over USB](#write-to-a-pronto-ng-over-usb).
 
 The other models do not work:
 
@@ -21,7 +21,7 @@ The other models do not work:
 | RU940 | **Identify**, **Back Up**, and **Write**, first with a built-in example and then with the backup |
 | RU960, RU980, TSU7000 | **Identify** and **Back Up** |
 
-Nobody has tested the other models with a real remote. Nobody has written an edited file to a remote, or used **Send Again…** or **Restore the Backup…** with one. Nobody has used **Restore…** or **Clear Configuration** with a real Pronto NG.
+Nobody has tested the other models with a real remote. Nobody has written an edited file to a remote, or used **Send Again…** or **Restore the Backup…** with one. Nobody has used **Restore…**, **Write…** or **Clear Configuration** with a real Pronto NG.
 
 ## Before you start with a Classic remote
 
@@ -49,7 +49,7 @@ When the copy stops or is damaged, Prontosaurus tries again, three times at most
 
 First identify the remote and back it up. When both work, try a write.
 
-1. Open the configuration for this remote and save your changes. **Remote › Write…** is off while the file has changes, or when it is not a Classic file.
+1. Open the configuration for this remote and save your changes. **Remote › Write…** is off while the file has changes. For a `.pcf` file, see [Write to a Pronto NG over USB](#write-to-a-pronto-ng-over-usb).
 2. Put new batteries in the remote, or charge it. Do not let the computer go to sleep.
 3. Choose **Remote › Write…**, then choose the port and the model.
 4. Select **Continue…**. Prontosaurus asks the remote what it holds, and changes nothing.
@@ -142,7 +142,7 @@ Prontosaurus saves the file only when both reads are the same. When the data doe
 
 ### What the file is
 
-The file holds the raw data of the remote, and it is for safe keeping. It is not a `.pcf` file. Prontosaurus can [open a converted copy](#open-the-backup), but it cannot send that copy to a Pronto NG. It can send the `.bin` file itself to [some remotes](#restore-a-pronto-ng-over-usb). For a colour model, the window also shows the start address of the data.
+The file holds the raw data of the remote, and it is for safe keeping. It is not a `.pcf` file. Prontosaurus can [open a converted copy](#open-the-backup). It can send the `.bin` file itself to [some remotes](#restore-a-pronto-ng-over-usb). For a colour model, the window also shows the start address of the data.
 
 For a grey model, the last byte of the file is always `FF`. Prontosaurus writes it, as the Philips editor does, and does not read it from the remote.
 
@@ -218,9 +218,34 @@ For a colour model that gives no answer, the window also shows **Remote Does Not
 4. Select **Start Countdown**, and wait 20 seconds. Do not touch the remote. If the remote starts, select **Cancel**, because it needs no clearing.
 5. Select **Clear Configuration**.
 6. Take the battery out, then put it back. Wait until the remote has started.
-7. Select **Restore…** to send the backup.
+7. Select **Restore…** to send the backup. After a [write](#write-to-a-pronto-ng-over-usb), the button is **Send Again…**, and it sends the file.
 
-When the window says that the remote started, nothing was erased. Leave out step 6, and select **Restore…**.
+When the window says that the remote started, nothing was erased. Leave out step 6, and continue with step 7.
+
+## Write to a Pronto NG over USB
+
+> [!WARNING]
+> **Write** replaces the whole configuration in the remote. It is experimental, and nobody has written an edited file to a real Pronto NG. A write that fails can leave the remote without a usable configuration.
+
+As your first write, [restore](#restore-a-pronto-ng-over-usb) a backup of your own remote. When that works, try an edited file.
+
+This needs Linux, the USB cable of the remote, and a `.pcf` file for the RU980. It accepts only an RU980 with `App. 3.8.17` and `Boot V4.31`. For a file for another Pronto NG model, **Remote › Write…** is off.
+
+1. Open the file and save your changes. **Remote › Write…** is off while the file has changes.
+2. Charge the battery, and leave it in until the end. Do not let the computer go to sleep.
+3. Turn the remote on and connect its USB cable. Disconnect each other Pronto NG.
+4. Choose **Remote › Write…**. Prontosaurus converts the file to the raw data of the remote. When it cannot convert a part, it names the reason and sends nothing.
+5. Choose the remote and select **Continue…**. Prontosaurus checks the remote, and changes nothing. It refuses a file for another model.
+6. Check the model, the firmware, the battery and both sizes. When the conversion changes something, select **Show detail** to read what. An image can lose colours, for example.
+7. Select **Write**. Prontosaurus first backs up the remote with two reads, and you cannot turn this off. A remote without a configuration has no backup.
+8. Wait for the result. You can cancel until the erase starts. After that, do not touch the battery, the cable, the remote or the computer.
+9. When the write is complete, check the clock of the remote.
+
+The question also tells you when the file lacks pages that the remote needs at its start. Without a page in the home device, the remote starts with a blank screen. Without system pages, it shows no status bar and no menus. A new file from **File › New** has no system pages.
+
+The backup goes to the folder `Prontosaurus Backups`. Prontosaurus saves no `written` copy for a Pronto NG.
+
+When the result is not known, follow [the steps for a restore](#the-result-of-the-restore-is-not-known). **Send Again…** then sends the file. To send the backup from before the write instead, select **Close**, choose **Remote › Restore…**, and choose the backup that the window named.
 
 ## Access to a Pronto NG
 

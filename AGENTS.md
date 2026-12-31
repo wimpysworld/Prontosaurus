@@ -1,6 +1,6 @@
 # Prontosaurus
 
-A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port. On Linux, it also identifies Pronto NG models over USB, copies their raw data to a file, and sends such a file back.
+A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port. On Linux, it also identifies Pronto NG models over USB, copies their raw data to a file, and sends such a file or a converted configuration back.
 
 When this file and the code disagree, follow the code and report the difference.
 
