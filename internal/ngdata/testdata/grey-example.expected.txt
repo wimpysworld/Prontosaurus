@@ -90,6 +90,23 @@ device "DVD" size 2x3 hidden true database 2 1f 15b channel 0 extender f
     STATUSFIELD at 70,3 size 90x9 STANDARD 14 RIGHT CENTER 000000 555555 TIMESTATUS system 100
       picture 9x2 UpperLeftTransparency ffffffff 000000ff 000000ff ffffffff ffffffff 000000ff ffffffff 000000ff ffffffff 000000ff ffffffff ffffffff 000000ff 000000ff ffffffff 000000ff ffffffff 000000ff
       picture 3x2 TransparentColorIndex 10 000000ff 555555ff aaaaaaff ffffffff aaaaaaff 555555ff
+    FRAME of 3
+    BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff aaaaaa 000000 555555 function 68
+      picture 9x2 UpperLeftTransparency ffffffff 000000ff 000000ff ffffffff ffffffff 000000ff ffffffff 000000ff ffffffff 000000ff ffffffff ffffffff 000000ff 000000ff ffffffff 000000ff ffffffff 000000ff
+      picture 9x2 UpperLeftTransparency ffffffff 000000ff 000000ff ffffffff ffffffff 000000ff ffffffff 000000ff ffffffff 000000ff ffffffff ffffffff 000000ff 000000ff ffffffff 000000ff ffffffff 000000ff
+      list of 4
+        BUTTONALIAS "TV" "Power"
+        BASICIRCODE "Send" 5 0 f 6c a ff
+        Delay 70000
+        BASICIRCODE 2 0 f for 2000
+    BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 555555 aaaaaa
+      picture 3x2 TransparentColorIndex 10 000000ff 555555ff aaaaaaff ffffffff aaaaaaff 555555ff
+      list of 4
+        DBCODE
+        SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
+        JUMPALIAS "DVD" "Discs"
+        KEYALIAS "TV" 8
+    FRAME of 0
 device "Spare" size 2x3 hidden false database 0 0 0
 device "System" size 240x320 hidden false database 0 0 0
   HARDKEY 25 system 401
@@ -106,4 +123,4 @@ timer "Night" 000;2004/01/31 23:59:58 to 00:05:00 end 000;2004/02/01 false NONE 
   list of 1
     BASICIRCODE "Send" 5 0 f 6c a ff
   list of 0
-records strings 15 lists 4 actions 8 bitmaps 4 items 6 keys 10 pages 3 databases 2
+records strings 15 lists 4 actions 8 bitmaps 4 items 8 keys 10 pages 3 databases 2

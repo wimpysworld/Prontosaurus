@@ -23,6 +23,11 @@ const (
 	deletedMark = 0x8c
 )
 
+const (
+	frameSize                 = 0x14
+	screenWidth, screenHeight = 240, 320
+)
+
 // layout holds the offsets in an item. The colours of a pressed button are at 2.
 type layout struct {
 	size     int
@@ -58,6 +63,9 @@ var (
 
 func (c *converter) item(at uint32) string {
 	mark := c.record(at, 2)[1]
+	if mark == frameMark {
+		return c.frame(at)
+	}
 	layouts := colourLayouts
 	if c.grey {
 		layouts = greyLayouts
@@ -65,8 +73,6 @@ func (c *converter) item(at uint32) string {
 	l, ok := layouts[mark]
 	if !ok {
 		switch mark {
-		case frameMark:
-			c.refuse("a frame")
 		case deletedMark:
 			c.refuse("a deleted item")
 		default:
@@ -134,6 +140,15 @@ func (c *converter) item(at uint32) string {
 	}
 	return fmt.Sprintf("<%s>%s</%[1]s>\n<TextAlignment>%[3]s %[4]s</TextAlignment>\n<SystemObject></SystemObject>\n",
 		kind, text, horizontal[across], vertical[down])
+}
+
+// frame leaves out the position and the size, because no real PCF file has them in a frame.
+func (c *converter) frame(at uint32) string {
+	r := c.record(at, frameSize)
+	if r[0] != 0 || r.u32(2) != 0 || r.u16(6) != screenHeight || r.u16(8) != screenWidth || r.u32(0x0a) != 0 || r[0x0f] != 0 {
+		c.refuse("a frame with an unknown setting")
+	}
+	return "<FRAME>\n" + c.refs("Item", items, c.table(r.u32(0x10), int(r[0x0e]))) + "</FRAME>\n"
 }
 
 // colours returns two colours that follow each other.

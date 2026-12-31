@@ -164,7 +164,8 @@ var forms = map[string]string{
 	"Strings":           "STRING*",
 	"STRING":            "Value",
 	"Items":             "ITEM*",
-	"ITEM":              "BUTTON|PANEL|STATUSFIELD TextAlignment SystemObject?",
+	"ITEM":              "BUTTON|PANEL|STATUSFIELD|FRAME TextAlignment? SystemObject?", // A frame has neither.
+	"FRAME":             "Item*",
 	"BUTTON":            "Position Dimension TextColor BGColor TextColorPressed BGColorPressed Font BitmapNormal? BitmapPressed? Label? UDP_FunctionID? ActionList? GID?",
 	"PANEL":             "Position Dimension TextColor BGColor Font Bitmap? Label? GID?",
 	"STATUSFIELD": "TIMESTATUS|DATESTATUS|BATTERYLEVELSTATUS|PAGENUMBERSTATUS|MODULENAMESTATUS|ACTIONPLAYSTATUS " +
@@ -188,7 +189,7 @@ var forms = map[string]string{
 
 // unknown names the elements that a real file can have and Encode refuses.
 var unknown = map[string]string{
-	"FRAME": "a frame", "Beep": "a beep",
+	"Beep": "a beep",
 }
 
 // check refuses each element and attribute that has no known meaning, so that nothing

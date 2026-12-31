@@ -37,6 +37,7 @@ Colour data starts with a header of 0x38 bytes: `SEGHEAD`, its 8-bit sum, the ta
 | Device, 0x2C bytes | 0x00 bit 4 hidden. 0x02 height, width, y, x. 0x0A next device. 0x0E name. 0x16 action list. 0x1A first page. 0x1E number of keys, 0x20 their table. 0x24 code database | Both. Hidden and the action list: factory |
 | Page, 0x1C bytes | 0x02 next page. 0x0B number of items, 0x0C their table. 0x14 name. 0x00 bit 3 hidden | Both. Hidden: converter |
 | Button, panel, status field | See `layout` in `item.go`. The table of images follows the item, and that of a button always has two places. Flags in byte 0: bits 3 and 4 horizontal alignment, bits 5 and 6 vertical alignment, bit 7 a system function in place of the action list | Both. `BOTTOM`: only the vendor converter |
+| Frame, 0x14 bytes | 0x02 y, x, height, width: always 0, 0, 320 and 240. 0x0A image, always 0. 0x0E number of items, 0x10 their table, which follows the frame, or 0 without items. An item can be a frame, and the page can have the same item too | Converter, for grey and colour, with changed copies and real files |
 | Colour | Grey: a level from 0 to 15, and level x 17 in the PCF file. Colour: red, green, blue, 0 | Both. Levels 0, 1, 5, 10 and 15 |
 | Key | Byte 0: the key ID and bit 7 for a system function. Firm key: 0x04 label, 0x08 action list. Hard key: 0x02 function in the code database, 0x04 action list. Disabled: bit 6 of byte 0 in colour, and the last 16-bit number of the record in grey | Both |
 | Text | Length, 0x14, the bytes, 00 | Both |
@@ -76,4 +77,6 @@ The number in `TransparentColorIndex` is the grey level of the transparent colou
 - Some grey images of the factory configurations have fewer greys than their PCF files. They differ by at most 51 of 255. The converter spreads the error of each pixel to its neighbours, as `dither` does.
 - An image with 5 or 6 bits for each colour differs by at most 7 of 255 from the original.
 - Two bytes before the duration of an infrared code have no known meaning. The converter always writes 0 in the first one, and the second one differs between codes with the same PCF text.
+- No real PCF file gives a frame a position, a size or an image, so both directions refuse them. The converter would store them. It drops an alignment and a name of a frame, and keeps only the low 8 bits of the number of items, so `Encode` refuses these too.
+- The converter stores the items of a frame before the frame. It stores an item again each time that it meets it, and all offsets go to the last copy. `Encode` stores one copy, so its data can be smaller.
 - The largest configuration is 0x240000 bytes for a TSU3000 and a TSU3500, and 0x210000 for an RU950 and an RU960, from their firmware. One RU980 reported 29,491,144 bytes without the header. The size is not known for a TSU7000, a TSU7500 and an RU990.

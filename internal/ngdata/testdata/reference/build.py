@@ -46,6 +46,8 @@ ITEMS = {
     "Clock": ("STATUSFIELD", 70, 3, 90, 9, None, 3, 2, 0, "dark mid", ["one", "two"], 0x100, "TIMESTATUS"),
 }
 STATUSES = {"TIMESTATUS": 1}
+# name: items. The page has one of them too, and one is only in a frame.
+FRAMES = {"Empty": [], "Group": ["Power", "Off", "Empty"]}
 # name: (kind, KeyID, label, list or function, function ID, disabled)
 KEYS = {
     "menu": ("FIRMKEY", 4, "Menu", "short", 0, False), "plain": ("FIRMKEY", 5, "Menu", None, 0, False),
@@ -58,7 +60,7 @@ KEYS = {
 }
 # name: (items, next page, hidden)
 PAGES = {"Main": (["Logo", "Power", "Off"], "More", False), "More": (["Off", "Back", "Lamp"], None, True),
-         "Discs": (["Power", "Clock"], None, False)}
+         "Discs": (["Power", "Clock", "Group"], None, False)}
 # name: (first page, next device, database, list, keys, hidden, width, height)
 DEVICES = {
     "Home": ("Main", None, "none", None, [], False, 240, 320),
@@ -206,6 +208,9 @@ def build(colour):
         d.add("database " + name, "BBHHBB", kind, 0, code_set, brand, *(0 if n is None else n + 1 for n in radio))
     for name in ITEMS:
         d.item(name)
+    for name, items in FRAMES.items():
+        d.add("item " + name, "BB4HIHI", 0, 0x74, 0, 0, 320, 240, 0, len(items), "items of frame " + name if items else 0)
+        d.table("items of frame " + name, "item ", items)
     for name in KEYS:
         d.key(name)
     for name in ACTIONS:
@@ -284,6 +289,11 @@ def expected(colour):
 
     def item(name):
         used["items"].add(name)
+        if name in FRAMES:
+            lines.append(f"    FRAME of {len(FRAMES[name])}")
+            for i in FRAMES[name]:
+                item(i)
+            return
         kind, x, y, width, height, label, font, across, down, inks, pictures, target, function = ITEMS[name]
         line = f"    {kind} " + (text(label) + " " if label is not None else "") + f"at {x},{y} size {width}x{height} {FONTS[font]} "
         line += ["CENTER", "LEFT", "RIGHT"][across] + " " + ["CENTER", "TOP", "BOTTOM"][down]
