@@ -8,14 +8,21 @@ import (
 	"time"
 )
 
-// The frames of the loader that sendFrame accepts. Other numbers erase, program
-// or restart a remote, and a colour remote obeys them at all times.
+// The frames of the loader that sendFrame accepts. Other numbers program the
+// firmware or restart a remote, and a colour remote obeys them at all times.
 const (
 	frameContact byte = 0x00 // Who answers.
 	frameRead    byte = 0x08 // Data of a colour remote.
 	frameInfo    byte = 0x0b // The block size and the compression of a grey remote.
 	framePack    byte = 0x0c // A grey remote packs a block.
 	framePacked  byte = 0x0d // A part of the packed block.
+
+	// These are only for the write mode of a colour remote. See writeMode.
+	frameWrite  byte = 0x02 // Data for the remote.
+	frameErased byte = 0x04 // The remote sends it after frameErase.
+	frameSum    byte = 0x05 // The check sum of what the remote holds.
+	frameErase  byte = 0x0e
+	frameFinish byte = 0x13 // The remote marks the new configuration as valid.
 )
 
 const (
@@ -27,10 +34,12 @@ const (
 	// reply, the next one from a real RU980 was damaged.
 	bulkPacket = 64
 
-	frameStart  = 0x68
-	frameEnd    = 0x16
-	frameRefuse = 0x90 // This byte alone is a refusal.
-	frameHead   = 9    // The bytes before the data.
+	frameStart = 0x68
+	frameEnd   = 0x16
+	// frameByte alone is a refusal. Only a frame of the write mode is accepted with
+	// it.
+	frameByte = 0x90
+	frameHead = 9 // The bytes before the data.
 	// maxFrame is the most data in a reply: a frameRead with its status, address
 	// and length.
 	maxFrame = 7 + maxRead
@@ -65,12 +74,18 @@ func (f Family) permitted(number byte, data []byte) bool {
 // sendFrame and send are the only functions that write to a remote. It refuses
 // each frame that is not permitted.
 func (r *Remote) sendFrame(number byte, data []byte) error {
-	if !r.family.permitted(number, data) {
+	if !r.family.permitted(number, data) && (r.family != Colour || !r.write.permits(number, data)) {
 		return fmt.Errorf("ng: the frame %02X is not permitted for the %s family", number, r.family)
 	}
-	size := byte(len(data)) //nolint:gosec // At most 8.
-	frame := append([]byte{frameStart, 0, 0, size, size, frameStart, 0, 0, number}, data...)
-	return r.stream.write(append(frame, sum(frame[6:]), frameEnd))
+	high, low := byte(len(data)>>8), byte(len(data)) //nolint:gosec // At most 4 + maxWrite.
+	frame := append([]byte{frameStart, high, high, low, low, frameStart, 0, 0, number}, data...)
+	frame = append(frame, sum(frame[6:]), frameEnd)
+	if r.family == Colour && len(frame)%bulkPacket == 0 {
+		// The remote would wait for the rest, because only a short packet ends a
+		// transfer.
+		return fmt.Errorf("ng: the frame %02X would fill its last packet", number)
+	}
+	return r.stream.write(frame)
 }
 
 // exchange sends a frame and returns the data of its reply. It never sends a
@@ -98,6 +113,10 @@ func (r *Remote) receiveFrame(ctx context.Context, number byte) ([]byte, error) 
 		limit = 5 * time.Second // The remote packs the block before it answers.
 	case frameRead:
 		limit = 1500 * time.Millisecond // Without a byte.
+	case frameWrite, frameSum, frameFinish:
+		limit = 2 * time.Second // The remote can erase and program a block before it answers.
+	case frameErase:
+		limit = 10 * time.Second // The remote erases 32 blocks or more.
 	}
 	var reply []byte
 	for deadline := time.Now().Add(limit); ; {
@@ -135,7 +154,24 @@ func (r *Remote) receiveFrame(ctx context.Context, number byte) ([]byte, error) 
 // unpackFrame checks a reply and returns its data. It returns false for a frame
 // that has no end yet.
 func unpackFrame(family Family, number byte, reply []byte) (data []byte, complete bool, err error) {
-	if reply[0] == frameRefuse {
+	switch number {
+	case frameWrite, frameFinish:
+		if len(reply) == 1 && reply[0] == frameByte {
+			return nil, true, nil
+		}
+		return nil, false, errors.New("the remote does not accept the frame")
+	case frameErase, frameSum: // The remote accepts it, and answers after the work.
+		if reply[0] != frameByte {
+			return nil, false, errors.New("the remote does not accept the frame")
+		}
+		if reply = reply[1:]; len(reply) == 0 {
+			return nil, false, nil
+		}
+		if number == frameErase {
+			number = frameErased
+		}
+	}
+	if reply[0] == frameByte {
 		return nil, false, errors.New("the remote refuses the frame")
 	}
 	if reply[0] != frameStart {

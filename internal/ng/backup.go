@@ -34,12 +34,12 @@ var (
 )
 
 // VersionError tells that nobody analysed the firmware of the remote. Backup
-// then stops before the read starts. The version is empty when the reply has an
-// unknown form.
+// then stops before the read starts, and Restore before the erase. The version is
+// empty when the reply has an unknown form.
 type VersionError struct{ Version string }
 
 func (e *VersionError) Error() string {
-	return fmt.Sprintf("ng: the read is not known for the firmware %q", e.Version)
+	return fmt.Sprintf("ng: the transfer is not known for the firmware %q", e.Version)
 }
 
 // FormError tells that both reads are the same, but that the data does not start
@@ -264,7 +264,7 @@ func (r *Remote) startGrey(ctx context.Context, loader uint32) error {
 	if err := r.stream.loaderMode(); err != nil {
 		return fmt.Errorf("cannot set the connection for the read: %w", err)
 	}
-	if err := r.contact(ctx, loader); err != nil {
+	if _, err := r.contact(ctx, loader); err != nil {
 		return err
 	}
 	info, err := r.exchange(ctx, frameInfo, nil)
@@ -279,13 +279,22 @@ func (r *Remote) startGrey(ctx context.Context, loader uint32) error {
 
 // startColour brings a colour remote into the read mode.
 func (r *Remote) startColour(ctx context.Context, loader uint32) error {
+	if err := r.park(ctx, parkUp); err != nil {
+		return err
+	}
+	_, err := r.contact(ctx, loader)
+	return err
+}
+
+// park sends parkUp or parkDown to a colour remote, until it is not busy.
+func (r *Remote) park(ctx context.Context, c command) error {
 	for try := range parkTries {
 		if try > 0 {
 			if err := pause(ctx, busyTime); err != nil {
 				return err
 			}
 		}
-		reply, err := r.request(ctx, parkUp, parkTime)
+		reply, err := r.request(ctx, c, parkTime)
 		if err != nil {
 			return err
 		}
@@ -293,15 +302,16 @@ func (r *Remote) startColour(ctx context.Context, loader uint32) error {
 			continue
 		}
 		if refused(reply) || !strings.Contains(reply, "ACK") {
-			return errors.New("the remote does not accept PARK UP")
+			return fmt.Errorf("the remote does not accept %s", c)
 		}
-		return r.contact(ctx, loader)
+		return nil
 	}
 	return ErrWorks
 }
 
-// request sends a command that starts the read mode. The log does not get the
-// text of an unknown reply, because it can hold a part of the configuration.
+// request sends a command that starts the read or the write mode. The log does not
+// get the text of an unknown reply, because it can hold a part of the
+// configuration.
 func (r *Remote) request(ctx context.Context, c command, limit time.Duration) (string, error) {
 	if err := r.send(c); err != nil {
 		return "", err
@@ -323,28 +333,40 @@ func (r *Remote) request(ctx context.Context, c command, limit time.Duration) (s
 	return reply, nil
 }
 
-// contact sends the first frame and checks who answers.
-func (r *Remote) contact(ctx context.Context, loader uint32) error {
+// loaderInfo is what a loader reports about the firmware and its flash.
+type loaderInfo struct {
+	build       string
+	start, size uint32
+}
+
+// contact sends the first frame and checks who answers. The information is empty
+// when the reply has an unknown form.
+func (r *Remote) contact(ctx context.Context, loader uint32) (loaderInfo, error) {
 	data, err := r.exchange(ctx, frameContact, nil)
 	if err != nil {
-		return err
+		return loaderInfo{}, err
 	}
 	r.log.Add("frame %02X gives %d bytes", frameContact, len(data))
 	if len(data) < 5 || data[0] != 0 || binary.LittleEndian.Uint32(data[1:]) != loader {
-		return errors.New("the status or the version of the loader is not the known one")
+		return loaderInfo{}, errors.New("the status or the version of the loader is not the known one")
 	}
 	// The start and the size of the flash follow the names of the processor and of
 	// the build. Each name has its length before it.
-	at := 5
+	at, name := 5, 0
 	for range 2 {
 		if at < len(data) {
-			at += 1 + int(data[at])
+			name = at + 1
+			at = name + int(data[at])
 		}
 	}
-	if r.family == Grey && (len(data) != at+8 || binary.LittleEndian.Uint32(data[at:]) != greyStart) {
-		return errors.New("the flash of the remote does not start at the known address")
+	var found loaderInfo
+	if len(data) == at+8 && name > 0 {
+		found = loaderInfo{string(data[name:at]), binary.LittleEndian.Uint32(data[at:]), binary.LittleEndian.Uint32(data[at+4:])}
 	}
-	return nil
+	if r.family == Grey && found.start != greyStart {
+		return loaderInfo{}, errors.New("the flash of the remote does not start at the known address")
+	}
+	return found, nil
 }
 
 // readGrey reads size bytes from the start of the flash. Between two frames it

@@ -181,17 +181,16 @@ func (s *bulkStream) transfer(e endpoint, p []byte, limit time.Duration) (int, e
 }
 
 func (s *bulkStream) write(p []byte) error {
-	if len(p) > s.out.packet {
-		return fmt.Errorf("ng: a command of %d bytes does not fit in a packet of %d", len(p), s.out.packet)
-	}
-	n, err := s.transfer(s.out, p, writeTime)
-	switch {
-	case errors.Is(err, unix.ETIMEDOUT):
-		return fmt.Errorf("%w: it did not take a command", ErrNoAnswer)
-	case err != nil:
-		return streamError(err)
-	case n != len(p):
-		return io.ErrShortWrite
+	for part := range slices.Chunk(p, s.out.packet) {
+		n, err := s.transfer(s.out, part, writeTime)
+		switch {
+		case errors.Is(err, unix.ETIMEDOUT):
+			return fmt.Errorf("%w: it did not take a command", ErrNoAnswer)
+		case err != nil:
+			return streamError(err)
+		case n != len(part):
+			return io.ErrShortWrite
+		}
 	}
 	return nil
 }
