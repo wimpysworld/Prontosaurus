@@ -99,7 +99,7 @@ func (v *screen) begin(c *guigui.Context, b *guigui.WidgetBounds) {
 	if !shift {
 		handle, onHandle = v.handleAt(c, from)
 	}
-	key := v.keyAtCursor(b)
+	key := v.keyAtCursor(c, b)
 	switch {
 	case onHandle:
 		if !v.doc.Settled() {

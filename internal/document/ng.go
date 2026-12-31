@@ -75,8 +75,8 @@ func (f *ng) outline() *panel.Outline {
 		return panel.PlainRemote(f.area().Size())
 	case f.neo():
 		return panel.NEORemote
-	case f.file.Variant.Type == "003":
-		return panel.NG003Remote
+	case f.file.Variant.Type == "013", f.file.Variant.Type == "014":
+		return panel.NGColorRemote
 	}
 	return panel.NGRemote
 }

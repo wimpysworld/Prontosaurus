@@ -1135,7 +1135,7 @@ func (w *window) run(c *guigui.Context, id commandID) {
 	case cmdZoomOut:
 		screen.setZoom(screen.zoom - 1)
 	case cmdZoomFit:
-		screen.fit = true
+		screen.fit, screen.centre = true, true
 	case cmdActualSize:
 		screen.setZoom(1)
 	case cmdRemoteOutline:

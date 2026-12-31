@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
@@ -13,6 +14,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/wimpysworld/Prontosaurus/internal/document"
+	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
 // showsRemote reports whether the canvas has something to draw.
@@ -23,7 +25,7 @@ func showsRemote(d *document.Document) bool {
 // remoteKey is a hard key on the canvas.
 type remoteKey struct {
 	document.HardKey
-	native image.Rectangle // Its place on the outline. Empty for a row of the card.
+	shape  panel.Shape // On the outline. Nil for a row of the card.
 	sign   string
 	bounds image.Rectangle // In device pixels from the corner of screen.
 }
@@ -54,7 +56,7 @@ func (v *screen) buildKeys(c *guigui.Context, a *guigui.ChildAdder) {
 		for _, p := range v.doc.Outline().Keys {
 			for i, k := range rest {
 				if k.ID == p.ID {
-					v.keys = append(v.keys, remoteKey{HardKey: k, native: p.Bounds, sign: p.Sign})
+					v.keys = append(v.keys, remoteKey{HardKey: k, shape: p.Shape, sign: p.Sign})
 					rest = append(rest[:i:i], rest[i+1:]...)
 					break
 				}
@@ -103,13 +105,14 @@ func (v *screen) arrange(c *guigui.Context, room image.Point) {
 	u := bw.UnitSize(c)
 	pad := u / 2
 	drawing, at := v.doc.Screen.Rect.Size(), image.Point{}
+	view := drawing
 	if !v.plain {
 		o := v.doc.Outline()
-		drawing, at = o.Size, o.Screen
+		drawing, at, view = o.Size, o.Screen, o.View
 	}
 	if v.fit {
 		v.zoom = 1
-		native := drawing.Mul(v.pixel(c))
+		native := view.Mul(v.pixel(c))
 		v.zoom = max(1, min((room.X-2*pad)/native.X, (room.Y-2*pad)/native.Y, maxZoom))
 	}
 	pixel := v.pixel(c)
@@ -141,7 +144,7 @@ func (v *screen) arrange(c *guigui.Context, room image.Point) {
 	for i := range v.keys {
 		k := &v.keys[i]
 		if i < v.placed {
-			k.bounds = scaled(k.native, corner, pixel)
+			k.bounds = scaled(k.shape.Bounds(), corner, pixel)
 			continue
 		}
 		k.bounds = card.rows
@@ -223,35 +226,74 @@ func box(c *guigui.Context, dst *ebiten.Image, r image.Rectangle, fill, edge col
 	basicwidgetdraw.DrawRoundedRectBorder(c, dst, r, edge, edge, radius, float32(width), basicwidgetdraw.RoundedRectBorderTypeRegular)
 }
 
+// keyAt returns the index of the key at a position, or -1. The outline starts at
+// corner, and pixel is the side of a native pixel.
+func keyAt(keys []remoteKey, at, corner image.Point, pixel int) int {
+	from := at.Sub(corner)
+	native := panel.Point{X: (float64(from.X) + 0.5) / float64(pixel), Y: (float64(from.Y) + 0.5) / float64(pixel)}
+	return slices.IndexFunc(keys, func(k remoteKey) bool {
+		return at.In(k.bounds) && (k.shape == nil || k.shape.Contains(native))
+	})
+}
+
+// drawShape draws a part of the outline so that its line fills r from the inside,
+// as box does.
+func drawShape(dst *ebiten.Image, s panel.Shape, r image.Rectangle, fill, edge color.Color, width float64) {
+	from := s.Bounds()
+	x, y := float64(r.Min.X)+width/2, float64(r.Min.Y)+width/2
+	wide, high := (float64(r.Dx())-width)/float64(from.Dx()), (float64(r.Dy())-width)/float64(from.Dy())
+	var path vector.Path
+	for _, p := range s {
+		path.LineTo(float32(x+(p.X-float64(from.Min.X))*wide), float32(y+(p.Y-float64(from.Min.Y))*high))
+	}
+	path.Close()
+	op := vector.DrawPathOptions{AntiAlias: true}
+	if fill != nil {
+		op.ColorScale.ScaleWithColor(fill)
+		vector.FillPath(dst, &path, nil, &op)
+		op.ColorScale.Reset()
+	}
+	op.ColorScale.ScaleWithColor(edge)
+	vector.StrokePath(dst, &path, &vector.StrokeOptions{Width: float32(width), LineJoin: vector.LineJoinRound}, &op)
+}
+
 // drawRemote draws the outline, its keys and the card.
 func (v *screen) drawRemote(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image) {
 	at, pixel, line := b.Bounds().Min, v.pixel(c), margin(c)/4
-	box(c, dst, v.remote.Add(at), theme.chrome, theme.edge, v.doc.Outline().Radius*pixel, 1.5*c.DeviceScale())
-	box(c, dst, v.glass(c, b).Inset(-5*pixel), theme.bar, theme.edge, 4*pixel, float64(line))
+	corner, o := v.remote.Min.Add(at), v.doc.Outline()
+	drawShape(dst, o.Body, v.remote.Add(at), theme.chrome, theme.edge, 1.5*c.DeviceScale())
+	for _, s := range o.Trim {
+		drawShape(dst, s, scaled(s.Bounds(), corner, pixel), theme.bar, theme.edge, float64(line))
+	}
+	if o.Trim == nil {
+		box(c, dst, v.glass(c, b).Inset(-5*pixel), theme.bar, theme.edge, 4*pixel, float64(line))
+	}
 
-	var selected image.Rectangle
+	selected := -1
 	for i, k := range v.keys[:v.placed] {
 		r, fill := k.bounds.Add(at), theme.raised
 		switch {
 		case v.press.kind == pressKey && i == v.press.index:
 			fill = theme.mode.wash
 		case k.List == v.doc.List:
-			fill, selected = theme.selection.wash, r
+			fill, selected = theme.selection.wash, i
 		case i == v.over:
 			fill = theme.hover
 		}
-		box(c, dst, r, fill, theme.edge, 5*pixel, float64(line))
+		drawShape(dst, k.shape, r, fill, theme.edge, float64(line))
 		size := min(r.Dx(), r.Dy(), 22*pixel) * 62 / 100
 		drawIcon(c, dst, k.sign, r.Min.Add(r.Size().Sub(image.Pt(size, size)).Div(2)), size, theme.ink)
 		if k.Actions > 0 {
-			x, y := float32(r.Max.X)-4.5*float32(pixel), float32(r.Min.Y)+4.5*float32(pixel)
+			mark := k.shape.Mark()
+			x, y := float32(corner.X)+float32(mark.X)*float32(pixel), float32(corner.Y)+float32(mark.Y)*float32(pixel)
 			radius := float32(math.Max(2.2*float64(pixel), 3*float64(line)))
 			vector.FillCircle(dst, x, y, radius+float32(line), theme.raised, true)
 			vector.FillCircle(dst, x, y, radius, theme.accent.fill, true)
 		}
 	}
-	if !selected.Empty() { // It comes last, because it can reach the next key.
-		box(c, dst, selected.Inset(-3*line), nil, theme.selection.fill, 5*pixel+3*line, float64(2*line))
+	if selected >= 0 { // It comes last, because it can reach the next key.
+		k := &v.keys[selected]
+		drawShape(dst, k.shape, k.bounds.Add(at).Inset(-3*line), nil, theme.selection.fill, float64(2*line))
 	}
 	if v.placed == len(v.keys) {
 		return

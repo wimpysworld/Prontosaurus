@@ -153,7 +153,7 @@ func (v *screen) under(c *guigui.Context, b *guigui.WidgetBounds) (pressKind, in
 	if !b.IsHitAtCursor() {
 		return pressNone, -1
 	}
-	if i := v.keyAtCursor(b); i >= 0 {
+	if i := v.keyAtCursor(c, b); i >= 0 {
 		return pressKey, i
 	}
 	if i := controlAt(v.doc.Controls, at, v.origin(b), v.pixel(c)); !v.doc.ButtonAt(i).IsZero() {
