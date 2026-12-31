@@ -37,7 +37,7 @@ func (v *canvas) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 
 func (v *canvas) Build(_ *guigui.Context, a *guigui.ChildAdder) error {
 	if v.file != v.doc.File() {
-		v.file, v.screen.fit = v.doc.File(), true
+		v.file, v.screen.fit, v.screen.centre = v.doc.File(), true, true
 		v.scroll.ForceSetScrollOffset(0, 0)
 	}
 	if !showsRemote(v.doc) {
@@ -81,6 +81,13 @@ func (v *canvas) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chi
 	}
 	l.LayoutWidget(&v.strip, tools)
 	v.screen.arrange(c, area.Size())
+	if v.screen.centre {
+		v.screen.centre = false
+		layout := scaled(v.doc.Screen.Rect, v.screen.corner, v.screen.pixel(c))
+		size := area.Size()
+		corner := layout.Min.Add(layout.Size().Sub(size).Div(2))
+		v.scroll.EnsureRectangleVisible(image.Rectangle{Min: corner, Max: corner.Add(size)})
+	}
 	v.screen.follows(c)
 	l.LayoutWidget(&v.scroll, area)
 }
@@ -93,6 +100,7 @@ type screen struct {
 	scroll *bw.Panel // The panel that contains the screen.
 	zoom   int       // 1 to maxZoom: the side of a native pixel, before the scale of the display.
 	fit    bool      // arrange chooses the zoom.
+	centre bool      // The next Layout puts the layout in the middle of the view.
 	plain  bool      // The screen without the outline of the remote.
 	image  *ebiten.Image
 	outer  *ebiten.Image     // The controls that cross the edge of the screen, or nil.
@@ -205,17 +213,16 @@ func (v *screen) pickKey(k *remoteKey) {
 
 // keyAtCursor returns the index of the key of the outline or of the card at the
 // pointer, or -1.
-func (v *screen) keyAtCursor(b *guigui.WidgetBounds) int {
+func (v *screen) keyAtCursor(c *guigui.Context, b *guigui.WidgetBounds) int {
 	cursor := image.Pt(ebiten.CursorPosition())
 	if !b.IsHitAtCursor() {
 		return -1
 	}
-	at := cursor.Sub(b.Bounds().Min)
-	return slices.IndexFunc(v.keys, func(k remoteKey) bool { return at.In(k.bounds) })
+	return keyAt(v.keys, cursor.Sub(b.Bounds().Min), v.remote.Min, v.pixel(c))
 }
 
-func (v *screen) Tick(_ *guigui.Context, b *guigui.WidgetBounds) error {
-	over := v.keyAtCursor(b)
+func (v *screen) Tick(c *guigui.Context, b *guigui.WidgetBounds) error {
+	over := v.keyAtCursor(c, b)
 	if v.press.kind != pressNone || v.held.moves {
 		over = -1
 	}
@@ -257,7 +264,7 @@ func (v *screen) HandlePointingInput(c *guigui.Context, b *guigui.WidgetBounds) 
 		v.turn(delta)
 	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
 		v.begin(c, b)
-	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) && v.try == nil && v.keyAtCursor(b) < 0:
+	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) && v.try == nil && v.keyAtCursor(c, b) < 0:
 		v.openMenu(c, b)
 	default:
 		return guigui.HandleInputResult{}
