@@ -201,7 +201,7 @@ func (c *converter) bitmap(at uint32) string {
 	mode, extension := "<NoTransparency/>", "bmp"
 	indexed := bits == 1 || bits == 2 || bits == 4 || bits == 8
 	switch flags := form &^ pixelBits; {
-	case c.grey && !indexed, !indexed && bits != 16 && bits != 24, (bits == 24) != (!indexed && flags == alphaPixels), indexed == (count == 0):
+	case c.grey && !indexed, !indexed && bits != 16 && bits != 24, (bits == 24) != (!indexed && flags&alphaPixels != 0), indexed == (count == 0):
 		c.refuse("an image of an unknown form")
 		return ""
 	case indexed && count > 1<<bits:
@@ -210,6 +210,8 @@ func (c *converter) bitmap(at uint32) string {
 	case flags == 0 && clear == 0:
 	case flags == cornerClear:
 		mode = "<UpperLeftTransparency/>"
+	case flags == cornerClear|alphaPixels && !c.grey && (!indexed || clear > 0 && clear <= count):
+		mode, extension = "<UpperLeftTransparency/>", "png"
 	case flags == alphaPixels && !c.grey:
 		extension = "png"
 		if clear != 0 {

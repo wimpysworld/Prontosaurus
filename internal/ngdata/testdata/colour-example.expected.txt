@@ -92,6 +92,8 @@ device "DVD" size 2x3 hidden true database 2 1f 15b channel 0 extender f
       picture 3x2 AlphaTransparency png 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
       picture 2x2 NoTransparency png f800f880 808080ff 08080800 f8fcf8fe
       picture 3x2 NoTransparency png 010203ff fa8000ff fa8000ff fa8000ff fa8000ff 010203ff
+      picture 3x2 UpperLeftTransparency png fa800007 fa8000ff 01020300 01020300 fa800007 fa8000ff
+      picture 2x2 UpperLeftTransparency png f800f880 808080ff f800f8ff 08080800
     FRAME of 3
     BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff ffff80 000000 0080ff function 68
       picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
@@ -121,4 +123,4 @@ device "System" size 240x320 hidden false database 0 0 0
       JUMPALIAS "DVD" "Discs"
       KEYALIAS "TV" 8
   HARDKEY 22 system 417
-records strings 14 lists 4 actions 8 bitmaps 6 items 8 keys 10 pages 3 databases 2
+records strings 14 lists 4 actions 8 bitmaps 8 items 8 keys 10 pages 3 databases 2
