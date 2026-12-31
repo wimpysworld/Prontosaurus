@@ -33,15 +33,10 @@ var (
 	// NGRemote is the TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and
 	// RU990.
 	NGRemote = ngRemote()
-	// NEORemote has no keys, because no source gives their places.
-	NEORemote = plain(image.Pt(140, 260), image.Pt(20, 26))
-	// TSU9200Remote has no keys, for the same reason.
-	TSU9200Remote = plain(image.Pt(216, 340), image.Pt(20, 26))
 )
 
-// PlainRemote returns the body of an iPronto or a Professional remote around a
-// page. It has no keys, because no source gives their places. The page size
-// depends on the file.
+// PlainRemote returns a box without keys around a page. ProfessionalRemote uses it
+// for a file without a drawing.
 func PlainRemote(page image.Point) *Outline {
 	const edge = 24
 	return plain(page.Add(image.Pt(2*edge, 2*edge)), image.Pt(edge, edge))

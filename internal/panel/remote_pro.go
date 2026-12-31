@@ -2,7 +2,6 @@ package panel
 
 import (
 	"image"
-	"math"
 	"slices"
 )
 
@@ -28,9 +27,6 @@ func ProfessionalRemote(typ string, page image.Point) *Outline {
 // that the layout keeps its size.
 func view(width, height int) image.Point { return PlainRemote(image.Pt(width, height)).View }
 
-// disc returns a round key.
-func disc(x, y, r float64) Shape { return rounded(x-r, y-r, 2*r, 2*r, r) }
-
 // cornered returns a rectangle with its own radius for each corner, from the top
 // left clockwise. The two halves of a rocker have round corners at one end only.
 func cornered(x, y, width, height, tl, tr, br, bl float64) Shape {
@@ -43,36 +39,6 @@ func cornered(x, y, width, height, tl, tr, br, bl float64) Shape {
 	s = s.curve(Point{x + bl*k, y + height}, Point{x, y + height - bl*k}, Point{x, y + height - bl})
 	s = append(s, Point{x, y + tl})
 	return s.curve(Point{x, y + tl*k}, Point{x + tl*k, y}, Point{x + tl, y})
-}
-
-// wedge returns a quarter of a ring, which is one direction of a cursor. It starts
-// at an angle in degrees, clockwise from the right.
-func wedge(x, y, inner, outer, from float64) Shape {
-	const steps, gap = 12, 1.5 // The gap is in degrees, on each side.
-	at := func(r float64, i int) Point {
-		a := (from + gap + float64(i)*(90-2*gap)/steps) * math.Pi / 180
-		return Point{x + r*math.Cos(a), y + r*math.Sin(a)}
-	}
-	var s Shape
-	for i := 0; i <= steps; i++ {
-		s = append(s, at(outer, i))
-	}
-	for i := steps; i >= 0; i-- {
-		s = append(s, at(inner, i))
-	}
-	return s
-}
-
-// cursor returns the four directions and OK. The cursor is one pad, and the
-// drawing divides it, because each direction has its own actions.
-func cursor(x, y, ok, pad float64) []KeyPlace {
-	return []KeyPlace{
-		{12, wedge(x, y, ok+3, pad-3, 225), "tup"},
-		{13, wedge(x, y, ok+3, pad-3, 45), "tdown"},
-		{14, wedge(x, y, ok+3, pad-3, 135), "tleft"},
-		{15, wedge(x, y, ok+3, pad-3, 315), "tright"},
-		{16, disc(x, y, ok), "dotc"},
-	}
 }
 
 // firm returns the five firm keys from the left. Their numbers are 4 to 7 and 30.
@@ -129,7 +95,7 @@ func tsu9300() *Outline {
 				{17, rounded(148, 807, 46, 18, 9), "mute"},
 				{34, rounded(148, 882, 46, 18, 9), "info"},
 			},
-			cursor(170, 657, 31, 80),
+			pad(170, 657, 31, 34, 77),
 			rocker(8, 9, 72, 784, 52, 141, volumeSigns),
 			rocker(10, 11, 218, 784, 52, 141, channelSigns),
 		),
@@ -157,7 +123,7 @@ func tsu9400() *Outline {
 			},
 			rocker(8, 9, 49, 520, 35, 112, volumeSigns),
 			rocker(10, 11, 269, 520, 35, 112, channelSigns),
-			cursor(176.5, 574, 27, 65),
+			pad(176.5, 574, 27, 30, 62),
 			[]KeyPlace{
 				{17, disc(74.5, 659, 18.5), "mute"},
 				{32, disc(279.5, 659, 18.5), "book"}, // Guide.
@@ -190,7 +156,7 @@ func tsu9600() *Outline {
 				{25, disc(1007.5, 388.5, 34), "home"},
 				{32, disc(1236, 389.5, 34), "book"}, // Guide.
 			},
-			cursor(1122, 569.5, 43, 119),
+			pad(1122, 569.5, 43, 46, 116),
 		),
 	}
 }
@@ -222,7 +188,7 @@ func tsu9800() *Outline {
 				{25, disc(908.5, 278.5, 22), "home"},
 				{32, disc(1041.5, 278, 22), "book"}, // Guide.
 			},
-			cursor(974.5, 383.5, 30, 70),
+			pad(974.5, 383.5, 30, 33, 67),
 			[]KeyPlace{
 				{34, disc(906.5, 487.5, 22), "info"},
 				{35, disc(1038.5, 487.5, 22), "undo"}, // Back.
@@ -267,7 +233,7 @@ func rc9001() *Outline {
 				{25, disc(1018, 384.5, 33.5), "home"},
 				{32, disc(1245, 384.5, 33.5), "book"}, // Guide.
 			},
-			cursor(1131.5, 562, 48, 121.5),
+			pad(1131.5, 562, 48, 51, 118.5),
 		),
 	}
 }
