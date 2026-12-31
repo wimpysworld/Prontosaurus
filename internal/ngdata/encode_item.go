@@ -1,6 +1,7 @@
 package ngdata
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"slices"
@@ -167,6 +168,9 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 			pixels, solid = append(pixels, c), solid && c.A == 0xff
 		}
 	}
+	// The converter keeps the alpha values of a PNG image also without a transparency.
+	kept := !e.grey && b.Transparency == "NoTransparency" && bytes.HasPrefix(b.Member.Data, []byte("\x89PNG"))
+	alpha = alpha || kept
 	if !solid && !alpha || alpha && e.grey {
 		e.refuse("an image with an unknown transparency")
 		return spot{}
@@ -239,6 +243,8 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 	}
 	flags, clear := 0, 0
 	switch {
+	case kept:
+		flags = alphaPixels
 	case alpha && bits == 8:
 		flags, clear = alphaPixels, 0xffff
 	case alpha:

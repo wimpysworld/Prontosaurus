@@ -211,7 +211,10 @@ func (c *converter) bitmap(at uint32) string {
 	case flags == cornerClear:
 		mode = "<UpperLeftTransparency/>"
 	case flags == alphaPixels && !c.grey:
-		mode, extension = "<AlphaTransparency/>", "png"
+		extension = "png"
+		if clear != 0 {
+			mode = "<AlphaTransparency/>"
+		}
 	case flags == 0 && c.grey && clear <= count:
 		// A PCF file for a grey remote has one of the 16 greys here, and no palette index.
 		level := c.record(at+16+4*uint32(clear), 4)[0] //nolint:gosec // It has 16 bits.
