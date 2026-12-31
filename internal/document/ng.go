@@ -74,7 +74,11 @@ func (f *ng) outline() *panel.Outline {
 	case f.pro41():
 		return panel.ProfessionalRemote(f.file.Variant.Type, f.area().Size())
 	case f.ipronto():
-		return panel.PlainRemote(f.area().Size())
+		return panel.IProntoRemote(f.area().Size())
+	case f.file.Variant.Type == "001":
+		return panel.RC3200Remote
+	case f.file.Variant.Type == "006":
+		return panel.TSU501Remote
 	case f.neo():
 		return panel.NEORemote
 	}

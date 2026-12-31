@@ -1,6 +1,6 @@
 # Drawings of the remotes
 
-`remote.go` holds our own drawing of each remote, and `remote_pro.go` those of the Professional remotes. The drawings are plain shapes in the colours of the theme. They have no logo.
+`remote.go`, `remote_pro.go` and `remote_other.go` hold our own drawing of each remote. The drawings are plain shapes in the colours of the theme. They have no logo.
 
 The photos below are only references for measurement. Never trace one, and never commit one, because they have no licence for reuse.
 
@@ -15,7 +15,12 @@ The photos below are only references for measurement. Never trace one, and never
 | `ProfessionalRemote`, type `9800` | TSU9800 | 224 x 141, screen 6.4 inch, so 130.0 x 97.5 | The same photos, [guide of the TSU9800](http://www.rfsystems.nl/wp-content/uploads/product-docs/gebruiksaanwijzing/TSU9800_E_.pdf) |
 | `ProfessionalRemote`, type `TSW9500` | TSW9500 | 130 x 110, screen 3.5 inch, so 71.1 x 53.3 | [Photo 1 of the TSW9500](https://www.remotecentral.com/news/photo/181.html), [manual of the TSW9500](https://files.remotecentral.com/view/6826-18335-1/pronto_professional_tsw9500_manual.html) |
 | `ProfessionalRemote`, type `9001` | Marantz RC9001 | 166.4 x 100, screen 3.7 inch, so 75.2 x 56.4 | The photos of the TSU9300 row, [guide of the RC9001](https://www.studio-22.com/pdf/e_rc9001_man.pdf) |
-| `NEORemote`, `TSU9200Remote`, `PlainRemote` | ProntoNEO, TSU9200, iPronto, and a Professional page that is not the screen of its model | Not used | None. They are boxes without keys |
+| `NEORemote` | TSU500, RU930 | 74 x 177, screen 100 x 160 pixels and 3 inch | [Preview of the TSU500](https://www.remotecentral.com/news/132/new_prontoneo_tsu500_preview.html), [manual of the RU930](https://cdn2.guidessimo.com/view/448/448240-sbcru93000.pdf) |
+| `RC3200Remote` | Marantz RC3200 | 74 x 177, screen 43 x 67 | [Manual](https://retronik.silicium.org/DOCUMENTS/Audiovideo/Marantz/Marantz-RC-3200-Owners-Manual.pdf) and [brochure](https://retronik.silicium.org/DOCUMENTS/Audiovideo/Marantz/Marantz-RC-3200-Brochure.pdf) of the RC3200 |
+| `TSU501Remote` | TSU501 | 72 x 183 | [Manual of the Boston Acoustics A7RC](https://files.remotecentral.com/view/6311-16401-1/tsu501_a7rc_manual.html) |
+| `IProntoRemote` | TSi6400 | 240 x 178. No source gives the size of the screen | [Photos of the iPronto](https://www.remotecentral.com/news/92/new_philips_ipronto_photos.html), [user guide of the iPronto](https://files.remotecentral.com/view/6020-15419-1/philips_ipronto_manual_english.html) |
+| `TSU9200Remote` | TSU9200 | 51 x 242, screen 2.0 inch | [Starter's guide](https://www.documents.philips.com/assets/20231206/ab98b7a4cf204762bd50b0d000dac0ad.pdf) and [leaflet](https://www.documents.philips.com/assets/20231120/b4c90f7dc9bb49c6ae1eb0c0010f2ea0.pdf) of the TSU9200 |
+| `PlainRemote` | A Professional page that is not the screen of its model | Not used | None. It is a box without keys |
 
 ## Measurement
 
@@ -32,9 +37,32 @@ The photos are at an angle. We moved the four corners of the screen to a rectang
 - The TSU7500 and the RU990 have the body of the TSU7000. One guide describes both models with one figure and one size, and the guide of the TSU3500 gives the same size. We compared the press photo of the TSU7500 with [photo 15 of the TSU7000](https://www.remotecentral.com/tsu7000/photo15.htm), with the silver ring around the screen as the measure. The opening of the screen, the firm keys and the keys on the right edge are at the same places, within 1 percent of the height of the ring. The press photo is not a measure for the screen, because its picture fills the whole opening.
 - The manual of the TSU3000 puts the volume keys above the channel keys. The photo of a TSU3000 shows `CH` above the keys and `VOL` below them, as on the TSU7000, so the drawing follows the photo.
 
-## Zoom to Fit
+## ProntoNEO, iPronto and TSU9200
 
-`View` is the size that Zoom to Fit uses. It is smaller than the drawings that have a real shape, so that the layout keeps its size on the screen. The person then scrolls to the rest of the remote.
+A file gives its model in the comment of the archive, so each model has its own drawing. A native pixel is 0.42 mm on a ProntoNEO, 0.20 mm on an iPronto and 0.18 mm on a TSU9200.
+
+- The TSU500 and the RU930 have one manual with the same pictures and the same size, so they share a drawing. The photo of the TSU500 is at an angle, and its body is not in the plane of its screen. The corrected photo is 9 percent too short, so the length of the drawing is the published length.
+- The RC3200 has the published size of the TSU500, and the angled picture in its manual shows the same parts around the screen. Its manual has a front picture of the lower half only. The drawing has the upper half of the TSU500 and the lower half of that picture.
+- The TSU501 is the Boston Acoustics A7RC, with FCC ID `PT5TSU501`. It is another body than the TSU500, so it has its own drawing from the line drawing in its manual.
+- The screen of a ProntoNEO is 100 x 160 pixels. It shows a bar of 21 pixels above the page of 100 x 129 pixels, and the labels of two keys below it.
+- No source gives the size of the screen of the iPronto. Remote Central estimates 6.4 inch, which gives the size of a pixel. Photos from two sides show a glass of about 146 x 111 mm, which is larger than such a screen. The drawing puts the touch strip at the left of the glass and the screen in the middle of the height. The stylus and the scroll wheel are on the round left side, so their places are the mean of the two photos. The power button is on the left side, and a front view does not show it.
+- The picture of the TSU9200 shows a glass of 2.2 inch, which is larger than the published 2.0 inch. The layout is in the middle of the glass.
+
+### Keys
+
+A key is in `Keys` only when a source connects the button to its number in a file. Each other button is in `Trim`, so it cannot be selected, and its key stays in the list.
+
+| Drawing | Numbers | Evidence |
+| --- | --- | --- |
+| `NEORemote`, `RC3200Remote`, `TSU501Remote` | 5, 6 | The files call them `Hard button midleft` and `Hard button midright`. The manuals show a row of four keys below the screen, with Mode at the left and Device or Home at the right |
+| The same three | 8 to 17 | The files name each key: `Volume +`, `Volume -`, `Channel +`, `Channel -`, `Up`, `Down`, `Left`, `Right`, `OK`, `Mute`. The manuals name the same buttons, and their pictures show the key for up above the key for down |
+| `NEORemote` | 18 | The files call it `f-key`, and the photo shows the `f` |
+| `RC3200Remote` | 18, 19, 20 | Exit, Menu and Status in `rc3200KeyNames`. The picture in the manual shows `Ex`, `M` and `S` |
+| `IProntoRemote` | 8 to 12 | The files name each key. The user guide shows Mute at the left of the status display, and `-` at the left of `+` in each pair |
+
+- Backlight, Page Up, Page Down, Mode, and Device or Home are not keys of a file, so they are in `Trim`.
+- The TSU501 has three more buttons: System Power, TV Power and TV Source. The vendor editor lists their names after Mute, but no source gives their numbers, so they are in `Trim`.
+- The TSU9200 has 46 buttons, and a file has the hard keys 1 to 46. No public source connects a number to a button. The vendor editor holds the connection in its program code, which we did not read. So each button is in `Trim`.
 
 ## Professional remotes
 
@@ -70,3 +98,7 @@ These keys have no place:
 - The page keys and the backlight key of the TSU9300 and the TSU9400 are on the left side.
 - The TSU9600 and the RC9001 have no Info key and no Back key.
 - The TSW9500 has the firm keys only.
+
+## Zoom to Fit
+
+`View` is the size that Zoom to Fit uses. It is smaller than the drawings that have a real shape, so that the layout keeps its size on the screen. The person then scrolls to the rest of the remote.
