@@ -1,5 +1,5 @@
 device "Home" size 240x320 hidden false database 0 0 0
-  page "Main"
+  page "Main" hidden false
     PANEL "Power" at 0,0 size 240x40 NONE 0 CENTER CENTER 555555 aaaaaa
       picture 3x2 NoTransparency 000000ff 555555ff ffffffff aaaaaaff 111111ff eeeeeeff
     BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff aaaaaa 000000 555555 function 68
@@ -14,21 +14,21 @@ device "Home" size 240x320 hidden false database 0 0 0
       picture 3x2 TransparentColorIndex 10 000000ff 555555ff aaaaaaff ffffffff aaaaaaff 555555ff
       list of 4
         DBCODE
-        SPECIFICDBCODE 68 2 1f 15b
+        SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
         JUMPALIAS "DVD" "Discs"
         KEYALIAS "TV" 8
-  page "More"
+  page "More" hidden true
     BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 555555 aaaaaa
       picture 3x2 TransparentColorIndex 10 000000ff 555555ff aaaaaaff ffffffff aaaaaaff 555555ff
       list of 4
         DBCODE
-        SPECIFICDBCODE 68 2 1f 15b
+        SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
         JUMPALIAS "DVD" "Discs"
         KEYALIAS "TV" 8
     BUTTON "" at 5,5 size 9x8 STANDARD 8 RIGHT CENTER 000000 000000 000000 000000 system 417
     PANEL at 1,2 size 3x4 STANDARD 12 CENTER CENTER 000000 ffffff system 420
       picture 2x2 TransparentColorIndex 0 000000ff 777777ff 888888ff 000000ff
-device "TV" size 240x320 hidden false database 2 1f 15b
+device "TV" size 240x320 hidden false database 2 1f 15b channel 0 extender f
   list of 4
     BUTTONALIAS "TV" "Power"
     BASICIRCODE "Send" 5 0 f 6c a ff
@@ -45,7 +45,7 @@ device "TV" size 240x320 hidden false database 2 1f 15b
   HARDKEY 9 function 6
   HARDKEY 25 system 401
   HARDKEY 22
-  page "Main"
+  page "Main" hidden false
     PANEL "Power" at 0,0 size 240x40 NONE 0 CENTER CENTER 555555 aaaaaa
       picture 3x2 NoTransparency 000000ff 555555ff ffffffff aaaaaaff 111111ff eeeeeeff
     BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff aaaaaa 000000 555555 function 68
@@ -60,25 +60,25 @@ device "TV" size 240x320 hidden false database 2 1f 15b
       picture 3x2 TransparentColorIndex 10 000000ff 555555ff aaaaaaff ffffffff aaaaaaff 555555ff
       list of 4
         DBCODE
-        SPECIFICDBCODE 68 2 1f 15b
+        SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
         JUMPALIAS "DVD" "Discs"
         KEYALIAS "TV" 8
-  page "More"
+  page "More" hidden true
     BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 555555 aaaaaa
       picture 3x2 TransparentColorIndex 10 000000ff 555555ff aaaaaaff ffffffff aaaaaaff 555555ff
       list of 4
         DBCODE
-        SPECIFICDBCODE 68 2 1f 15b
+        SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
         JUMPALIAS "DVD" "Discs"
         KEYALIAS "TV" 8
     BUTTON "" at 5,5 size 9x8 STANDARD 8 RIGHT CENTER 000000 000000 000000 000000 system 417
     PANEL at 1,2 size 3x4 STANDARD 12 CENTER CENTER 000000 ffffff system 420
       picture 2x2 TransparentColorIndex 0 000000ff 777777ff 888888ff 000000ff
-device "DVD" size 2x3 hidden true database 2 1f 15b
+device "DVD" size 2x3 hidden true database 2 1f 15b channel 0 extender f
   HARDKEY 8 function 7
     list of 1
       BASICIRCODE "Send" 5 0 f 6c a ff
-  page "Discs"
+  page "Discs" hidden false
     BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff aaaaaa 000000 555555 function 68
       picture 9x2 UpperLeftTransparency ffffffff 000000ff 000000ff ffffffff ffffffff 000000ff ffffffff 000000ff ffffffff 000000ff ffffffff ffffffff 000000ff 000000ff ffffffff 000000ff ffffffff 000000ff
       picture 9x2 UpperLeftTransparency ffffffff 000000ff 000000ff ffffffff ffffffff 000000ff ffffffff 000000ff ffffffff 000000ff ffffffff ffffffff 000000ff 000000ff ffffffff 000000ff ffffffff 000000ff
@@ -98,7 +98,7 @@ device "System" size 240x320 hidden false database 0 0 0
   HARDKEY 9 function 6
     list of 4
       DBCODE
-      SPECIFICDBCODE 68 2 1f 15b
+      SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
       JUMPALIAS "DVD" "Discs"
       KEYALIAS "TV" 8
   HARDKEY 22 system 417
