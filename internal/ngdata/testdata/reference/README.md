@@ -67,6 +67,8 @@ An image has 0x1800, the low 16 bits of its size without 4 bytes, `BM`, 100, the
 | 16 | 5, 6 and 5 bits for red, green and blue | Factory, colour |
 | 24 with alpha | The same, and 8 bits for alpha | Both, colour |
 
+The place of the transparent colour tells the setting of an image with 0x80: 1 or 0xFFFF for `AlphaTransparency`, and 0 for `NoTransparency`.
+
 The number in `TransparentColorIndex` is the grey level of the transparent colour, and not its index.
 
 ## Notes
@@ -75,6 +77,7 @@ The number in `TransparentColorIndex` is the grey level of the transparent colou
 - The converter disables a key without a system function, an action or a label, when the system device has a key with the same ID that has a system function or an action list. It then stores a copy of what the key of the system device does. A firm key also gets a copy of its label. All pairs confirm this, so `Encode` restores what `Convert` leaves out.
 - Some grey images have a transparent colour without 0x40 where the PCF file of the pair has `UpperLeftTransparency`. The converter gives this form to each image that needs 16 greys. The conversion gives `TransparentColorIndex`, which makes the same pixels transparent.
 - Some grey images of the factory configurations have fewer greys than their PCF files. They differ by at most 51 of 255. The converter spreads the error of each pixel to its neighbours, as `dither` does.
+- The converter gives the form with alpha values to each PNG image of a colour file with `NoTransparency`, also when all its pixels are opaque or the PNG file has no alpha channel. Evidence: converter, with the 12 such images of six real files, and with small images that we made with a palette, with RGB and with RGBA. The converter makes a greyscale PNG image completely transparent, and `Encode` keeps its picture. All image records of these files agree with `Encode`. No output shows a PNG image in a grey file, so `Encode` refuses one that is not opaque.
 - An image with 5 or 6 bits for each colour differs by at most 7 of 255 from the original.
 - Two bytes before the duration of an infrared code have no known meaning. The converter always writes 0 in the first one, and the second one differs between codes with the same PCF text.
 - No real PCF file gives a frame a position, a size or an image, so both directions refuse them. The converter would store them. It drops an alignment and a name of a frame, and keeps only the low 8 bits of the number of items, so `Encode` refuses these too.

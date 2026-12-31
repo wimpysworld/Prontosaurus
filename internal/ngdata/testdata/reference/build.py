@@ -18,6 +18,8 @@ PICTURES = {
         "two": (8, 0x80, 65535, [(1, 2, 3, 4), (250, 128, 0, 255)], [[0, 1, 1], [1, 1, 0]], "AlphaTransparency"),
         "four": (16, 0, 0, [], [[0xF800, 0x07E0, 0x001F], [0xFFFF, 0x1234, 0]], "NoTransparency"),
         "last": (24, 0x80, 1, [], [[(0xF81F, 0x80), (0x8410, 0xFF)], [(0x0841, 1), (0xFFFF, 0xFE)]], "AlphaTransparency"),
+        "kept": (24, 0x80, 0, [], [[(0xF81F, 0x80), (0x8410, 0xFF)], [(0x0841, 0), (0xFFFF, 0xFE)]], "NoTransparency"),
+        "solid": (8, 0x80, 0, [(1, 2, 3, 255), (250, 128, 0, 255)], [[0, 1, 1], [1, 1, 0]], "NoTransparency"),
     },
 }
 INK = {GREY: {"dark": 0, "mid": 5, "light": 10, "white": 15},
@@ -37,13 +39,14 @@ ACTIONS = {
 LISTS = {"empty": [], "power": ["press", "code", "wait", "timed"], "short": ["code"],
          "rest": ["database", "special", "jump", "hard"]}
 # name: (kind, x, y, width, height, label, font, across, down, inks, pictures, list or function, function ID or status)
+# Only the colour example has the pictures "kept" and "solid".
 ITEMS = {
     "Power": ("BUTTON", 10, 60, 105, 45, "Power", 1, 0, 1, "white light dark mid", ["one", "one"], "power", 0x68),
     "Off": ("BUTTON", -12, -3, 60, 30, "Say \"no\" & <go>\r\n\x7f\xe9\\", 4, 1, 2, "dark white mid light", ["two"], "rest", 0),
     "Back": ("BUTTON", 5, 5, 9, 8, "", 0, 2, 0, "dark dark dark dark", [], 0x417, 0),
     "Logo": ("PANEL", 0, 0, 240, 40, "Power", 5, 0, 0, "mid light", ["four"], None, 0),
     "Lamp": ("PANEL", 1, 2, 3, 4, None, 2, 0, 0, "dark white", ["last"], 0x420, 0),
-    "Clock": ("STATUSFIELD", 70, 3, 90, 9, None, 3, 2, 0, "dark mid", ["one", "two"], 0x100, "TIMESTATUS"),
+    "Clock": ("STATUSFIELD", 70, 3, 90, 9, None, 3, 2, 0, "dark mid", ["one", "two", "kept", "solid"], 0x100, "TIMESTATUS"),
 }
 STATUSES = {"TIMESTATUS": 1}
 # name: items. The page has one of them too, and one is only in a frame.
@@ -138,6 +141,7 @@ class Data:
 
     def item(self, name):
         kind, x, y, width, height, label, font, across, down, inks, pictures, target, function = ITEMS[name]
+        pictures = [p for p in pictures if p in PICTURES[self.colour]]
         colours = [INK[self.colour][i] for i in inks.split()]
         colours = [int.from_bytes(bytes(c), "little") for c in colours] if self.colour else colours
         ink = "I" if self.colour else "B"
@@ -285,6 +289,7 @@ def expected(colour):
                 value, alpha = value if bits == 24 else (value, 255)
                 red, green, blue = (value >> 11) * 8, (value >> 5 & 63) * 4, (value & 31) * 8
             pixels.append(f"{red:02x}{green:02x}{blue:02x}{alpha:02x}")
+        mode += " png" if flags == 0x80 else ""
         return f"{len(rows[0])}x{len(rows)} {mode} " + " ".join(pixels)
 
     def item(name):
@@ -304,7 +309,7 @@ def expected(colour):
         elif function:
             line += f" function {function:x}"
         lines.append(line + (f" system {target:x}" if isinstance(target, int) else ""))
-        lines.extend("      picture " + picture(p) for p in pictures)
+        lines.extend("      picture " + picture(p) for p in pictures if p in PICTURES[colour])
         if not isinstance(target, int):
             actions(3, target)
 

@@ -285,6 +285,9 @@ func dump(t *testing.T, f *pcf.File) string {
 		if mode == "TransparentColorIndex" {
 			mode += fmt.Sprint(" ", b.TransparentColorIndex.Value)
 		}
+		if strings.HasSuffix(b.Member.Name, ".png") {
+			mode += " png" // Only the form with alpha values gives a PNG file.
+		}
 		pixels := ""
 		for y := range size.Y {
 			for x := range size.X {

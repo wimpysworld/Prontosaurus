@@ -11,7 +11,7 @@ device "Home" size 240x320 hidden false database 0 0 0
         Delay 70000
         BASICIRCODE 2 0 f for 2000
     BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
-      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      picture 3x2 AlphaTransparency png 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
       list of 4
         DBCODE
         SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
@@ -19,7 +19,7 @@ device "Home" size 240x320 hidden false database 0 0 0
         KEYALIAS "TV" 8
   page "More" hidden true
     BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
-      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      picture 3x2 AlphaTransparency png 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
       list of 4
         DBCODE
         SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
@@ -27,7 +27,7 @@ device "Home" size 240x320 hidden false database 0 0 0
         KEYALIAS "TV" 8
     BUTTON "" at 5,5 size 9x8 STANDARD 8 RIGHT CENTER 000000 000000 000000 000000 system 417
     PANEL at 1,2 size 3x4 STANDARD 12 CENTER CENTER 000000 ffffff system 420
-      picture 2x2 AlphaTransparency f800f880 808080ff 08080801 f8fcf8fe
+      picture 2x2 AlphaTransparency png f800f880 808080ff 08080801 f8fcf8fe
 device "TV" size 240x320 hidden false database 2 1f 15b channel 0 extender f
   list of 4
     BUTTONALIAS "TV" "Power"
@@ -57,7 +57,7 @@ device "TV" size 240x320 hidden false database 2 1f 15b channel 0 extender f
         Delay 70000
         BASICIRCODE 2 0 f for 2000
     BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
-      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      picture 3x2 AlphaTransparency png 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
       list of 4
         DBCODE
         SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
@@ -65,7 +65,7 @@ device "TV" size 240x320 hidden false database 2 1f 15b channel 0 extender f
         KEYALIAS "TV" 8
   page "More" hidden true
     BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
-      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      picture 3x2 AlphaTransparency png 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
       list of 4
         DBCODE
         SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
@@ -73,7 +73,7 @@ device "TV" size 240x320 hidden false database 2 1f 15b channel 0 extender f
         KEYALIAS "TV" 8
     BUTTON "" at 5,5 size 9x8 STANDARD 8 RIGHT CENTER 000000 000000 000000 000000 system 417
     PANEL at 1,2 size 3x4 STANDARD 12 CENTER CENTER 000000 ffffff system 420
-      picture 2x2 AlphaTransparency f800f880 808080ff 08080801 f8fcf8fe
+      picture 2x2 AlphaTransparency png f800f880 808080ff 08080801 f8fcf8fe
 device "DVD" size 2x3 hidden true database 2 1f 15b channel 0 extender f
   HARDKEY 8 function 7
     list of 1
@@ -89,7 +89,9 @@ device "DVD" size 2x3 hidden true database 2 1f 15b channel 0 extender f
         BASICIRCODE 2 0 f for 2000
     STATUSFIELD at 70,3 size 90x9 STANDARD 14 RIGHT CENTER 000000 0080ff TIMESTATUS system 100
       picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
-      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      picture 3x2 AlphaTransparency png 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      picture 2x2 NoTransparency png f800f880 808080ff 08080800 f8fcf8fe
+      picture 3x2 NoTransparency png 010203ff fa8000ff fa8000ff fa8000ff fa8000ff 010203ff
     FRAME of 3
     BUTTON "Power" at 10,60 size 105x45 STANDARD 10 CENTER TOP ffffff ffff80 000000 0080ff function 68
       picture 3x2 UpperLeftTransparency 000000ff c8280aff 090807ff 090807ff c8280aff 000000ff
@@ -100,7 +102,7 @@ device "DVD" size 2x3 hidden true database 2 1f 15b channel 0 extender f
         Delay 70000
         BASICIRCODE 2 0 f for 2000
     BUTTON "Say \x22no\x22 & <go>\x0d\x0a\x7f\xe9\x5c" at -12,-3 size 60x30 STANDARD 16 LEFT BOTTOM 000000 ffffff 0080ff ffff80
-      picture 3x2 AlphaTransparency 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
+      picture 3x2 AlphaTransparency png 01020304 fa8000ff fa8000ff fa8000ff fa8000ff 01020304
       list of 4
         DBCODE
         SPECIFICDBCODE 68 2 1f 15b channel 0 extender f
@@ -119,4 +121,4 @@ device "System" size 240x320 hidden false database 0 0 0
       JUMPALIAS "DVD" "Discs"
       KEYALIAS "TV" 8
   HARDKEY 22 system 417
-records strings 14 lists 4 actions 8 bitmaps 4 items 8 keys 10 pages 3 databases 2
+records strings 14 lists 4 actions 8 bitmaps 6 items 8 keys 10 pages 3 databases 2
