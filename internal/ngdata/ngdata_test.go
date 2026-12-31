@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
@@ -56,7 +57,7 @@ func TestConvert(t *testing.T) {
 func TestDamaged(t *testing.T) {
 	const (
 		home, firstDevice = 0x22, 0x2a // In the root record.
-		database          = 0x3f0      // In a code from a database, in the grey example.
+		database          = 0x424      // In a code from a database, in the grey example.
 	)
 	for name, damage := range map[string]func(data []byte){
 		"devices in a loop": func(data []byte) {
@@ -82,6 +83,40 @@ func TestDamaged(t *testing.T) {
 		damage(data)
 		if _, _, err := Convert(data, "003"); err == nil {
 			t.Errorf("%s: got no error", name)
+		}
+	}
+}
+
+// TestEncode catches a page, an action, a code or a picture that the raw data loses or
+// changes, and a disabled key that does not get what the system device does. build.py
+// wrote the expected text.
+func TestEncode(t *testing.T) {
+	for name, typ := range examples {
+		want, err := os.ReadFile("testdata/" + name + "-example.expected.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, _, err := Convert(example(t, name), typ)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		data, notes, err := Encode(first, time.Date(2026, 12, 31, 1, 2, 3, 0, time.UTC))
+		if err != nil || len(notes) > 0 {
+			t.Fatal(name, err, notes)
+		}
+		again, notes, err := Convert(data, typ)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		f, err := pcf.Decode(again)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if got := dump(t, f); got != string(want) {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", name, got, want)
+		}
+		if len(notes) != 1 || !strings.HasPrefix(notes[0], "3 disabled keys ") {
+			t.Errorf("%s: got the notes %q", name, notes)
 		}
 	}
 }
@@ -122,6 +157,43 @@ func FuzzConvert(f *testing.F) {
 			if _, err := b.Image(); err != nil {
 				t.Error(err)
 			}
+		}
+	})
+}
+
+// FuzzEncode catches a crash or an endless loop on a damaged PCF file, and raw data that
+// nobody can read.
+func FuzzEncode(f *testing.F) {
+	images := map[bool][]*pcf.Member{}
+	for name, typ := range examples {
+		data, _, err := Convert(example(f, name), typ)
+		if err != nil {
+			f.Fatal(err)
+		}
+		file, err := pcf.Decode(data)
+		if err != nil {
+			f.Fatal(err)
+		}
+		for _, b := range file.Bitmaps {
+			images[name == "grey"] = append(images[name == "grey"], b.Member)
+		}
+		f.Add(string(file.XML), name == "grey")
+	}
+	f.Fuzz(func(t *testing.T, text string, grey bool) {
+		typ := examples["colour"]
+		if grey {
+			typ = examples["grey"]
+		}
+		file, err := pcf.Build(typ, text, images[grey])
+		if err != nil {
+			return
+		}
+		data, _, err := Encode(file, time.Time{})
+		if err != nil {
+			return
+		}
+		if _, _, err := Convert(data, typ); err != nil {
+			t.Error(err)
 		}
 	})
 }

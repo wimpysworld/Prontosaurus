@@ -52,6 +52,9 @@ KEYS = {
     "gone": ("FIRMKEY", 6, "Gone", "empty", 0, True), "volume": ("HARDKEY", 8, None, "short", 7, False),
     "lost": ("HARDKEY", 9, None, "rest", 6, True), "home": ("HARDKEY", 25, None, 0x401, 0, False),
     "dead": ("HARDKEY", 22, None, 0x417, 0, True),
+    # The keys of the system device that the disabled keys hold a copy of.
+    "system gone": ("FIRMKEY", 6, "Gone", "empty", 0, False), "system lost": ("HARDKEY", 9, None, "rest", 6, False),
+    "system dead": ("HARDKEY", 22, None, 0x417, 0, False),
 }
 # name: (items, next page)
 PAGES = {"Main": (["Logo", "Power", "Off"], "More"), "More": (["Off", "Back", "Lamp"], None),
@@ -62,7 +65,7 @@ DEVICES = {
     "TV": ("Main", "DVD", "tv", "power", ["menu", "plain", "gone", "volume", "lost", "home", "dead"], False, 240, 320),
     "DVD": ("Discs", None, "tv", None, ["volume"], True, 2, 3),
     "Spare": (None, None, "none", None, [], False, 2, 3),
-    "System": (None, None, "none", None, ["home"], False, 240, 320),
+    "System": (None, None, "none", None, ["home", "system gone", "system lost", "system dead"], False, 240, 320),
 }
 TIMER = {GREY: "Night", COLOUR: None}
 

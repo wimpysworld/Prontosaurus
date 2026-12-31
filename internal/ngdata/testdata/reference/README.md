@@ -30,20 +30,22 @@ Colour data starts with a header of 0x38 bytes: `SEGHEAD`, its 8-bit sum, the ta
 
 | Record | Fields | Evidence |
 | --- | --- | --- |
-| Root, 0x40 bytes | 0x00 `PCCF`. 0x09 version, 2 for grey and 3 for colour. 0x0A 0x89AB. Offsets: 0x12 version record, 0x16 settings, 0x22 home device, 0x26 system device, 0x2A first device, 0x2E timers, 0x32 first template device. 0x3A size of the data. 0x3E mode, 1 for `ADVANCED` | Both. Template devices: factory. Another mode than 1: only the vendor converter |
-| Version record | 0x14 the size again | Both |
+| Root, 0x40 bytes | 0x00 `PCCF`. 0x09 version, 2 for grey and 3 for colour. 0x0A 0x89AB. 0x0E product number, or 0 for a file without a product text. Offsets: 0x12 version record, 0x16 settings, 0x22 home device, 0x26 system device, 0x2A first device, 0x2E timers, 0x32 first template device. 0x3A size of the data. 0x3E mode, 1 for `ADVANCED` | Both. Template devices and the product number: factory. Another mode than 1: only the vendor converter |
+| Version record | 0x14 the size again. 0x18 the date and 0x1C the time of the conversion, in the form of a timer | Both |
 | Settings | 0x00 flags: bit 1 `CFReadOnly`, bit 15 `CFModified`. Bit 14 tells that the two margins at 4 and 6 are valid, and they are always 0 | Both. Bit 1: only the vendor converter |
 | Device, 0x2C bytes | 0x00 bit 4 hidden. 0x02 height, width, y, x. 0x0A next device. 0x0E name. 0x16 action list. 0x1A first page. 0x1E number of keys, 0x20 their table. 0x24 code database | Both. Hidden and the action list: factory |
 | Page, 0x1C bytes | 0x02 next page. 0x0B number of items, 0x0C their table. 0x14 name | Both |
-| Button, panel, status field | See `layout` in `item.go`. Flags in byte 0: bits 3 and 4 horizontal alignment, bits 5 and 6 vertical alignment, bit 7 a system function in place of the action list | Both. `BOTTOM`: only the vendor converter |
+| Button, panel, status field | See `layout` in `item.go`. The table of images follows the item, and that of a button always has two places. Flags in byte 0: bits 3 and 4 horizontal alignment, bits 5 and 6 vertical alignment, bit 7 a system function in place of the action list | Both. `BOTTOM`: only the vendor converter |
 | Colour | Grey: a level from 0 to 15, and level x 17 in the PCF file. Colour: red, green, blue, 0 | Both. Levels 0, 1, 5, 10 and 15 |
 | Key | Byte 0: the key ID and bit 7 for a system function. Firm key: 0x04 label, 0x08 action list. Hard key: 0x02 function in the code database, 0x04 action list. Disabled: bit 6 of byte 0 in colour, and the last 16-bit number of the record in grey | Both |
 | Text | Length, 0x14, the bytes, 00 | Both |
 | Action list | Number of actions, and the offset of their table. An empty list has its own offset there | Both |
 | Code database | Type, a byte that is always 0, code set, brand, and two bytes for the radio channel and the extender, always 0 | Both |
-| Timer | A table of 20 places of 0x20 bytes after 2 bytes. Bit 4 of byte 0 tells that a place is free. 0x02 start date, 0x06 start time, 0x0A stop time, 0x0E and 0x12 action lists, 0x18 end date, 0x1C name. A date is the year, and month x 64 + day. A time is the hour, and minute x 1024 + second x 16 | Factory, one timer that is not active and does not repeat. Hours and seconds: only the vendor converter |
+| Timer | A table of 20 places of 0x20 bytes after 2 bytes, also in data without a timer. Bit 4 of byte 0 tells that a place is free. 0x02 start date, 0x06 start time, 0x0A stop time, 0x0E and 0x12 action lists, 0x18 end date, 0x1C name. A date is the year, and month x 64 + day. A time is the hour, and minute x 1024 + second x 16 | Factory, one timer that is not active and does not repeat. Hours and seconds: only the vendor converter |
 
 The second byte of a record tells its kind.
+
+The blocks of the data follow each other in the order of `block` in `encode.go`. The converter stores the records of a chain from the last to the first. With the date of the raw data, `Encode` gives the same bytes for the PCF files of the TSU7000 pair and of the four factory configurations, except for bytes without a meaning: unused bits and bytes at the end of an image row, one byte before the duration of an infrared code, and the last byte of the header.
 
 | Action | Value | Evidence |
 | --- | --- | --- |
@@ -68,7 +70,9 @@ The number in `TransparentColorIndex` is the grey level of the transparent colou
 ## Notes
 
 - The actions, the label and the system function of a disabled key are in the data. The vendor converter leaves them out, and so does Prontosaurus. In the factory PCF files, these keys have an empty action list.
-- Some grey images have a transparent colour without 0x40 where the PCF file of the pair has `UpperLeftTransparency`. The conversion gives `TransparentColorIndex`, which makes the same pixels transparent.
-- Some grey images of the factory configurations have fewer greys than their PCF files. They differ by at most 51 of 255.
+- The converter disables a key without a system function, an action or a label, when the system device has a key with the same ID that has a system function or an action list. It then stores a copy of what the key of the system device does. A firm key also gets a copy of its label. All pairs confirm this, so `Encode` restores what `Convert` leaves out.
+- Some grey images have a transparent colour without 0x40 where the PCF file of the pair has `UpperLeftTransparency`. The converter gives this form to each image that needs 16 greys. The conversion gives `TransparentColorIndex`, which makes the same pixels transparent.
+- Some grey images of the factory configurations have fewer greys than their PCF files. They differ by at most 51 of 255. The converter spreads the error of each pixel to its neighbours, as `dither` does.
 - An image with 5 or 6 bits for each colour differs by at most 7 of 255 from the original.
-- Two bytes before the duration of an infrared code differ between codes with the same PCF text. Their meaning is not known.
+- Two bytes before the duration of an infrared code have no known meaning. The converter always writes 0 in the first one, and the second one differs between codes with the same PCF text.
+- The largest configuration is 0x240000 bytes for a TSU3000 and a TSU3500, and 0x210000 for an RU950 and an RU960, from their firmware. One RU980 reported 29,491,144 bytes without the header. The size is not known for a TSU7000, a TSU7500 and an RU990.

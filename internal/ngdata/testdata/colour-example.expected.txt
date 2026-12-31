@@ -93,4 +93,13 @@ device "DVD" size 2x3 hidden true database 2 1f 15b
 device "Spare" size 2x3 hidden false database 0 0 0
 device "System" size 240x320 hidden false database 0 0 0
   HARDKEY 25 system 401
-records strings 13 lists 3 actions 8 bitmaps 4 items 6 keys 7 pages 3 databases 2
+  FIRMKEY 6 "Gone"
+    list of 0
+  HARDKEY 9 function 6
+    list of 4
+      DBCODE
+      SPECIFICDBCODE 68 2 1f 15b
+      JUMPALIAS "DVD" "Discs"
+      KEYALIAS "TV" 8
+  HARDKEY 22 system 417
+records strings 14 lists 4 actions 8 bitmaps 4 items 6 keys 10 pages 3 databases 2

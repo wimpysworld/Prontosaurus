@@ -1,12 +1,12 @@
 // Package ngdata converts the raw configuration data of a Pronto NG remote, as Back
-// Up saves it, to a Pronto NG (PCF) archive.
+// Up saves it, to a Pronto NG (PCF) archive, and such an archive to raw data.
 //
 // The data is one block of records that refer to each other by offset. A grey and a
 // colour remote have the same records with two layouts. The README of the test data
 // records the meaning of each field and its evidence.
 //
-// Convert refuses each part whose meaning has no clear evidence. No error
-// or note quotes text from the data.
+// Convert and Encode refuse each part whose meaning has no clear evidence. No note, and
+// no error about such a part, quotes text from the data.
 package ngdata
 
 import (
@@ -145,7 +145,7 @@ func (c *converter) damaged(reason string) {
 	c.fail(errors.New("the data is damaged: " + reason))
 }
 
-// Unsupported is the error about a part that Convert does not know. The data is not
+// Unsupported is the error about a part that Convert or Encode does not know. The data is not
 // damaged.
 type Unsupported string
 

@@ -93,8 +93,17 @@ device "DVD" size 2x3 hidden true database 2 1f 15b
 device "Spare" size 2x3 hidden false database 0 0 0
 device "System" size 240x320 hidden false database 0 0 0
   HARDKEY 25 system 401
+  FIRMKEY 6 "Gone"
+    list of 0
+  HARDKEY 9 function 6
+    list of 4
+      DBCODE
+      SPECIFICDBCODE 68 2 1f 15b
+      JUMPALIAS "DVD" "Discs"
+      KEYALIAS "TV" 8
+  HARDKEY 22 system 417
 timer "Night" 000;2004/01/31 23:59:58 to 00:05:00 end 000;2004/02/01 false NONE false
   list of 1
     BASICIRCODE "Send" 5 0 f 6c a ff
   list of 0
-records strings 14 lists 4 actions 8 bitmaps 4 items 6 keys 7 pages 3 databases 2
+records strings 15 lists 4 actions 8 bitmaps 4 items 6 keys 10 pages 3 databases 2
