@@ -400,27 +400,33 @@ func (c *converter) page(at uint32) string {
 	switch {
 	case r[1] != 0x42:
 		c.damaged("a page is not correct")
-	case r[0] == 8:
-		c.refuse("a hidden page")
-	case r[0] != 0 || r.u32(6) != 0 || r.u32(0x18) != 0:
+	case r[0]&^8 != 0 || r.u32(6) != 0 || r.u32(0x18) != 0:
 		c.refuse("a page with an unknown setting")
 	case r[0x0a] != 0:
 		c.refuse("a page with its own keys")
 	}
-	return c.optional("Name", texts, r.u32(0x14)) + "<Hidden>false</Hidden>\n" +
+	return c.optional("Name", texts, r.u32(0x14)) + fmt.Sprintf("<Hidden>%t</Hidden>\n", r[0] != 0) +
 		c.refs("Item", items, c.table(r.u32(0x0c), int(r[0x0b]))) + c.optional("Next", pages, r.u32(2))
 }
 
 func (c *converter) settings(at uint32) string {
 	r := c.record(at, 8)
-	if r[6] != 0 || r[7] != 0 {
-		c.refuse("a radio channel or an extender")
+	if r[6] > 4 || r[7] > 16 {
+		c.refuse("an unknown radio channel or extender")
 	}
 	if r[1] != 0 {
 		c.refuse("a code database with an unknown setting")
 	}
-	return fmt.Sprintf("<UDP_RCSDeviceID>%x</UDP_RCSDeviceID>\n<UDP_RCSCodeSetID>%x</UDP_RCSCodeSetID>\n<UDP_RCSBrandID>%x</UDP_RCSBrandID>\n",
+	text := fmt.Sprintf("<UDP_RCSDeviceID>%x</UDP_RCSDeviceID>\n<UDP_RCSCodeSetID>%x</UDP_RCSCodeSetID>\n<UDP_RCSBrandID>%x</UDP_RCSBrandID>\n",
 		r[0], r.u16(2), r.u16(4))
+	// The data has 0 for no value, and 1 more than each value.
+	if r[6] != 0 {
+		text += fmt.Sprintf("<ChannelID>%x</ChannelID>\n", r[6]-1)
+	}
+	if r[7] != 0 {
+		text += fmt.Sprintf("<ExtenderID>%x</ExtenderID>\n", r[7]-1)
+	}
+	return text
 }
 
 func (c *converter) key(at uint32) string {

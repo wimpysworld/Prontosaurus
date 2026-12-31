@@ -161,11 +161,9 @@ Prontosaurus never changes the `.bin` file, and it does not save over it. Keep t
 
 A backup does not open yet when its configuration has one of these parts:
 
-- a frame
 - a button with several states
-- a hidden item or a hidden page
+- a hidden item
 - an active timer
-- radio settings, such as a radio channel or an RF extender
 
 Other parts that Prontosaurus does not know also stop it. The window then names the part, and the backup is still good for safe keeping.
 

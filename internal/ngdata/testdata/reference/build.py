@@ -25,8 +25,8 @@ INK = {GREY: {"dark": 0, "mid": 5, "light": 10, "white": 15},
 FONTS = ["STANDARD 8", "STANDARD 10", "STANDARD 12", "STANDARD 14", "STANDARD 16", "NONE 0"]
 CODE = bytes((0x00, 0x0F, 0x6C, 0x0A, 0xFF))
 
-# name: (type, code set, brand)
-DATABASES = {"tv": (2, 0x1F, 0x15B), "none": (0, 0, 0)}
+# name: (type, code set, brand, radio channel, extender)
+DATABASES = {"tv": (2, 0x1F, 0x15B, 0, 15), "none": (0, 0, 0, None, None)}
 # name: (kind, fields)
 ACTIONS = {
     "code": ("ir", "Send", CODE, None), "timed": ("ir", None, CODE[:2], 2000),
@@ -46,6 +46,8 @@ ITEMS = {
     "Clock": ("STATUSFIELD", 70, 3, 90, 9, None, 3, 2, 0, "dark mid", ["one", "two"], 0x100, "TIMESTATUS"),
 }
 STATUSES = {"TIMESTATUS": 1}
+# name: items. The page has one of them too, and one is only in a frame.
+FRAMES = {"Empty": [], "Group": ["Power", "Off", "Empty"]}
 # name: (kind, KeyID, label, list or function, function ID, disabled)
 KEYS = {
     "menu": ("FIRMKEY", 4, "Menu", "short", 0, False), "plain": ("FIRMKEY", 5, "Menu", None, 0, False),
@@ -56,9 +58,9 @@ KEYS = {
     "system gone": ("FIRMKEY", 6, "Gone", "empty", 0, False), "system lost": ("HARDKEY", 9, None, "rest", 6, False),
     "system dead": ("HARDKEY", 22, None, 0x417, 0, False),
 }
-# name: (items, next page)
-PAGES = {"Main": (["Logo", "Power", "Off"], "More"), "More": (["Off", "Back", "Lamp"], None),
-         "Discs": (["Power", "Clock"], None)}
+# name: (items, next page, hidden)
+PAGES = {"Main": (["Logo", "Power", "Off"], "More", False), "More": (["Off", "Back", "Lamp"], None, True),
+         "Discs": (["Power", "Clock", "Group"], None, False)}
 # name: (first page, next device, database, list, keys, hidden, width, height)
 DEVICES = {
     "Home": ("Main", None, "none", None, [], False, 240, 320),
@@ -199,13 +201,16 @@ def build(colour):
         d.add("device " + name, "BBHHhhIIIIIBBIII", hidden << 4, 0x82, height, width, 0, 0,
               following and "device " + following, d.text(name), 0, d.list(actions), page and "page " + page,
               len(keys), 0, d.table("keys of " + name, "key ", keys), "database " + database, 0)
-    for name, (items, following) in PAGES.items():
-        d.add("page " + name, "BBIIBBIIII", 0, 0x42, following and "page " + following, 0, 0, len(items),
+    for name, (items, following, hidden) in PAGES.items():
+        d.add("page " + name, "BBIIBBIIII", hidden << 3, 0x42, following and "page " + following, 0, 0, len(items),
               d.table("items of " + name, "item ", items), 0, d.text(name), 0)
-    for name, (kind, code_set, brand) in DATABASES.items():
-        d.add("database " + name, "BBHHBB", kind, 0, code_set, brand, 0, 0)
+    for name, (kind, code_set, brand, *radio) in DATABASES.items():
+        d.add("database " + name, "BBHHBB", kind, 0, code_set, brand, *(0 if n is None else n + 1 for n in radio))
     for name in ITEMS:
         d.item(name)
+    for name, items in FRAMES.items():
+        d.add("item " + name, "BB4HIHI", 0, 0x74, 0, 0, 320, 240, 0, len(items), "items of frame " + name if items else 0)
+        d.table("items of frame " + name, "item ", items)
     for name in KEYS:
         d.key(name)
     for name in ACTIONS:
@@ -238,6 +243,13 @@ def expected(colour):
         used["strings"].add(value)
         return quote(value)
 
+    def database(name):
+        used["databases"].add(name)
+        kind, code_set, brand, channel, extender = DATABASES[name]
+        line = f"{kind:x} {code_set:x} {brand:x}"
+        line += "" if channel is None else f" channel {channel:x}"
+        return line + ("" if extender is None else f" extender {extender:x}")
+
     def actions(depth, name):
         if name is None:
             return
@@ -251,8 +263,7 @@ def expected(colour):
                 line = "BASICIRCODE " + (text(label) + " " if label else "") + " ".join([str(len(code)), *(f"{b:x}" for b in code)])
                 line += f" for {duration}" if duration else ""
             elif kind == "dbs":
-                used["databases"].add(fields[1])
-                line = f"SPECIFICDBCODE {fields[0]:x} " + "{:x} {:x} {:x}".format(*DATABASES[fields[1]])
+                line = f"SPECIFICDBCODE {fields[0]:x} " + database(fields[1])
             else:
                 line = {"db": lambda: "DBCODE", "delay": lambda: f"Delay {fields[0]}",
                         "button": lambda: f"BUTTONALIAS {quote(fields[0])} {quote(ITEMS[fields[1]][5])}",
@@ -278,6 +289,11 @@ def expected(colour):
 
     def item(name):
         used["items"].add(name)
+        if name in FRAMES:
+            lines.append(f"    FRAME of {len(FRAMES[name])}")
+            for i in FRAMES[name]:
+                item(i)
+            return
         kind, x, y, width, height, label, font, across, down, inks, pictures, target, function = ITEMS[name]
         line = f"    {kind} " + (text(label) + " " if label is not None else "") + f"at {x},{y} size {width}x{height} {FONTS[font]} "
         line += ["CENTER", "LEFT", "RIGHT"][across] + " " + ["CENTER", "TOP", "BOTTOM"][down]
@@ -306,17 +322,15 @@ def expected(colour):
 
     for start in ("Home", "TV", "Spare", "System"):
         while start:
-            page, following, database, action_list, keys, hidden, width, height = DEVICES[start]
-            used["databases"].add(database)
-            lines.append(f"device {text(start)} size {width}x{height} hidden {str(hidden).lower()} database "
-                         + "{:x} {:x} {:x}".format(*DATABASES[database]))
+            page, following, codes, action_list, keys, hidden, width, height = DEVICES[start]
+            lines.append(f"device {text(start)} size {width}x{height} hidden {str(hidden).lower()} database " + database(codes))
             actions(1, action_list)
             for k in keys:
                 key(k)
             while page:
                 used["pages"].add(page)
-                items, following_page = PAGES[page]
-                lines.append(f"  page {text(page)}")
+                items, following_page, page_hidden = PAGES[page]
+                lines.append(f"  page {text(page)} hidden {str(page_hidden).lower()}")
                 for i in items:
                     item(i)
                 page = following_page

@@ -14,6 +14,9 @@ func (e *encoder) item(i *pcf.Item) spot {
 	if at, ok := e.spots[i]; ok {
 		return at
 	}
+	if i.Kind == pcf.ItemFrame {
+		return e.frame(i)
+	}
 	mark := map[string]byte{pcf.ItemButton: buttonMark, pcf.ItemPanel: panelMark, pcf.ItemStatus: statusMark}[i.Kind]
 	layouts := colourLayouts
 	if e.grey {
@@ -78,6 +81,34 @@ func (e *encoder) item(i *pcf.Item) spot {
 	}
 	e.spots[i] = e.put(itemBlock, r, links)
 	e.table(itemBlock, images)
+	return e.spots[i]
+}
+
+// frame adds a frame after its items, and their table after it. The converter gives each
+// frame the whole screen.
+func (e *encoder) frame(i *pcf.Item) spot {
+	if len(i.Element.Children) > 1 {
+		e.refuse("a frame with an unknown setting")
+	}
+	var list []any
+	for _, r := range i.Items {
+		if r := target(e, r); r != nil && e.err == nil {
+			list = append(list, e.item(r))
+		}
+	}
+	// The converter keeps only 8 bits of a larger number, and so loses items.
+	if len(list) > 0xff {
+		e.refuse("a frame with more than 255 items")
+	}
+	r, links := make(record, frameSize), map[int]any{}
+	r[1], r[0x0e] = frameMark, byte(len(list)) //nolint:gosec // The check above limits it.
+	r.set16(6, screenHeight)
+	r.set16(8, screenWidth)
+	if len(list) > 0 {
+		links[0x10] = spot{itemBlock, len(e.blocks[itemBlock]) + frameSize}
+	}
+	e.spots[i] = e.put(itemBlock, r, links)
+	e.table(itemBlock, list)
 	return e.spots[i]
 }
 
