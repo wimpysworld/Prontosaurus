@@ -25,10 +25,10 @@ const usbHere = runtime.GOOS == "linux"
 const noBackup = "No backup was saved."
 
 // takesUSB reports whether the person can choose a USB remote.
-func (v *link) takesUSB() bool { return usbHere && v.send == sendNothing }
+func (v *link) takesUSB() bool { return usbHere && (v.send == sendNothing || v.sendsUSB()) }
 
 // places returns what the person can choose: the serial ports, and for Identify
-// and Back Up the USB remotes before them.
+// and Back Up the USB remotes before them. Restore over USB takes no serial port.
 func (v *link) places() []classic.Port {
 	if !v.takesUSB() {
 		return v.ports
@@ -36,6 +36,9 @@ func (v *link) places() []classic.Port {
 	var all []classic.Port
 	for _, d := range v.remotes {
 		all = append(all, classic.Port{Path: d.Path, Name: d.Name})
+	}
+	if v.sendsUSB() {
+		return all
 	}
 	return append(all, v.ports...)
 }
