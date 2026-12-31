@@ -36,7 +36,7 @@ func (e *encoder) item(i *pcf.Item) spot {
 	}
 	e.setColours(r, l.colours, i.TextColor.Value, i.BGColor.Value)
 	if i.System {
-		r.set16(l.target, e.number(content, "GID", 16, 0xffff))
+		r.set16(l.target, e.number(content, "GID", 16, 16))
 	}
 	if i.SystemObject.Value != "" {
 		e.named++
@@ -63,7 +63,7 @@ func (e *encoder) item(i *pcf.Item) spot {
 		}
 	case pcf.ItemButton:
 		e.setColours(r, 2, i.TextColorPressed.Value, i.BGColorPressed.Value)
-		r[l.function] = byte(e.number(content, "UDP_FunctionID", 16, 0xff)) //nolint:gosec // The highest number limits it.
+		r[l.function] = byte(e.number(content, "UDP_FunctionID", 16, 8)) //nolint:gosec // The number of bits limits it.
 		links[l.label] = e.text(i.Label, false)
 		images = []any{e.picture(i.BitmapNormal), e.picture(i.BitmapPressed)}
 		if list := target(e, i.ActionList); !i.System {
@@ -149,7 +149,7 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 			e.refuse("an image with an unknown transparency")
 			return spot{}
 		}
-		hidden = e.number(b.Element, "TransparentColorIndex", 10, 15)
+		hidden = e.number(b.Element, "TransparentColorIndex", 10, 4)
 	}
 	bits := 0
 	for _, form := range []int{1, 2, 4} {

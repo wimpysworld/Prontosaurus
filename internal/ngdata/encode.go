@@ -367,17 +367,18 @@ func value(parent *pcf.Element, name string) string {
 	return ""
 }
 
-// number returns a number from 0 to the highest one. An element that is not there gives 0.
-func (e *encoder) number(parent *pcf.Element, name string, base, highest int) int {
+// number returns a number with at most the given number of bits. An element that is not
+// there gives 0.
+func (e *encoder) number(parent *pcf.Element, name string, base, bits int) int {
 	if parent.Child(name) == nil {
 		return 0
 	}
-	n, err := strconv.ParseInt(value(parent, name), base, 32)
-	if err != nil || n < 0 || int(n) > highest {
+	n, err := strconv.ParseUint(value(parent, name), base, bits)
+	if err != nil {
 		e.refuse("an unknown number in " + name)
 		return 0
 	}
-	return int(n)
+	return int(n) //nolint:gosec // No caller asks for more than 31 bits.
 }
 
 // choice returns the place of the text of an element in a list.
@@ -536,13 +537,13 @@ func (e *encoder) key(k *pcf.Key) spot {
 	if firm {
 		r, at, mark = make(record, 12), 8, 0x34
 	}
-	highest := 0x3f
+	bits := 6
 	if e.grey {
-		r, highest, mark = append(r, 0, 0, 0, 0), 0x7f, mark|2
+		r, bits, mark = append(r, 0, 0, 0, 0), 7, mark|2
 	}
 	r[1] = mark
-	r[0] = byte(e.number(k.Element, "KeyID", 10, highest)) //nolint:gosec // The highest number limits it.
-	function := e.number(k.Element, "UDP_FunctionID", 16, 0xffff)
+	r[0] = byte(e.number(k.Element, "KeyID", 10, bits)) //nolint:gosec // The number of bits limits it.
+	function := e.number(k.Element, "UDP_FunctionID", 16, 16)
 	if firm && function != 0 {
 		e.refuse("a firm key with a function in the code database")
 	}
@@ -580,7 +581,7 @@ func (e *encoder) key(k *pcf.Key) spot {
 	if k.System || disabled && system.System {
 		delete(links, at)
 		r[0] |= 0x80
-		r.set16(at, e.number(use, "GID", 16, 0xffff))
+		r.set16(at, e.number(use, "GID", 16, 16))
 	}
 	if disabled && e.grey {
 		r.set16(len(r)-2, 1)
@@ -619,9 +620,9 @@ func (e *encoder) database(ref pcf.Ref[pcf.Settings]) spot {
 		return at
 	}
 	r := make(record, 8)
-	r[0] = byte(e.number(s.Element, "UDP_RCSDeviceID", 16, 0xff)) //nolint:gosec // The highest number limits it.
-	r.set16(2, e.number(s.Element, "UDP_RCSCodeSetID", 16, 0xffff))
-	r.set16(4, e.number(s.Element, "UDP_RCSBrandID", 16, 0xffff))
+	r[0] = byte(e.number(s.Element, "UDP_RCSDeviceID", 16, 8)) //nolint:gosec // The number of bits limits it.
+	r.set16(2, e.number(s.Element, "UDP_RCSCodeSetID", 16, 16))
+	r.set16(4, e.number(s.Element, "UDP_RCSBrandID", 16, 16))
 	e.spots[s] = e.put(otherBlock, r, nil)
 	return e.spots[s]
 }
@@ -684,11 +685,11 @@ func (e *encoder) action(a *pcf.Action, again bool) spot {
 	case pcf.ActionKeyAlias:
 		r[0] = 0x06
 		key := make(record, 6)
-		key.set16(4, e.number(content, "KeyId", 10, 0x7f))
+		key.set16(4, e.number(content, "KeyId", 10, 7))
 		links[2] = e.put(otherBlock, key, map[int]any{0: device})
 	case pcf.ActionDelay:
 		r[0], r[1] = 0x07, delayMark
-		r.set32(2, uint32(e.number(a.Element, "Delay", 10, 0x7fffffff))) //nolint:gosec // The highest number limits it.
+		r.set32(2, uint32(e.number(a.Element, "Delay", 10, 31))) //nolint:gosec // The number of bits limits it.
 	case pcf.ActionIRCode:
 		r[0] = 0x30
 		code, err := a.CodeBytes()
@@ -713,7 +714,7 @@ func (e *encoder) action(a *pcf.Action, again bool) spot {
 		if a.Kind == pcf.ActionDatabaseCode {
 			r[0] = 0x33
 			target := make(record, 8)
-			target.set16(0, e.number(content, "UDP_FunctionID", 16, 0xffff))
+			target.set16(0, e.number(content, "UDP_FunctionID", 16, 16))
 			links[2] = e.put(otherBlock, target, map[int]any{4: e.database(a.Settings)})
 		}
 	default:
@@ -733,7 +734,7 @@ func (e *encoder) duration(code *pcf.Element) int {
 	if d.Child("WhilePressed") != nil {
 		return 0
 	}
-	n := e.number(d, "Duration", 10, 0xffff)
+	n := e.number(d, "Duration", 10, 16)
 	if n == 0 {
 		e.refuse("an unknown number in Duration")
 	}
