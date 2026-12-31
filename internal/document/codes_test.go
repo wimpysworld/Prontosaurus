@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/sif"
 )
 
 // Import a list with a damaged third line to catch a partial import.
@@ -61,5 +62,37 @@ func TestSharedList(t *testing.T) {
 	codes, all := d.codesIn(d.Rows)
 	if most := maxExamined + len(list.Actions); len(codes) > most || all {
 		t.Errorf("got %d codes, want at most %d, and all is %t", len(codes), most, all)
+	}
+}
+
+// Use one action twice to catch a list of codes that keeps a copy of the signal
+// for each use.
+func TestSharedCode(t *testing.T) {
+	c, err := Load("../pcf/testdata/ng-example.pcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := sif.FromHex("0000 006D 0001 0000 0010 0020")
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := pcf.Ref[pcf.Action]{Target: &pcf.Action{Kind: pcf.ActionIRCode, Code: pcf.Value[string]{Value: pcf.CodeText(data)}}}
+	list := &pcf.ActionList{Actions: []pcf.Ref[pcf.Action]{action, action}}
+	button := &pcf.Item{Kind: pcf.ItemButton, ActionList: pageList{Target: list}}
+	page := c.format.(*ng).file.Pages[0]
+	page.Items = []pcf.Ref[pcf.Item]{{Target: button}}
+	var d Document
+	d.Open(c)
+	var signals []Signal
+	for _, code := range d.Codes() {
+		if code.at.Panel == idOf(page) {
+			signals = append(signals, code.Signal)
+		}
+	}
+	if len(signals) != 2 || len(signals[0].Once) != 2 || len(signals[1].Once) != 2 {
+		t.Fatalf("the signals are %v, want two with one pulse", signals)
+	}
+	if &signals[0].Once[0] != &signals[1].Once[0] {
+		t.Error("the two uses of one action have their own copy of the signal")
 	}
 }

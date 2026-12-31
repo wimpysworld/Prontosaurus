@@ -35,7 +35,8 @@ type ActionPlace struct {
 	at     Selection
 }
 
-// Signal is what a code sends. It has no times when nobody knows them.
+// Signal is what a code sends. It has no times when nobody knows them. The uses of
+// one code can share the lists, so do not change them.
 type Signal struct {
 	Carrier      float64         // In hertz, or 0.
 	Once, Repeat []time.Duration // On and off in turn.
@@ -199,10 +200,23 @@ func (d *Document) GoesTo(p ID) []ActionPlace {
 
 // codesIn returns the codes of some rows, and what walk returns.
 func (d *Document) codesIn(rows []Row) (codes []Code, all bool) {
+	// The key has all that Signal reads. A hostile file can use one long code many
+	// times.
+	type source struct {
+		code       *ccf.IRCode
+		text, kept string
+	}
+	signals := map[source]Signal{}
 	all = d.walk(rows, func(at ActionPlace, owner string, s Step) {
 		if s.Kind == KindIRCode || s.page.Kind != "" {
+			from := source{s.code, s.page.Code.Value, s.page.Kept}
+			signal, ok := signals[from]
+			if !ok {
+				signal = s.Signal()
+				signals[from] = signal
+			}
 			codes = append(codes, Code{
-				ActionPlace: at, Name: cmp.Or(s.CodeName(), owner), Kind: s.codeKind(), Signal: s.Signal(), step: s,
+				ActionPlace: at, Name: cmp.Or(s.CodeName(), owner), Kind: s.codeKind(), Signal: signal, step: s,
 			})
 		}
 	})
