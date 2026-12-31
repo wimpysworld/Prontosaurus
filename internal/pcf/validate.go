@@ -224,7 +224,8 @@ func (c *checker) device(d *Device) {
 	if c.pro41 && d.FirstPage.Element == nil && d.FirstPage.Target == nil {
 		c.report(ccf.Warning, o, "This device has no page.", "Add a page to the device, or delete the device.", "It has no first page.")
 	}
-	for p := d.FirstPage.Target; p != nil; p = p.Next.Target {
+	// The device that placed a page also placed the pages after it.
+	for p := d.FirstPage.Target; p != nil && !c.placed[p]; p = p.Next.Target {
 		c.page(o, p)
 	}
 }
