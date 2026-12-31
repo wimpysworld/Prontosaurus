@@ -372,12 +372,12 @@ func (e *encoder) number(parent *pcf.Element, name string, base, highest int) in
 	if parent.Child(name) == nil {
 		return 0
 	}
-	n, err := strconv.ParseUint(value(parent, name), base, 32)
-	if err != nil || n > uint64(highest) { //nolint:gosec // The highest number is a constant.
+	n, err := strconv.ParseInt(value(parent, name), base, 32)
+	if err != nil || n < 0 || int(n) > highest {
 		e.refuse("an unknown number in " + name)
 		return 0
 	}
-	return int(n) //nolint:gosec // The parser limits it to 32 bits.
+	return int(n)
 }
 
 // choice returns the place of the text of an element in a list.
