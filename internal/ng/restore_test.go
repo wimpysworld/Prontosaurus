@@ -683,6 +683,11 @@ func newGrey(t *testing.T, size int) *simGrey {
 	return s
 }
 
+// activeTimer makes the timer of the example active, which Convert does not support.
+func activeTimer(data []byte) {
+	data[binary.LittleEndian.Uint32(data[0x2e:])+2] = 1
+}
+
 func (s *simGrey) count(number byte) int {
 	n := 0
 	for _, frame := range s.frames {
@@ -712,7 +717,6 @@ func TestRestoreGreyRefusesBeforeErase(t *testing.T) {
 	}
 	for name, test := range map[string]struct {
 		data   []byte
-		old    int
 		change func(s *simGrey)
 		no     bool // The person says no.
 		want   error
@@ -724,17 +728,25 @@ func TestRestoreGreyRefusesBeforeErase(t *testing.T) {
 		"part of no bytes": {data: append(bytes.Clone(good[:9000]), 0, 0, 0, 0), want: ErrData},
 		"offset outside":   {data: changed(0x24, 0xff), want: ErrData},
 		"too large":        {data: greyFile(t, 2162685, 0), want: ErrTooLarge},
-		"next sector":      {data: greyFile(t, 0x1fffd, 0), old: 0x10001, want: ErrData},
 		"person says no":   {data: good, no: true, want: ErrDeclined},
 		"changed remote":   {data: good, want: ErrChanged, change: func(s *simGrey) { s.changes = 3 }}, // The backup asks too.
 		"changed later":    {data: good, want: ErrChanged, change: func(s *simGrey) { s.changes = 4 }},
-		"another build":    {data: good, change: func(s *simGrey) { s.build = "RU950 Nov  3 2005 16:21:12" }},
-		"size -1":          {data: good, change: func(s *simGrey) { s.reported = "-1" }},
-		"size too large":   {data: good, change: func(s *simGrey) { s.reported = "3014656" }},
-		"more memory":      {data: good, change: func(s *simGrey) { s.largest = 2359296 }},
+		// Convert stops at the timer, which it does not know, before it finds the offset.
+		"active timer and offset outside": {data: func() []byte {
+			data := changed(0x45f, 0xff)
+			activeTimer(data)
+			return data
+		}(), want: ErrData},
+		// Restore would refuse these backups.
+		"size too small": {data: good, change: func(s *simGrey) { s.reported = "1200" }},
+		"damaged remote": {data: good, change: func(s *simGrey) { s.flash[0x45f] = 0xff }},
+		"another build":  {data: good, change: func(s *simGrey) { s.build = "RU950 Nov  3 2005 16:21:12" }},
+		"size -1":        {data: good, change: func(s *simGrey) { s.reported = "-1" }},
+		"size too large": {data: good, change: func(s *simGrey) { s.reported = "3014656" }},
+		"more memory":    {data: good, change: func(s *simGrey) { s.largest = 2359296 }},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := newGrey(t, max(test.old, 12000))
+			s := newGrey(t, 12000)
 			if test.change != nil {
 				test.change(s)
 			}
@@ -791,6 +803,37 @@ func TestRestoreGreyWrites(t *testing.T) {
 	}
 }
 
+// The backup from before a write is the only copy of what the remote had, so Restore
+// must take it back, whatever it holds and wherever it ends.
+func TestRestoreGreyTakesItsBackup(t *testing.T) {
+	for name, change := range map[string]func(s *simGrey){
+		"active timer": func(s *simGrey) { activeTimer(s.flash) },
+		"full sector":  func(s *simGrey) { copy(s.flash, greyFile(t, 0x10000, 0x5a)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newGrey(t, 12000)
+			change(s)
+			old := bytes.Clone(s.flash)
+			path := filepath.Join(t.TempDir(), "old.bin")
+			if err := s.restore(t, greyFile(t, 9000, 0), path); err != nil {
+				t.Fatal(err)
+			}
+			backup, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			again := newGrey(t, 0) // Each restore has its own clock.
+			again.flash = s.flash
+			if err := again.restore(t, backup, filepath.Join(t.TempDir(), "new.bin")); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(again.flash, old) {
+				t.Error("the remote does not hold its old configuration")
+			}
+		})
+	}
+}
+
 // After DLCF, each failure must say so. No frame that writes goes out again, and
 // the remote must get no byte for 3 s, which the simulated one checks.
 func TestRestoreGreyFailsAfterErase(t *testing.T) {
@@ -828,6 +871,17 @@ func TestRestoreGreyFailsAfterErase(t *testing.T) {
 		"old data in it": spoil(0x02, 0x10010),
 		"old data after": spoil(0x05, size),
 		"another data":   spoil(0x03, 5000),
+		"old data with the same sum": func(s *simGrey) { // As the sum of four FF bytes.
+			s.fault = func(number byte) string {
+				if number == 0x05 {
+					copy(s.flash[size:], "\x00\x00\xe2\xf0")
+				}
+				if number == 0x03 {
+					s.t.Error("the remote starts with old data after the configuration")
+				}
+				return ""
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newGrey(t, 12000)

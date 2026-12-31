@@ -42,12 +42,13 @@ func (e *VersionError) Error() string {
 	return fmt.Sprintf("ng: the transfer is not known for the firmware %q", e.Version)
 }
 
-// FormError tells that both reads are the same, but that the data does not start
-// as a known configuration. A colour remote does not report a read error, so the
-// data can be wrong. Path is the new file that holds it. No other file is changed.
+// FormError tells that both reads are the same, but that the data is not a known
+// configuration. Backup looks only at its start, and Restore also at the rest. A
+// colour remote does not report a read error, so the data can be wrong. Path is the
+// new file that holds it. No other file is changed.
 type FormError struct{ Path string }
 
-func (e *FormError) Error() string { return "the data does not start as a known configuration" }
+func (e *FormError) Error() string { return "the data is not a known configuration" }
 
 const (
 	// MinBattery is the level that Backup needs. The Philips updater needs it before

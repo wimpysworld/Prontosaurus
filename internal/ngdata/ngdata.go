@@ -90,6 +90,8 @@ type converter struct {
 	data []byte // From the root record to the end of the last record.
 	grey bool
 	err  error // The first error. The reads after it return zeros.
+	// checks is for Check, which goes on after an unsupported part.
+	checks bool
 
 	ids     map[place]int // The id of each record that the walk has met.
 	queue   []place       // The records without a text yet.
@@ -135,6 +137,17 @@ func Convert(data []byte, typ string) (converted []byte, notes []string, err err
 	return converted, notes, nil
 }
 
+// Check returns an error for data with a wrong offset or size. Convert stops at the
+// first part that it does not know, but Check accepts it and looks at the others.
+func Check(data []byte) error {
+	c := &converter{ids: map[place]int{}, checks: true}
+	c.open(data)
+	if c.err == nil {
+		c.document()
+	}
+	return c.err
+}
+
 func (c *converter) fail(err error) {
 	if c.err == nil {
 		c.err = err
@@ -153,6 +166,9 @@ func (e Unsupported) Error() string { return string(e) }
 
 // refuse names a part whose meaning no real file shows.
 func (c *converter) refuse(part string) {
+	if c.checks {
+		return
+	}
 	c.fail(Unsupported("the configuration has " + part + ", which Prontosaurus cannot convert yet"))
 }
 
@@ -520,21 +536,22 @@ func (c *converter) timer(table uint32) uint32 {
 
 func (c *converter) timerText(at uint32) string {
 	r := c.record(at, 0x20)
-	if r.u16(0) != 0 || r.u16(0x16) != 0 {
+	unknown := r.u16(0) != 0 || r.u16(0x16) != 0 // Its dates can have another form.
+	if unknown {
 		c.refuse("a timer that is active or that repeats")
 	}
 	date := func(at int) string {
 		year, month, day := r.u16(at), r.u16(at+2)>>6, r.u16(at+2)&63
 		if year > 0x1fff {
 			c.refuse("a timer with a day of the week")
-		} else if year > 9999 || month < 1 || month > 12 || day < 1 || day > 31 {
+		} else if !unknown && (year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
 			c.damaged("the date of a timer is not correct")
 		}
 		return fmt.Sprintf("000;%04d/%02d/%02d", year, month, day)
 	}
 	clock := func(at int) string {
 		hour, minute, second := r.u16(at), r.u16(at+2)>>10, r.u16(at+2)>>4&63
-		if hour > 23 || minute > 59 || second > 59 {
+		if !unknown && (hour > 23 || minute > 59 || second > 59) {
 			c.damaged("the time of a timer is not correct")
 		}
 		return fmt.Sprintf("%02d:%02d:%02d", hour, minute, second)

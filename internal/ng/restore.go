@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -155,8 +156,8 @@ func (id *Identity) CanRestore() error {
 // of 0.3 s ends the write.
 //
 // It returns the path of the backup, also with an error. It is empty when there is
-// no backup. A FormError of Backup stops Restore before the erase, and the path is
-// then that of the FormError.
+// no backup. A backup that Restore could not send back gives a FormError before the
+// erase, and the path is then that of the FormError.
 //
 // The error is nil only when a read of the remote gave the same data.
 func Restore(ctx context.Context, open func() (*Remote, error), data []byte, log *session.Log, progress func(s Stage, done, total int), confirm func(Target) (backup string, yes bool)) (saved string, err error) {
@@ -186,7 +187,12 @@ func Restore(ctx context.Context, open func() (*Remote, error), data []byte, log
 		return saved, err
 	}
 	// The write is complete, so a cancellation cannot save anything now.
-	if err := compareTwice(context.WithoutCancel(ctx), open, want, log, progress); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	err = compareTwice(ctx, open, want, log, progress)
+	if id.Family == Grey { // It restarts after the read.
+		_ = pause(ctx, startPause) // The context has no end.
+	}
+	if err != nil {
 		return saved, &UncertainError{Err: err}
 	}
 	log.Add("the remote holds the new configuration")
@@ -229,6 +235,15 @@ func saveOld(ctx context.Context, open func() (*Remote, error), data []byte, pro
 	}
 	if r.build != known(id.Family).build {
 		return nil, path, &VersionError{r.build}
+	}
+	// The erase must not start when Restore would refuse this backup later.
+	old, err := os.ReadFile(path) //nolint:gosec // The backup that this function made.
+	if err != nil {
+		return nil, path, fmt.Errorf("ng: %w: %w", ErrSave, err)
+	}
+	if err := drivers[id.Family].check(id, old); err != nil {
+		r.log.Add("the backup could not go back to the remote: %v", err)
+		return nil, path, &FormError{path}
 	}
 	return id, path, nil
 }
