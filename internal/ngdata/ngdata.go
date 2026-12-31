@@ -313,7 +313,7 @@ func (c *converter) document() string {
 	}
 	timer := c.timer(root.u32(0x2e))
 	user := fmt.Sprintf("<SETTINGS>\n<CFReadOnly>%t</CFReadOnly>\n<CFModified>%t</CFModified>\n</SETTINGS>\n", flags.u16(0)&2 != 0, flags.u16(0)&0x8000 != 0) +
-		c.ref("SystemModule", devices, system) + c.ref("Home", devices, home) + c.ref("Device", devices, first) +
+		c.ref("SystemModule", devices, system) + c.ref("Home", devices, home) + c.optional("Device", devices, first) +
 		c.optional("TemplateModule", devices, template) + c.optional("UserTimer", timers, timer)
 
 	for len(c.queue) > 0 && c.err == nil {

@@ -58,22 +58,14 @@ type encoder struct {
 	size   int
 	count  int // The records and the tables.
 	links  []link
-	spots  map[any]spot     // Of each record of package pcf in the data.
-	system map[int]*pcf.Key // The keys of the system device.
+	spots  map[any]spot           // Of each record of package pcf in the data.
+	system map[int]*pcf.Key       // The keys of the system device.
+	names  map[*pcf.Device]string // The fixed ones.
+	images map[look]spot
 
 	pixels  int // The size of the images, or more.
 	reduced int // The images with fewer colours.
 	named   int // The controls with a name for the editor.
-}
-
-// products holds the number of each product text in the root record. A converter knows
-// only its own text, and the TSU3000 one also converts for a TSU3500, for example.
-var products = map[string]struct {
-	number uint16
-	types  []string
-}{
-	"": {}, "RU950": {0x13ef, []string{"005", "012"}}, "TSU3000": {0x12ef, []string{"003", "011"}},
-	"RU980": {0x12ef, []string{"008", "014"}}, "TSU7000": {0x12ef, []string{"007", "013"}},
 }
 
 // memories holds the size of the memory for a configuration, without the header of a
@@ -98,6 +90,7 @@ func Encode(archive []byte, now time.Time) (data []byte, notes []string, err err
 	}
 	e := &encoder{
 		grey: f.Variant.Grey(), xml: f.XML, spots: map[any]spot{}, system: map[int]*pcf.Key{},
+		images: map[look]spot{}, names: map[*pcf.Device]string{f.Home.Target: "Home", f.SystemDevice.Target: "System"},
 		largest: maxData, tooLarge: fmt.Errorf("the configuration needs more than %d MiB", maxData>>20),
 	}
 	if size := memories[f.Variant.Type]; size > 0 {
@@ -183,7 +176,7 @@ var forms = map[string]string{
 		"Label? StartActionList? StopActionList? Active",
 	"Roots":    "ROOT",
 	"ROOT":     "OEMID ProductID UserCF",
-	"UserCF":   "SETTINGS SystemModule Home Device TemplateModule? UserTimer?",
+	"UserCF":   "SETTINGS SystemModule Home Device? TemplateModule? UserTimer?",
 	"SETTINGS": "CFReadOnly CFModified",
 }
 
@@ -272,7 +265,7 @@ func (e *encoder) put(b block, r record, links map[int]any) spot {
 	if e.size += (len(r) + 1) &^ 1; e.size > e.largest {
 		e.fail(e.tooLarge)
 	}
-	// A key can get a copy of a long list, and each device can have this key. A file
+	// A long list can have many users, and each one gets a copy. A file
 	// without copies needs at most three records and tables for each of its records.
 	if e.count++; e.count > 4*maxRecords {
 		e.fail(fmt.Errorf("the configuration needs more than %d records", 4*maxRecords))
@@ -413,34 +406,27 @@ func (e *encoder) file(f *pcf.File, now time.Time) {
 	owner := f.Root.Child("Roots").Child("ROOT")
 	user := owner.Child("UserCF")
 	e.choice(owner, "OEMID", "PHILIPS")
-	product, ok := products[value(owner, "ProductID")]
-	if !ok {
-		e.refuse("an unknown value in ProductID")
-	}
-	if slices.Contains(product.types, f.Variant.Type) {
-		root.set16(0x0e, int(product.number))
-	}
-	switch f.Root.Attr("Mode") {
-	case "ADVANCED":
-		root[0x3e] = 1
-	case "STANDARD":
-	default:
-		e.refuse("an unknown mode")
-	}
-	e.put(rootBlock, root, map[int]any{
+	// The editors do not read the product text and the mode, and always write these.
+	root[0x3e] = 1 // ADVANCED.
+	links := map[int]any{
 		0x12: spot{versionBlock, 0}, 0x16: spot{settingsBlock, 0}, 0x2e: spot{timerBlock, 0},
-		0x22: f.Home.Target, 0x26: f.SystemDevice.Target, 0x2a: f.FirstDevice.Target,
-	})
-	if first := target(e, f.TemplateDevice); first != nil {
-		e.links = append(e.links, link{spot{rootBlock, 0x32}, first})
+		0x22: f.Home.Target, 0x26: f.SystemDevice.Target,
 	}
+	if first := target(e, f.FirstDevice); first != nil {
+		links[0x2a] = first
+	}
+	if first := target(e, f.TemplateDevice); first != nil {
+		links[0x32] = first
+	}
+	e.put(rootBlock, root, links)
 	copy(version, "TSU")
 	version.setDate(0x18, now)
 	version.setClock(0x1c, now)
 	e.put(versionBlock, version, nil)
-	// Bit 14 tells that the margins, which are 0, have a value.
-	flags[0] = byte(e.choice(user.Child("SETTINGS"), "CFReadOnly", "false", "true") << 1)      //nolint:gosec // 0 or 1.
-	flags[1] = byte(0x40 | e.choice(user.Child("SETTINGS"), "CFModified", "false", "true")<<7) //nolint:gosec // 0 or 1.
+	// Bit 14 tells that the margins, which are 0, have a value. The editors do not read
+	// CFModified, and always write false.
+	flags[0] = byte(e.choice(user.Child("SETTINGS"), "CFReadOnly", "false", "true") << 1) //nolint:gosec // 0 or 1.
+	flags[1] = 0x40
 	e.put(settingsBlock, flags, nil)
 
 	if system := target(e, f.SystemDevice); system != nil {
@@ -481,8 +467,10 @@ func (e *encoder) place(r record, height, width, y, x int, parent *pcf.Element) 
 func (e *encoder) device(d *pcf.Device) {
 	r := make(record, 0x2c)
 	r[0], r[1] = bit(d.Hidden.Value, 0x10), 0x82
-	e.place(r, 2, 4, 6, 8, d.Element)
-	links := map[int]any{0x0e: e.text(d.Name, false), 0x16: e.list(d.ActionList, false)}
+	// The editors do not use the position and the size in the file.
+	r.set16(2, screenHeight)
+	r.set16(4, screenWidth)
+	links := map[int]any{0x0e: e.name(d), 0x16: e.list(d.ActionList)}
 	if first := target(e, d.FirstPage); first != nil {
 		for _, p := range chain(e, first, func(p *pcf.Page) pcf.Ref[pcf.Page] { return p.Next }) {
 			e.page(p)
@@ -507,6 +495,16 @@ func (e *encoder) device(d *pcf.Device) {
 	e.spots[d] = e.put(deviceBlock, r, links)
 }
 
+// name adds the name of a device. The editors give the system and the home device a
+// fixed one.
+func (e *encoder) name(d *pcf.Device) spot {
+	fixed := e.names[d]
+	if s := target(e, d.Name); fixed == "" || s != nil && string(s.Raw.Value) == fixed {
+		return e.text(d.Name)
+	}
+	return e.chars([]byte(fixed))
+}
+
 func (e *encoder) page(p *pcf.Page) {
 	var items []any
 	for _, i := range p.Items {
@@ -519,7 +517,7 @@ func (e *encoder) page(p *pcf.Page) {
 	}
 	r := make(record, 0x1c)
 	r[0], r[1], r[0x0b] = bit(p.Hidden.Value, 8), 0x42, byte(len(items)) //nolint:gosec // The check above limits it.
-	links := map[int]any{0x0c: e.table(itemTables, items), 0x14: e.text(p.Name, false)}
+	links := map[int]any{0x0c: e.table(itemTables, items), 0x14: e.text(p.Name)}
 	if next := target(e, p.Next); next != nil {
 		links[2] = next
 	}
@@ -562,16 +560,16 @@ func (e *encoder) key(k *pcf.Key) spot {
 	}
 	if firm {
 		if disabled && target(e, system.Label) != nil {
-			links[4] = e.text(system.Label, true)
+			links[4] = e.text(system.Label)
 		} else {
-			links[4] = e.text(k.Label, false)
+			links[4] = e.text(k.Label)
 		}
 	}
 	switch {
 	case disabled && !system.System:
-		links[at] = e.list(system.ActionList, true)
+		links[at] = e.list(system.ActionList)
 	default:
-		links[at] = e.list(k.ActionList, false)
+		links[at] = e.list(k.ActionList)
 	}
 	if k.System && list != nil && len(list.Actions) > 0 {
 		e.refuse("a key with a system function and actions")
@@ -590,32 +588,29 @@ func (e *encoder) key(k *pcf.Key) spot {
 	return e.spots[k]
 }
 
-// text adds a label or a name. With again, it adds another copy.
-func (e *encoder) text(ref pcf.Ref[pcf.String], again bool) spot {
+// The converter stores a text, a code database, an action list and an action again for
+// each of its users.
+
+func (e *encoder) text(ref pcf.Ref[pcf.String]) spot {
 	s := target(e, ref)
 	if s == nil {
 		return spot{}
 	}
-	if at, ok := e.spots[s]; ok && !again {
-		return at
-	}
-	if len(s.Raw.Value) > 0xff {
+	e.spots[s] = e.chars(s.Raw.Value)
+	return e.spots[s]
+}
+
+func (e *encoder) chars(text []byte) spot {
+	if len(text) > 0xff {
 		e.refuse("a text with more than 255 characters")
 	}
-	at := e.put(otherBlock, slices.Concat(record{byte(len(s.Raw.Value)), 0x14}, s.Raw.Value, record{0}), nil) //nolint:gosec // The check above limits it.
-	if !again {
-		e.spots[s] = at
-	}
-	return at
+	return e.put(otherBlock, slices.Concat(record{byte(len(text)), 0x14}, text, record{0}), nil) //nolint:gosec // The check above limits it.
 }
 
 func (e *encoder) database(ref pcf.Ref[pcf.Settings]) spot {
 	s := target(e, ref)
 	if s == nil {
 		return spot{}
-	}
-	if at, ok := e.spots[s]; ok {
-		return at
 	}
 	r := make(record, 8)
 	r[0] = byte(e.number(s.Element, "UDP_RCSDeviceID", 16, 8)) //nolint:gosec // The number of bits limits it.
@@ -632,20 +627,15 @@ func (e *encoder) database(ref pcf.Ref[pcf.Settings]) spot {
 	return e.spots[s]
 }
 
-// list adds an action list. With again, it adds another copy of the list and all its
-// actions, names and codes.
-func (e *encoder) list(ref pcf.Ref[pcf.ActionList], again bool) spot {
+func (e *encoder) list(ref pcf.Ref[pcf.ActionList]) spot {
 	l := target(e, ref)
 	if l == nil {
 		return spot{}
 	}
-	if at, ok := e.spots[l]; ok && !again {
-		return at
-	}
 	var actions []any
 	for _, a := range l.Actions {
 		if a := target(e, a); a != nil && e.err == nil {
-			actions = append(actions, e.action(a, again))
+			actions = append(actions, e.action(a))
 		}
 	}
 	if len(actions) > 0xffff {
@@ -659,16 +649,11 @@ func (e *encoder) list(ref pcf.Ref[pcf.ActionList], again bool) spot {
 		table = at // An empty list refers to itself.
 	}
 	e.put(otherBlock, r, map[int]any{2: table})
-	if !again {
-		e.spots[l] = at
-	}
+	e.spots[l] = at
 	return at
 }
 
-func (e *encoder) action(a *pcf.Action, again bool) spot {
-	if at, ok := e.spots[a]; ok && !again {
-		return at
-	}
+func (e *encoder) action(a *pcf.Action) spot {
 	r, links := make(record, 6), map[int]any{}
 	r[1] = actionMark
 	content := a.Element.Child(a.Kind)
@@ -710,7 +695,7 @@ func (e *encoder) action(a *pcf.Action, again bool) spot {
 			r.set16(8, length)
 		}
 		target.set16(6, len(code))
-		links[2] = e.put(otherBlock, append(target, code...), map[int]any{0: e.text(a.Name, again)})
+		links[2] = e.put(otherBlock, append(target, code...), map[int]any{0: e.text(a.Name)})
 	case pcf.ActionDeviceCode, pcf.ActionDatabaseCode:
 		r[0] = 0x31
 		if e.duration(content) > 0 {
@@ -725,11 +710,8 @@ func (e *encoder) action(a *pcf.Action, again bool) spot {
 	default:
 		e.refuse("an action of an unknown kind")
 	}
-	at := e.put(otherBlock, r, links)
-	if !again {
-		e.spots[a] = at
-	}
-	return at
+	e.spots[a] = e.put(otherBlock, r, links)
+	return e.spots[a]
 }
 
 // duration returns how long the remote sends a code in milliseconds, or 0 for as long as the
@@ -775,7 +757,7 @@ func (e *encoder) timers(f *pcf.File) {
 		r.setDate(0x18, moment("RepeatEndDate", "000;2006/01/02"))
 		r.setClock(6, moment("StartTime", time.TimeOnly))
 		r.setClock(0x0a, moment("StopTime", time.TimeOnly))
-		links = map[int]any{2 + 0x1c: e.text(t.Label, false), 2 + 0x0e: e.list(t.Start, false), 2 + 0x12: e.list(t.Stop, false)}
+		links = map[int]any{2 + 0x1c: e.text(t.Label), 2 + 0x0e: e.list(t.Start), 2 + 0x12: e.list(t.Stop)}
 		e.spots[t] = spot{timerBlock, 2}
 	}
 	e.put(timerBlock, table, links)

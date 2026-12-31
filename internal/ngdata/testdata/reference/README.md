@@ -15,11 +15,12 @@ Prontosaurus wrote the labels, images and layout. The bytes of the infrared code
 
 ## Evidence
 
-No vendor specification is public. Three kinds of evidence confirm a field. None of these files is in this repository.
+No vendor specification is public. Four kinds of evidence confirm a field. None of these files is in this repository.
 
 - **Pairs**: backups of an RU960, a TSU7000 and an RU980, each with the PCF file of its layout. The RU980 has an older version of the layout, with two buttons fewer.
 - **Factory**: the factory configurations of a TSU3000, an RU950, a TSU7000 and an RU980, each with the PCF file from the vendor.
 - **Converter**: the output of the Philips converter for changed copies of the four factory PCF files, in both directions. It ran without a remote. Without a change, its output differs from the four factory configurations and from the TSU7000 backup only in the dates, the times, the check sum of the header and the bytes without a meaning.
+- **Editor**: the data that the two Philips editors, ProntoEdit NG 3.1.3 and ProntoProEdit NG 2.1.8, sent to a simulated remote for real PCF files and for changed copies of an example. An editor writes its own XML file from its model, and gives this file to the converter.
 
 A comparison of each converted file with its PCF file found no difference in a field below, except in the notes.
 
@@ -47,7 +48,26 @@ Colour data starts with a header of 0x38 bytes: `SEGHEAD`, its 8-bit sum, the ta
 
 The second byte of a record tells its kind.
 
-The blocks of the data follow each other in the order of `block` in `encode.go`. The converter stores the records of a chain from the last to the first. With the date of the raw data, `Encode` gives the same bytes for the PCF files of the TSU7000 pair and of the four factory configurations, except for bytes without a meaning: unused bits and bytes at the end of an image row, one byte before the duration of an infrared code, and the last byte of the header.
+The blocks of the data follow each other in the order of `block` in `encode.go`. The converter stores the records of a chain from the last to the first. With the date of the raw data, `Encode` gives the same bytes that the editors sent for two files of an RU960 and for eleven files of an RU980, except for bytes without a meaning: unused bits and bytes at the end of an image row, and one byte before the duration of an infrared code. That byte also differs between two transfers of one file.
+
+The editors change a file before the conversion, so `Encode` does the same:
+
+| Part | Rule | Evidence |
+| --- | --- | --- |
+| Product number and mode | 0, and 1 for `ADVANCED`. The editors do not read the two texts | Editor, grey and colour |
+| `CFModified` | Always false. `CFReadOnly` stays | Editor, grey and colour |
+| Device | The position 0, 0 and the size 240 x 320, also when the file has others | Editor, grey and colour |
+| Name | `System` for the system device and `Home` for the home device | Editor. The home device: only colour |
+| First device | A file with only the system and the home device has the offset 0 | Editor, colour |
+| Images | One copy of the images with an equal file and an equal transparency | Editor, grey and colour |
+| Transparency of a button, only colour | The two images have that of the normal image. If this is `NoTransparency`, they have that of the pressed image. A button with only a pressed image has `AlphaTransparency` | Editor, colour, with each pair of a PNG or BMP image and the first three settings. For grey, `Encode` keeps the setting of each image: a real RU960 has a button with the transparent levels 4 and 0, each that of the first pixel. The code of the grey editor also shares the setting, but no recording has a file with two settings |
+| `AlphaTransparency` of a BMP image | The same data as `NoTransparency`, but no merge with such an image. An opaque PNG image keeps the setting | Editor, colour. Not known for grey, so `Encode` refuses it |
+
+The editors also make changes that `Encode` does not make:
+
+- A button, a panel or a status field with an image gets the size of the image.
+- A device gets the hard and firm keys that the file does not have, and a system device gets the system pages of the editor.
+- The colour editor stops with an error, and sends nothing, when two lists have the same action, or two owners have the same list.
 
 | Action | Value | Evidence |
 | --- | --- | --- |
@@ -83,4 +103,5 @@ The number in `TransparentColorIndex` is the grey level of the transparent colou
 - Two bytes before the duration of an infrared code have no known meaning. The converter always writes 0 in the first one, and the second one differs between codes with the same PCF text.
 - No real PCF file gives a frame a position, a size or an image, so both directions refuse them. The converter would store them. It drops an alignment and a name of a frame, and keeps only the low 8 bits of the number of items, so `Encode` refuses these too.
 - The converter stores the items of a frame before the frame. It stores an item again each time that it meets it, and all offsets go to the last copy. `Encode` stores one copy, so its data can be smaller.
+- The converter also stores a text, a code database, an action list and an action again for each of its users, and so does `Encode`. Evidence: converter, with an example file that has shared records.
 - The largest configuration is 0x240000 bytes for a TSU3000 and a TSU3500, and 0x210000 for an RU950 and an RU960, from their firmware. One RU980 reported 29,491,144 bytes without the header. The size is not known for a TSU7000, a TSU7500 and an RU990.
