@@ -1,10 +1,14 @@
-// Package ng identifies a Pronto NG remote over USB, and copies its configuration
-// to a file. It sends only the commands and the frames of a fixed list, and none
-// of them erases or programs the configuration.
+// Package ng identifies a Pronto NG remote over USB, copies its configuration to a
+// file, and writes such a file back. It sends only the commands and the frames of a
+// fixed list. Only Restore and Rescue can send those that erase or write, and only
+// in the memory of the configuration. The list has none for the firmware.
 //
 // Identify changes nothing on the remote. A backup has two effects: a grey remote
 // restarts after it and can lose the time of its clock, and a colour remote
 // writes a block again when it corrects a bit error in it.
+//
+// The steps of Restore and Rescue come from tests with the original firmware of an
+// RU980 in an emulator. No real remote has confirmed them.
 //
 // The protocol comes from an analysis of the Philips software. A real RU960, RU980
 // and TSU7000 passed Identify and Back Up. The other models can answer in another
@@ -70,6 +74,10 @@ const (
 	// These two start the read mode of a backup.
 	ulcf   command = "ULCF"    // Only for a grey remote. It restarts a colour one.
 	parkUp command = "PARK UP" // Only for a colour remote.
+
+	// parkDown starts the write mode of a colour remote. send accepts it only when
+	// writeMode allows it. Without it, a write can hang the remote.
+	parkDown command = "PARK DN"
 )
 
 // commands returns the commands that a remote of the family can get.
@@ -85,6 +93,7 @@ type Remote struct {
 	stream stream
 	family Family
 	log    *session.Log
+	write  writeMode
 }
 
 // Open checks the descriptors of a device and opens it. A grey remote gets the
@@ -97,7 +106,7 @@ func Open(d Device, log *session.Log) (*Remote, error) {
 		log.Add("the remote did not open: %v", err)
 		return nil, err
 	}
-	return &Remote{s, d.Family, log}, nil
+	return &Remote{stream: s, family: d.Family, log: log}, nil
 }
 
 func open(d Device, log *session.Log) (stream, error) {
@@ -276,7 +285,11 @@ func (r *Remote) ask(ctx context.Context, c command) ([]byte, error) {
 // send and sendFrame are the only functions that write to a remote. It refuses
 // each command that is not in the list of the family.
 func (r *Remote) send(c command) error {
-	if !slices.Contains(r.family.commands(), c) {
+	list := r.family.commands()
+	if r.family == Colour && r.write.allowed {
+		list = append(list, parkDown)
+	}
+	if !slices.Contains(list, c) {
 		return fmt.Errorf("ng: %q is not a permitted command for the %s family", string(c), r.family)
 	}
 	r.log.Add("send %q", string(c))

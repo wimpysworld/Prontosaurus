@@ -154,7 +154,7 @@ func TestBackup(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					ctx, cancel := context.WithCancel(t.Context())
 					defer cancel()
-					id, err = (&Remote{s, test.family, &session.Log{}}).Backup(ctx, path, func(d, all int) {
+					id, err = (&Remote{stream: s, family: test.family, log: &session.Log{}}).Backup(ctx, path, func(d, all int) {
 						if done, total = d, all; name == "stopped" && d == all {
 							cancel() // After the last byte.
 						}
@@ -250,7 +250,7 @@ func TestBackupOtherFirmware(t *testing.T) {
 			}}
 			var err error
 			synctest.Test(t, func(t *testing.T) {
-				_, err = (&Remote{s, test.family, &session.Log{}}).Backup(t.Context(), path, func(int, int) {})
+				_, err = (&Remote{stream: s, family: test.family, log: &session.Log{}}).Backup(t.Context(), path, func(int, int) {})
 			})
 			if test.good {
 				if saved, failed := os.ReadFile(path); err != nil || failed != nil || string(saved) != test.data {

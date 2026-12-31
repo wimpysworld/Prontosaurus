@@ -70,7 +70,7 @@ func TestSendRefusesOtherCommands(t *testing.T) {
 		},
 	} {
 		s := &script{frame: func([]byte) []string { return nil }}
-		r := &Remote{s, family, &session.Log{}}
+		r := &Remote{stream: s, family: family, log: &session.Log{}}
 		var got []string
 		// try notes what the remote got. A refusal must write nothing.
 		try := func(what string, err error) {
@@ -121,7 +121,7 @@ func TestIdentifyJoinsParts(t *testing.T) {
 			"GBLV\r\n":    {"ACK 7 \r\n"},
 			"GVCF\r\n":    {"ACK", "4096 \r65", "536 \r1048576 \r"},
 		}}
-		id, err := (&Remote{s, Colour, &session.Log{}}).Identify(t.Context())
+		id, err := (&Remote{stream: s, family: Colour, log: &session.Log{}}).Identify(t.Context())
 		want := &Identity{Model: "RU980", Family: Colour, Battery: 7, Size: 65536, Largest: 1048576, Start: 4096}
 		if err != nil || !reflect.DeepEqual(id, want) {
 			t.Errorf("Identify gives %+v and the error %v, not %+v", id, err, want)
@@ -147,7 +147,7 @@ func TestLogHidesOwnText(t *testing.T) {
 					"GBLV\r\n":    {"ACK\n\r5 \n\r"},
 					"GCFI\r\n":    reply,
 				}}
-				id, err := (&Remote{s, Grey, log}).Identify(t.Context())
+				id, err := (&Remote{stream: s, family: Grey, log: log}).Identify(t.Context())
 				if want := (&Identity{Model: "RU960", Family: Grey, Battery: 5, Size: 65536, Largest: 2162688, Made: "2001-02-03 04:05:06"}); err != nil || !reflect.DeepEqual(id, want) {
 					t.Errorf("Identify gives %+v and the error %v, not %+v", id, err, want)
 				}
@@ -165,7 +165,7 @@ func TestCancelStopsSoon(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(300*time.Millisecond, cancel)
 		begin := time.Now()
-		_, err := (&Remote{&script{}, Grey, &session.Log{}}).Identify(ctx)
+		_, err := (&Remote{stream: &script{}, family: Grey, log: &session.Log{}}).Identify(ctx)
 		if took := time.Since(begin); !errors.Is(err, context.Canceled) || took > time.Second {
 			t.Errorf("Identify stopped after %v with the error %v", took, err)
 		}

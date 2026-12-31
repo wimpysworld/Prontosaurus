@@ -1,6 +1,6 @@
 # Prontosaurus
 
-A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port. On Linux, it also identifies Pronto NG models over USB, and copies their raw data to a file.
+A Go desktop application, made with Guigui, that opens, edits and saves configuration files for Philips Pronto remote controls, and transfers them to and from Classic models over a serial port. On Linux, it also identifies Pronto NG models over USB, copies their raw data to a file, and sends such a file back.
 
 When this file and the code disagree, follow the code and report the difference.
 
@@ -9,7 +9,9 @@ When this file and the code disagree, follow the code and report the difference.
 - Never open, list or probe a real serial port, USB device or HID device. Only a person starts a transfer, with their own remote, because a bad write can destroy the configuration in one.
 - Test the transfer code in `internal/classic` only against a simulated remote, in memory or on a pseudo-terminal. Take the replies of the remote from the published captures that the test names, not from our code.
 - Test `internal/ng` only against a simulated remote in memory and a temporary folder as sysfs. Never call `ng.Devices` or `ng.Open` in a test. Take the form of a simulated reply from a log of a real remote where one exists, not from our code. These logs are private, so ask a maintainer.
-- `internal/ng` identifies and backs up a remote. It sends only the commands of its fixed list: the queries, and the commands of the read. `GAPV` comes from the Philips updater, and is permitted only to read the firmware version, for Identify and Back Up. Never add a command, and never repeat a frame of the read. This includes each command that can erase, program or restart a remote. Never detach a kernel driver, reset a device or set its configuration.
+- `internal/ng` identifies, backs up and restores a remote. It sends only the commands of its fixed lists: the queries, the commands of the read, and the commands that erase and write the configuration. `GAPV` comes from the Philips updater, and is permitted only to read the firmware version. Never add a command without the approval of a maintainer. Never repeat a frame of the read, or a frame that erases or writes data. Never detach a kernel driver, reset a device or set its configuration.
+- Never put a command in the code that can erase or write the firmware, the boot loader, the calibration or the infrared database: the loader frames `01`, `03` on a colour remote, `06`, `07`, `0E` on a grey remote, `10`, `11` and `15`, and the texts `BOOT` and `SDAT`. The write commands go out only from Restore and Rescue, and only for addresses inside the configuration, because a remote does not check them.
+- Restore needs a verified backup of what the remote holds, unless the remote reports no configuration. It accepts only the models and versions whose write passed against the original firmware in an emulator. A grey remote stays refused, because no way out is proven after a loss of power in the erase.
 - Back Up over USB accepts only the versions in `readable` of `internal/ng/backup.go`. Never add a version without an analysis of the read in its firmware. `App. 3.4.16` and `App. 3.7.7` of a colour remote stay refused, because a read can make the remote lose its next change without an error.
 - Never request a read from a colour remote whose reply fills its last USB packet, because the next reply can arrive damaged. See `bulkPacket` in `internal/ng/frame.go`.
 - Do not call `GetPortsList` of `go.bug.st/serial`. On Linux it opens each `/dev/ttyS*` port. `classic.Ports` opens none.
