@@ -96,6 +96,8 @@ var icons = map[string]func(line, solid *vector.Path){
 	"star": func(l, _ *vector.Path) {
 		sketch(l, "M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z")
 	},
+	"power": func(l, _ *vector.Path) { sketch(l, "M8 2.5v5M4.9 4.6a5 5 0 1 0 6.2 0") },
+	"menu":  func(l, _ *vector.Path) { sketch(l, "M3 4.5h10M3 8h10M3 11.5h10") },
 
 	"chevr":  func(l, _ *vector.Path) { sketch(l, "M6 3.5 10.5 8 6 12.5") },
 	"chevd":  func(l, _ *vector.Path) { sketch(l, "M3.5 6 8 10.5 12.5 6") },
