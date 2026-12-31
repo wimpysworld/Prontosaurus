@@ -168,16 +168,20 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 			pixels, solid = append(pixels, c), solid && c.A == 0xff
 		}
 	}
-	// The converter keeps the alpha values of a PNG image also without a transparency.
-	kept := !e.grey && b.Transparency == "NoTransparency" && bytes.HasPrefix(b.Member.Data, []byte("\x89PNG"))
+	corner := b.Transparency == "UpperLeftTransparency"
+	// The converter keeps the alpha values of a PNG image also with these settings.
+	kept := !e.grey && (corner || b.Transparency == "NoTransparency") && bytes.HasPrefix(b.Member.Data, []byte("\x89PNG"))
 	alpha = alpha || kept
 	if !solid && !alpha || alpha && e.grey {
 		e.refuse("an image with an unknown transparency")
 		return spot{}
 	}
 
+	if kept {
+		img = nil // The palette has the order of the pixels.
+	}
 	palette, indexes := reduce(img, pixels)
-	reduced, corner := false, b.Transparency == "UpperLeftTransparency"
+	reduced := false
 	hidden := -1 // The transparent level of the 16 greys.
 	if b.Transparency == "TransparentColorIndex" {
 		if !e.grey {
@@ -198,11 +202,19 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 			palette, bits, corner = set, form, false
 			break
 		}
-		if alpha || palette == nil || len(palette) > len(set) || slices.ContainsFunc(palette, func(c shade) bool { return !slices.Contains(set, c) }) {
+		if kept { // Only an image without a visible pixel gets the whole set.
+			for i := range set {
+				set[i].A = 0
+			}
+		}
+		if alpha && !kept || palette == nil || len(palette) > len(set) || slices.ContainsFunc(palette, func(c shade) bool { return !slices.Contains(set, c) }) {
 			continue
 		}
 		renumber(indexes, palette, set)
-		palette, bits = set, form
+		palette = set
+		if !kept {
+			bits = form
+		}
 		break
 	}
 	switch {
@@ -242,17 +254,19 @@ func (e *encoder) picture(ref pcf.Ref[pcf.Bitmap]) spot {
 		}
 	}
 	flags, clear := 0, 0
-	switch {
-	case kept:
+	if alpha {
 		flags = alphaPixels
-	case alpha && bits == 8:
-		flags, clear = alphaPixels, 0xffff
-	case alpha:
-		flags, clear = alphaPixels, 1
-	case corner && bits == 16:
-		flags, clear = cornerClear, rows.u16(0)
+	}
+	switch {
+	case corner && bits > 8:
+		flags, clear = flags|cornerClear, rows.u16(0)
 	case corner:
-		flags, clear = cornerClear, int(indexes[0])+1
+		flags, clear = flags|cornerClear, int(indexes[0])+1
+	case kept:
+	case alpha && bits == 8:
+		clear = 0xffff
+	case alpha:
+		clear = 1
 	case hidden >= 0:
 		clear = slices.Index(palette, greys(16)[hidden]) + 1
 	}
