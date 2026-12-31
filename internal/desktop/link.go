@@ -51,6 +51,7 @@ type linkOutcome struct {
 	file                string      // The backup that Open opens, or empty.
 	note                string      // What became of the log.
 	rescues             bool        // It offers Send Again, and Restore the Backup when there is one.
+	dead                bool        // It offers Remote Does Not Start.
 	said                string      // For the status line, when the dialog closes without an outcome.
 }
 
@@ -60,8 +61,7 @@ func (o *linkOutcome) metered(fact int) bool {
 }
 
 // link is the dialog that identifies a remote on a serial port or on USB. It
-// also copies the configuration of a remote to a file, or sends one to a Classic
-// remote.
+// also copies the configuration of a remote to a file, or sends one to a remote.
 type link struct {
 	guigui.DefaultWidget
 	stage, shown linkStage   // shown is the stage of the last Build.
@@ -83,11 +83,11 @@ type link struct {
 	chooses     atomic.Bool        // The file chooser for the backup is open.
 	done, total atomic.Int64       // The bytes of the backup, or of the part of a write.
 
-	data    []byte          // The file that Write sends, as it is on the disk.
+	data    []byte          // The file that Write or Restore sends, as it is on the disk.
 	name    string          // The name of that file.
 	offers  []classic.Model // The models that the person can choose.
 	model   classic.Model   // The chosen one, or empty.
-	phase   atomic.Int64    // The classic.Stage of Write or Restore.
+	phase   atomic.Int64    // The classic.Stage of the work, or its ng.Stage with a USB remote.
 	answer  chan linkAnswer // Takes the answer to the question.
 	saves   bool            // Back up the remote before the write.
 	known   string          // The copy that matches the remote, or empty.
@@ -99,6 +99,12 @@ type link struct {
 	checked []byte          // The file of the last answer of fits.
 	fitted  []classic.Model // That answer.
 	unfit   string
+
+	picking bool      // The file chooser for the backup to restore is open, or the file loads.
+	unread  string    // Why that file is not there, or empty.
+	earlier string    // The backup from before the first restore without a known result, or empty.
+	seek    *seeker   // The remote of the last restore. The work owns it while it runs.
+	since   time.Time // When the countdown before Clear Configuration started.
 
 	log      *classic.Log // Of the last session. Nil before the first one.
 	saving   bool         // The file chooser for the log is open.
@@ -122,6 +128,8 @@ type link struct {
 	saveLog, retry, open, close       control
 	decline, write, tick              control
 	resend, restore                   control
+	raw                               bw.Text // The name of the file for a USB remote.
+	file, count, dead                 control
 }
 
 func (v *link) waits() bool { return v.stage != linkClosed }
@@ -157,15 +165,22 @@ func (v *link) listPorts() {
 		v.results <- func() {
 			usb := v.remote() != nil
 			v.listing, v.ports, v.remotes, v.noList = false, ports, remotes, ""
+			if v.sendsUSB() {
+				err = nil // The serial ports are not in the list.
+			}
 			if err := errors.Join(err, usbErr); err != nil {
 				v.noList = err.Error()
 			}
 			// A USB remote gets another path when it comes back.
-			if usb && (v.remote() == nil || !v.takesUSB()) {
+			if (usb || v.sendsUSB()) && (v.remote() == nil || !v.takesUSB()) {
 				v.port = ""
 			}
-			// The first USB remote or USB adapter is the best guess.
+			// The first USB remote or USB adapter is the best guess. Restore over USB
+			// replaces what the remote holds, so it does not guess between two.
 			places := v.places()
+			if v.sendsUSB() && len(places) > 1 {
+				return
+			}
 			if at := slices.IndexFunc(places, func(p classic.Port) bool { return p.Name != "" }); v.port == "" && at >= 0 {
 				v.port = places[at].Path
 			}
@@ -483,9 +498,14 @@ func (w *window) buildLink() {
 	v := &w.link
 	v.cancel.act, v.close.act = w.closeLink, w.closeLink
 	v.accept.act = func() {
-		if v.send == sendNothing {
+		switch v.send {
+		case sendNothing:
 			w.startLink()
-		} else {
+		case sendRaw:
+			w.startRestore()
+		case sendRescue:
+			w.startRescue()
+		default:
 			w.startSend()
 		}
 	}
@@ -500,10 +520,19 @@ func (w *window) buildLink() {
 	v.decline.act = func() { v.reply(false) }
 	v.write.act = func() {
 		// The copy no longer matches when the read or the write starts.
-		w.keepCopies(func(s *settings.Settings) { delete(s.Copies, v.code) })
+		if !v.sendsUSB() {
+			w.keepCopies(func(s *settings.Settings) { delete(s.Copies, v.code) })
+		}
 		v.reply(true)
 	}
-	v.resend.act = func() { v.askAgain(sendAgain) }
+	v.resend.act = func() {
+		if v.sendsUSB() {
+			v.restoreAgain()
+		} else {
+			v.askAgain(sendAgain)
+		}
+	}
+	v.dead.act = v.askRescue
 	v.restore.act = func() { v.askAgain(sendBackup) }
 	v.retry.act = func() {
 		if v.stage == linkEnded { // A press and a key can come in the same tick.
@@ -538,6 +567,7 @@ func (v *link) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteInt64(v.done.Load() >> 10)
 	k.WriteInt(v.percent()) // A small configuration has few KiB.
 	k.WriteInt64(v.total.Load())
+	k.WriteInt(v.left())
 }
 
 func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
@@ -556,6 +586,10 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		title, verb = "Send the file to a Classic remote again", "Continue…"
 	case v.send == sendBackup:
 		title, verb = "Restore the backup to a Classic remote", "Continue…"
+	case v.send == sendRaw:
+		title, verb = "Restore a backup to a Pronto NG over USB", "Continue…"
+	case v.send == sendRescue:
+		title, verb = "The remote does not start", "Clear Configuration"
 	case v.backup && usbHere:
 		title, verb = "Back up a remote", "Back Up…"
 	case v.backup:
@@ -565,27 +599,41 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 
 	switch v.stage {
 	case linkAsks:
-		if v.send != sendNothing {
-			v.buildSend(a, text)
-		} else {
+		if v.send == sendRescue {
+			v.buildRescue(a, text)
+			break
+		}
+		program := "port"
+		switch v.send {
+		case sendNothing:
 			made, tested := classicModels, "Only a real RU940 has"
 			if v.takesUSB() {
 				made += " on a serial port, and for the " + usbModels + " on USB"
 				tested = "Only a real RU940, RU960, RU980 and TSU7000 have"
 			}
 			text(&v.models, "Experimental. It is made for the "+made+". "+tested+" passed a test.", theme.subtle, smallText, false)
+		case sendRaw:
+			program = "remote"
+			v.buildRestore(a, text)
+		default:
+			v.buildSend(a, text)
 		}
 		if v.warnsUSB() {
 			title, rest := usbWarning(v.remote().Family)
 			v.tell(a, 1, title, rest)
 		}
-		text(&v.intro, "Connect the cable to the remote and turn the remote on. Close other programs that use the port.", theme.ink, 1, false)
+		text(&v.intro, "Connect the cable to the remote and turn the remote on. Close other programs that use the "+program+".", theme.ink, 1, false)
 		head := "Serial port"
-		if v.takesUSB() {
+		switch {
+		case v.send == sendRaw:
+			head = "USB remote"
+		case v.takesUSB():
 			head = "USB remote or serial port"
 		}
 		text(&v.head, head, theme.ink, 1, true)
-		text(&v.label, "Port", theme.subtle, 1, false)
+		if v.send != sendRaw {
+			text(&v.label, "Port", theme.subtle, 1, false)
+		}
 		v.head.SetVerticalAlign(bw.VerticalAlignMiddle)
 		v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
 		v.buildPorts(c, a)
@@ -598,19 +646,32 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.buildBackup(a)
 	}
 
-	v.again.text, v.again.icon, v.again.off = "List Again", "restart", v.listing
+	v.again.text, v.again.icon, v.again.off = "List Again", "restart", v.listing || v.picking
 	v.cancel.text, v.stop.text, v.close.text = "Cancel", "Cancel", "Close"
+	v.cancel.off = v.picking
 	v.decline.text, v.write.text, v.write.danger = "Cancel", "Write", true
+	if v.send == sendRaw {
+		v.write.text = "Restore"
+	}
 	v.accept.text, v.accept.off, v.accept.hint = verb, false, ""
 	switch {
+	case v.send == sendRescue:
+		if v.accept.off = v.left() != 0; v.accept.off {
+			v.accept.hint = "Do the steps first, and wait until the countdown ends."
+		}
+	case v.send == sendRaw && v.remote() == nil:
+		v.accept.off, v.accept.hint = true, "Choose a remote first."
+	case v.send == sendRaw && (v.name == "" || v.picking):
+		v.accept.off, v.accept.hint = true, "Choose a file first."
 	case strings.TrimSpace(v.port) == "":
 		v.accept.off, v.accept.hint = true, "Choose a port first."
-	case v.send != sendNothing && v.remote() != nil:
-		v.accept.off, v.accept.hint = true, "Choose a serial port. Prontosaurus cannot write to a USB remote."
-	case v.send != sendNothing && v.model == "":
+	case v.toClassic() && v.remote() != nil:
+		v.accept.off, v.accept.hint = true, "Choose a serial port. Only a Classic remote can take this file."
+	case v.toClassic() && v.model == "":
 		v.accept.off, v.accept.hint = true, "Choose the model of the remote first."
 	}
-	v.accept.primary = !v.accept.off // The text of a control that is off is faint.
+	v.accept.danger = v.send == sendRescue
+	v.accept.primary = !v.accept.off && !v.accept.danger // The text of a control that is off is faint.
 	v.stop.off, v.stop.hint = v.halted || v.chooses.Load(), ""
 	if v.chooses.Load() {
 		v.stop.hint = "Close the file chooser first."
@@ -621,12 +682,16 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	}
 	v.saveLog.text, v.retry.text, v.open.text = "Save Log…", "Try Again", "Open"
 	v.resend.text, v.restore.text, v.resend.hint, v.restore.hint = "Send Again…", "Restore the Backup…", "", ""
+	v.dead.text = "Remote Does Not Start…"
+	if v.send == sendRescue {
+		v.resend.text = "Restore…"
+	}
 	if v.stage == linkAsks {
 		const why = "The last write has no known result. This sends "
 		v.resend.hint = why + v.rescue.name + " to the " + string(v.rescue.model) + " again."
 		v.restore.hint = why + filepath.Base(v.rescue.backup) + " back to the " + string(v.rescue.model) + "."
 	}
-	for _, b := range []*control{&v.saveLog, &v.retry, &v.open, &v.close, &v.resend, &v.restore} {
+	for _, b := range []*control{&v.saveLog, &v.retry, &v.open, &v.close, &v.resend, &v.restore, &v.dead} {
 		b.off, b.primary = v.saving, false
 	}
 	if v.saveLog.hint = ""; v.log == nil {
@@ -658,8 +723,18 @@ func (v *rim) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.Image)
 // linkText adds a text of the dialog. It can have many lines.
 type linkText func(t *bw.Text, value string, clr color.Color, scale float64, bold bool)
 
+// toClassic reports whether the dialog sends a file to a Classic remote.
+func (v *link) toClassic() bool { return v.send != sendNothing && !v.sendsUSB() }
+
 // buildPorts shows the list of the ports and the entry for a path.
 func (v *link) buildPorts(c *guigui.Context, a *guigui.ChildAdder) {
+	if v.send != sendRaw {
+		v.buildPath(a)
+	}
+	v.buildPlaces(c, a)
+}
+
+func (v *link) buildPath(a *guigui.ChildAdder) {
 	a.AddWidget(&v.path)
 	v.path.mono, v.path.hint = true, "Path of the port"
 	v.path.SetVerticalAlign(bw.VerticalAlignMiddle)
@@ -677,7 +752,9 @@ func (v *link) buildPorts(c *guigui.Context, a *guigui.ChildAdder) {
 		}
 		return guigui.HandleInputByWidget(&v.path)
 	})
+}
 
+func (v *link) buildPlaces(c *guigui.Context, a *guigui.ChildAdder) {
 	if len(v.places()) == 0 {
 		a.AddWidget(&v.none)
 		v.none.icon, v.none.mark, v.none.scale = "info", theme.subtle, 1
@@ -686,13 +763,17 @@ func (v *link) buildPorts(c *guigui.Context, a *guigui.ChildAdder) {
 		if v.takesUSB() {
 			things, connect = "USB remotes or serial ports", "the USB cable of the remote or the USB to serial adapter"
 		}
+		listed, typed := " Type the path of the port below. ", " You can also type the path of the port below."
+		if v.send == sendRaw {
+			things, connect, listed, typed = "USB remotes", "the USB cable of the remote", " ", ""
+		}
 		switch {
 		case v.listing:
 			setLead(&v.none.text, "Looking for "+things+"…", "", theme.ink, theme.ink)
 		case v.noList != "":
-			setLead(&v.none.text, "Prontosaurus cannot list the "+things+".", " Type the path of the port below. "+v.noList, theme.ink, theme.ink)
+			setLead(&v.none.text, "Prontosaurus cannot list the "+things+".", listed+v.noList, theme.ink, theme.ink)
 		default:
-			setLead(&v.none.text, "No "+things+" found.", " Connect "+connect+", then press List Again. You can also type the path of the port below.", theme.ink, theme.ink)
+			setLead(&v.none.text, "No "+things+" found.", " Connect "+connect+", then press List Again."+typed, theme.ink, theme.ink)
 		}
 		return
 	}
@@ -734,6 +815,8 @@ func (v *link) buildWork(text linkText) {
 		hint = fmt.Sprintf("%d of %d KiB. Keep the cable connected. A full RU940 takes about two minutes.", done>>10, (total+1023)>>10)
 	}
 	switch {
+	case v.sendsUSB():
+		status, hint = v.restoreTexts()
 	case v.send != sendNothing:
 		status, hint = v.sendTexts()
 	case v.backup && v.usb && !v.halted:
@@ -810,6 +893,8 @@ func (v *link) tell(a *guigui.ChildAdder, level int, title, rest string) {
 // that Enter starts a write only on its own button.
 func (v *link) main() *control {
 	switch {
+	case v.stage == linkAsks && v.send == sendRescue:
+		return nil // This erases, so Enter starts it only on its own button.
 	case v.stage == linkAsks:
 		return &v.accept
 	case v.stage != linkEnded:
@@ -842,8 +927,14 @@ func (v *link) leave() *control {
 func (v *link) controls() []*control {
 	switch v.stage {
 	case linkAsks:
+		if v.send == sendRescue {
+			return []*control{&v.count, &v.cancel, &v.accept}
+		}
 		controls := []*control{&v.again}
-		if v.send != sendNothing {
+		if v.send == sendRaw {
+			controls = append(controls, &v.file)
+		}
+		if v.toClassic() {
 			for i := range v.choices.Len() {
 				controls = append(controls, v.choices.At(i))
 			}
@@ -868,6 +959,9 @@ func (v *link) controls() []*control {
 			controls = append(controls, &v.more)
 		}
 		controls = append(controls, &v.saveLog, &v.close)
+		if v.outcome.dead {
+			controls = append(controls, &v.dead)
+		}
 		if v.outcome.rescues {
 			controls = append(controls, v.ways()...)
 		}
@@ -882,6 +976,8 @@ func (v *link) controls() []*control {
 // ways returns the buttons for the way out after a write without a known result.
 func (v *link) ways() []*control {
 	switch {
+	case v.sendsUSB():
+		return []*control{&v.resend}
 	case v.rescue.model == "":
 		return nil
 	case v.rescue.backup == "":
@@ -897,13 +993,14 @@ func (v *link) inBody(b *control) bool {
 			return true
 		}
 	}
-	return b == &v.again || b == &v.more || b == &v.tick
+	return b == &v.again || b == &v.more || b == &v.tick || b == &v.file || b == &v.count
 }
 
 // stops returns the widgets in the order that Tab visits them.
 func (v *link) stops() []guigui.Widget {
 	var stops []guigui.Widget
 	switch {
+	case v.stage == linkAsks && v.send == sendRescue:
 	case v.stage == linkAsks && len(v.places()) > 0:
 		stops = append(stops, &v.list)
 	case v.stage == linkEnded && v.outcome.command != "":
@@ -911,7 +1008,7 @@ func (v *link) stops() []guigui.Widget {
 	}
 	for _, b := range v.controls() {
 		stops = append(stops, b)
-		if b == &v.again {
+		if b == &v.again && v.send != sendRaw {
 			stops = append(stops, &v.path)
 		}
 	}
@@ -928,6 +1025,8 @@ func (v *link) first() guigui.Widget {
 		return &v.decline // Enter must not start a write at once.
 	case v.stage == linkEnded:
 		return v.main()
+	case v.send == sendRescue:
+		return &v.count
 	case len(v.places()) > 0:
 		return &v.list
 	}
@@ -975,7 +1074,13 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 			text(&v.lead, u/3, left)
 		}
 		text(&v.intro, u/3, left)
-		if v.send == sendNothing {
+		if v.send == sendRescue {
+			count := row(u / 3)
+			count.Min.X += button(&v.count, count, false) + u/3
+			put(&v.status, count)
+			break
+		}
+		if !v.toClassic() {
 			text(&v.models, px(3), left)
 		}
 		head := row(u / 3)
@@ -997,11 +1102,19 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 		path := row(px(9))
 		put(&v.label, image.Rect(left, path.Min.Y, left+2*u, path.Max.Y))
 		path.Min.X += 2 * u
-		put(&v.path, path)
+		if v.send == sendRaw {
+			path.Min.X += button(&v.file, path, false) + u/3
+			put(&v.raw, path)
+			if v.unread != "" {
+				text(&v.note, px(9), left)
+			}
+		} else {
+			put(&v.path, path)
+		}
 		if v.warnsUSB() {
 			text(&v.lead, u/3, left)
 		}
-		if v.send != sendNothing {
+		if v.toClassic() {
 			kind := row(px(9))
 			put(&v.kind, image.Rect(left, kind.Min.Y, left+2*u, kind.Max.Y))
 			kind.Min.X += 2 * u

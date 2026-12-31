@@ -96,6 +96,7 @@ const (
 	cmdIdentify
 	cmdBackUp
 	cmdWrite
+	cmdRestore
 	cmdSaveLog
 
 	cmdShortcuts
@@ -227,6 +228,7 @@ var commands = [commandCount]command{
 	cmdIdentify: {text: "Identify…"},
 	cmdBackUp:   {text: "Back Up…"},
 	cmdWrite:    {text: "Write…"},
+	cmdRestore:  {text: "Restore…"},
 	cmdSaveLog:  {text: "Save Log…"},
 
 	cmdShortcuts:   {text: "Keyboard Shortcuts", keys: []chord{{primary: true, key: ebiten.KeySlash}}},
@@ -331,6 +333,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdIdentify},
 		{id: cmdBackUp},
 		{id: cmdWrite},
+		{id: cmdRestore},
 		{id: cmdSaveLog, rule: true},
 	},
 	{

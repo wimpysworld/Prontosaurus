@@ -25,12 +25,13 @@ func backupFolder() string {
 	return filepath.Join(home, "Prontosaurus Backups")
 }
 
-// newFile makes the folder, and returns a path in it that no file has.
-func newFile(folder, kind string, model classic.Model) (string, error) {
+// newFile makes the folder, and returns a path in it that no file has. The end is
+// the extension of the file.
+func newFile(folder, kind string, model classic.Model, end string) (string, error) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return "", err
 	}
-	name := kind + "-" + string(model) + "-" + time.Now().Format("2006-01-02-150405") + ".ccf"
+	name := kind + "-" + string(model) + "-" + time.Now().Format("2006-01-02-150405") + "." + end
 	return ccf.FreeName(filepath.Join(folder, name)), nil
 }
 
@@ -72,7 +73,7 @@ func (w *window) keepCopies(change func(s *settings.Settings)) {
 // keepSent saves what the person sent, because they can change the open file
 // after the write. It returns the path of the new file.
 func keepSent(folder string, model classic.Model, data []byte) (string, error) {
-	path, err := newFile(folder, "written", model)
+	path, err := newFile(folder, "written", model, "ccf")
 	if err != nil {
 		return "", err
 	}

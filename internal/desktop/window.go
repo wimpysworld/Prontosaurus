@@ -910,6 +910,8 @@ func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 		return commandState{}
 	case cmdWrite:
 		return w.writeState()
+	case cmdRestore:
+		return commandState{off: !usbHere, why: "Restore sends a backup to a Pronto NG over USB, and works only on Linux."}
 	case cmdSaveLog:
 		return commandState{off: w.link.log == nil, why: "There is no log yet. Identify or back up a remote first."}
 	case cmdSave: // A new file is not on the disk yet.
@@ -1175,6 +1177,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.askLink(true)
 	case cmdWrite:
 		w.askWrite()
+	case cmdRestore:
+		w.askRestore()
 	case cmdSaveLog:
 		w.saveLog()
 

@@ -14,6 +14,7 @@ import (
 	bw "github.com/guigui-gui/guigui/basicwidget"
 
 	"github.com/wimpysworld/Prontosaurus/internal/classic"
+	"github.com/wimpysworld/Prontosaurus/internal/ng"
 	"github.com/wimpysworld/Prontosaurus/internal/settings"
 )
 
@@ -24,7 +25,9 @@ const (
 	sendNothing linkSend = iota // Identify or Back Up.
 	sendFile                    // Write: the open file.
 	sendAgain                   // Send Again: the file of a write without a known result.
-	sendBackup                  // Restore: the backup from before that write.
+	sendBackup                  // Restore the Backup: the one from before that write.
+	sendRaw                     // Restore: a backup to a USB remote.
+	sendRescue                  // Clear Configuration, for a USB remote that does not start.
 )
 
 // rescue is the way out after a write without a known result. The zero value
@@ -157,7 +160,7 @@ func (w *window) startSend() {
 			switch {
 			case a.yes && a.backup:
 				var unmade error
-				if backup, unmade = newFile(folder, "backup", t.Model); unmade != nil {
+				if backup, unmade = newFile(folder, "backup", t.Model, "ccf"); unmade != nil {
 					refused = fmt.Errorf("%w: %w", classic.ErrSave, unmade)
 				}
 			case a.yes && known != "" && knownCopy(copied, t.Status) == "": // The question can be open for a long time.
@@ -222,6 +225,12 @@ func (w *window) startSend() {
 // writing reports whether the write command went out. Nothing stops the work
 // after that.
 func (v *link) writing() bool {
+	switch v.send {
+	case sendRaw:
+		return v.stage == linkWorks && ng.Stage(v.phase.Load()) >= ng.Erasing
+	case sendRescue:
+		return v.stage == linkWorks
+	}
 	return v.stage == linkWorks && v.send != sendNothing && classic.Stage(v.phase.Load()) >= classic.Sending
 }
 
