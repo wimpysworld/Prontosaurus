@@ -8,7 +8,7 @@
 // writes a block again when it corrects a bit error in it.
 //
 // The steps of Restore and Rescue come from tests with the original firmware of an
-// RU980 in an emulator. No real remote has confirmed them.
+// RU960 and an RU980 in an emulator. No real remote has confirmed them.
 //
 // The protocol comes from an analysis of the Philips software. A real RU960, RU980
 // and TSU7000 passed Identify and Back Up. The other models can answer in another
@@ -78,6 +78,9 @@ const (
 	// parkDown starts the write mode of a colour remote. send accepts it only when
 	// writeMode allows it. Without it, a write can hang the remote.
 	parkDown command = "PARK DN"
+	// dlcf erases the configuration of a grey remote and starts its write mode. The
+	// same rule holds. With a wrong size in the remote, it erases other data too.
+	dlcf command = "DLCF"
 )
 
 // commands returns the commands that a remote of the family can get.
@@ -94,6 +97,7 @@ type Remote struct {
 	family Family
 	log    *session.Log
 	write  writeMode
+	build  string // From the last frameContact.
 }
 
 // Open checks the descriptors of a device and opens it. A grey remote gets the
@@ -286,8 +290,8 @@ func (r *Remote) ask(ctx context.Context, c command) ([]byte, error) {
 // each command that is not in the list of the family.
 func (r *Remote) send(c command) error {
 	list := r.family.commands()
-	if r.family == Colour && r.write.allowed {
-		list = append(list, parkDown)
+	if r.write.allowed {
+		list = append(list, map[Family]command{Colour: parkDown, Grey: dlcf}[r.family])
 	}
 	if !slices.Contains(list, c) {
 		return fmt.Errorf("ng: %q is not a permitted command for the %s family", string(c), r.family)

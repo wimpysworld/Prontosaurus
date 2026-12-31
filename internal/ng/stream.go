@@ -13,7 +13,7 @@ type stream interface {
 	// read returns the next bytes, in parts of any size. When nothing comes
 	// before the limit, it returns no bytes and no error, and not earlier.
 	read(limit time.Duration) ([]byte, error)
-	// loaderMode sets the connection of a grey remote for the frames of a read. A
+	// loaderMode sets the connection of a grey remote for its frames. A
 	// colour remote has no such setting.
 	loaderMode() error
 	close() error

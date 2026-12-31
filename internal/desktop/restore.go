@@ -45,9 +45,13 @@ func restorable() string {
 		if strings.HasPrefix(r.Model, "TSU") {
 			article = "a "
 		}
-		all = append(all, article+r.Model+" with "+r.Firmware+" and "+r.Boot)
+		one := article + r.Model + " with " + r.Firmware
+		if r.Boot != "" { // A grey remote tells no version of its boot loader.
+			one += " and " + r.Boot
+		}
+		all = append(all, one)
 	}
-	return strings.Join(all, " or ")
+	return strings.Join(all, ", or ")
 }
 
 // usbWrites names the models of the files that Write sends over USB.
@@ -219,6 +223,8 @@ func rawOf(archive []byte) (data []byte, start string, notes []string, err error
 		start = "The file has no page in the home device and no system pages, so the remote starts with a blank screen, without a status bar or menus."
 	case home:
 		start = "The home device has no page, so the remote starts with a blank screen."
+	case system && f.Variant.Grey(): // Seen with its firmware in an emulator. The cause is not known.
+		start = "The file has no system pages, so the remote shows no status bar and no menus, and a touch on the screen can do nothing."
 	case system:
 		start = "The file has no system pages, so the remote shows no status bar and no menus."
 	}
@@ -267,7 +273,7 @@ func (w *window) startRestore() {
 		if refused != nil {
 			err = refused
 		}
-		o := restoreOutcome(seek.chosen, made != "", backup, earlier, err, ctx.Err() != nil)
+		o := restoreOutcome(seek.chosen, made, backup, earlier, err, ctx.Err() != nil)
 		v.results <- func() {
 			if v.writing() {
 				v.leaving = false // The write went on, so the person must see its result.
@@ -409,11 +415,12 @@ func restoreFacts(backup, earlier string) [][2]string {
 	return facts
 }
 
-// restoreOutcome returns what the dialog shows after Restore or Write over USB. The
-// backup is the path from ng.Restore, or empty. After a stop or the answer
-// Cancel, the outcome has only a text for the status line.
-func restoreOutcome(d ng.Device, writes bool, backup, earlier string, err error, stopped bool) linkOutcome {
-	facts := restoreFacts(backup, earlier)
+// restoreOutcome returns what the dialog shows after Restore or Write over USB. Made
+// is the model of the file for Write, or empty. The backup is the path from
+// ng.Restore, or empty. After a stop or the answer Cancel, the outcome has only a
+// text for the status line.
+func restoreOutcome(d ng.Device, made, backup, earlier string, err error, stopped bool) linkOutcome {
+	facts, writes := restoreFacts(backup, earlier), made != ""
 	if err == nil {
 		o := linkOutcome{
 			title: "The restore is complete.",
@@ -434,6 +441,9 @@ func restoreOutcome(d ng.Device, writes bool, backup, earlier string, err error,
 				"\n1. Leave the battery in." +
 				"\n2. Wait one minute." +
 				"\n3. Press Send Again…",
+		}
+		if d.Family == ng.Grey { // It erases once more when the work stops.
+			o.text = strings.Replace(o.text, "battery in.", "battery in, and do not press RESET.", 1)
 		}
 		if o.dead {
 			o.text += "\n4. If the remote does not answer then, press Remote Does Not Start…"
@@ -475,6 +485,8 @@ func restoreOutcome(d ng.Device, writes bool, backup, earlier string, err error,
 	switch {
 	case errors.As(err, &model):
 		o.text = "The file is for the " + model.file + ", but the connected remote is the " + model.remote + ". Connect the " + model.file + ", or open a file for the " + model.remote + "."
+	case writes && errors.Is(err, ng.ErrFamily): // The check of the data comes before the one of the model.
+		o.text = "The file is for the " + made + ", but the connected remote is another model. Connect the " + made + ", or open a file for the connected remote."
 	case writes && errors.Is(err, ng.ErrTooLarge):
 		o.text = "The configuration is too large for this remote. Make it smaller, save the file, then write it again."
 	case writes && errors.Is(err, ng.ErrData):
@@ -560,7 +572,11 @@ func (v *link) buildRestore(a *guigui.ChildAdder, text linkText) {
 	if v.made != "" {
 		work, first = "write", " As your first write, restore a backup of this remote."
 	}
-	v.tell(a, 1, "This replaces the whole configuration in the remote.", "It is experimental, and no real Pronto NG has passed a test. A "+work+" that fails can leave the remote without a usable configuration."+first+" Charge the battery first, and leave it in until the end.")
+	battery := " Charge the battery first, and leave it in until the end."
+	if d := v.remote(); d != nil && d.Family == ng.Grey && v.unread == "" {
+		battery = " Continue only with a well charged battery, and leave it in until the end. A loss of power during the erase, which takes about one second, can leave this grey remote unable to start. Philips then advises its firmware updater for Windows. We have not tested that."
+	}
+	v.tell(a, 1, "This replaces the whole configuration in the remote.", "It is experimental, and no real Pronto NG has passed a test. A "+work+" that fails can leave the remote without a usable configuration."+first+battery)
 	text(&v.models, document.Capital(work)+" over USB accepts only "+restorable()+" now.", theme.subtle, smallText, false)
 	text(&v.label, "File", theme.subtle, 1, false)
 	v.label.SetVerticalAlign(bw.VerticalAlignMiddle)

@@ -346,6 +346,11 @@ func (r *Remote) contact(ctx context.Context, loader uint32) (loaderInfo, error)
 	if err != nil {
 		return loaderInfo{}, err
 	}
+	return r.answered(data, loader)
+}
+
+// answered checks the reply to frameContact.
+func (r *Remote) answered(data []byte, loader uint32) (loaderInfo, error) {
 	r.log.Add("frame %02X gives %d bytes", frameContact, len(data))
 	if len(data) < 5 || data[0] != 0 || binary.LittleEndian.Uint32(data[1:]) != loader {
 		return loaderInfo{}, errors.New("the status or the version of the loader is not the known one")
@@ -366,6 +371,7 @@ func (r *Remote) contact(ctx context.Context, loader uint32) (loaderInfo, error)
 	if r.family == Grey && found.start != greyStart {
 		return loaderInfo{}, errors.New("the flash of the remote does not start at the known address")
 	}
+	r.build = found.build
 	return found, nil
 }
 
