@@ -148,7 +148,7 @@ var forms = map[string]string{
 	"Bitmaps":           "BITMAP*",
 	"BITMAP":            "FileName NoTransparency|UpperLeftTransparency|AlphaTransparency|TransparentColorIndex",
 	"ModuleExtDatas":    "MODULEEXTDATA*",
-	"MODULEEXTDATA":     "UDP_RCSDeviceID UDP_RCSCodeSetID UDP_RCSBrandID",
+	"MODULEEXTDATA":     "UDP_RCSDeviceID UDP_RCSCodeSetID UDP_RCSBrandID ChannelID? ExtenderID?",
 	"Actions":           "ACTION*",
 	"ACTION":            "IRCODE|BUTTONALIAS|JUMPALIAS|KEYALIAS|Delay",
 	"IRCODE":            "BASICIRCODE|DBCODE|SPECIFICDBCODE",
@@ -188,7 +188,7 @@ var forms = map[string]string{
 
 // unknown names the elements that a real file can have and Encode refuses.
 var unknown = map[string]string{
-	"FRAME": "a frame", "Beep": "a beep", "ChannelID": "a radio channel or an extender", "ExtenderID": "a radio channel or an extender",
+	"FRAME": "a frame", "Beep": "a beep",
 }
 
 // check refuses each element and attribute that has no known meaning, so that nothing
@@ -507,9 +507,6 @@ func (e *encoder) device(d *pcf.Device) {
 }
 
 func (e *encoder) page(p *pcf.Page) {
-	if p.Hidden.Value {
-		e.refuse("a hidden page")
-	}
 	var items []any
 	for _, i := range p.Items {
 		if i := target(e, i); i != nil && e.err == nil {
@@ -520,7 +517,7 @@ func (e *encoder) page(p *pcf.Page) {
 		e.refuse("a page with more than 255 items")
 	}
 	r := make(record, 0x1c)
-	r[1], r[0x0b] = 0x42, byte(len(items)) //nolint:gosec // The check above limits it.
+	r[0], r[1], r[0x0b] = bit(p.Hidden.Value, 8), 0x42, byte(len(items)) //nolint:gosec // The check above limits it.
 	links := map[int]any{0x0c: e.table(itemTables, items), 0x14: e.text(p.Name, false)}
 	if next := target(e, p.Next); next != nil {
 		links[2] = next
@@ -623,6 +620,13 @@ func (e *encoder) database(ref pcf.Ref[pcf.Settings]) spot {
 	r[0] = byte(e.number(s.Element, "UDP_RCSDeviceID", 16, 8)) //nolint:gosec // The number of bits limits it.
 	r.set16(2, e.number(s.Element, "UDP_RCSCodeSetID", 16, 16))
 	r.set16(4, e.number(s.Element, "UDP_RCSBrandID", 16, 16))
+	// A device without a channel or an extender keeps 0, and each value is 1 more.
+	if s.Element.Child("ChannelID") != nil {
+		r[6] = byte(e.number(s.Element, "ChannelID", 16, 2) + 1) //nolint:gosec // The number of bits limits it.
+	}
+	if s.Element.Child("ExtenderID") != nil {
+		r[7] = byte(e.number(s.Element, "ExtenderID", 16, 4) + 1) //nolint:gosec // The number of bits limits it.
+	}
 	e.spots[s] = e.put(otherBlock, r, nil)
 	return e.spots[s]
 }

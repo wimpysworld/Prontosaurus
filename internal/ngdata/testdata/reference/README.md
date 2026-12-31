@@ -15,10 +15,11 @@ Prontosaurus wrote the labels, images and layout. The bytes of the infrared code
 
 ## Evidence
 
-No vendor specification is public. Two kinds of real data confirm a field. None of these files is in this repository.
+No vendor specification is public. Three kinds of evidence confirm a field. None of these files is in this repository.
 
 - **Pairs**: backups of an RU960, a TSU7000 and an RU980, each with the PCF file of its layout. The RU980 has an older version of the layout, with two buttons fewer.
 - **Factory**: the factory configurations of a TSU3000, an RU950, a TSU7000 and an RU980, each with the PCF file from the vendor.
+- **Converter**: the output of the Philips converter for changed copies of the four factory PCF files, in both directions. It ran without a remote. Without a change, its output differs from the four factory configurations and from the TSU7000 backup only in the dates, the times, the check sum of the header and the bytes without a meaning.
 
 A comparison of each converted file with its PCF file found no difference in a field below, except in the notes.
 
@@ -34,13 +35,13 @@ Colour data starts with a header of 0x38 bytes: `SEGHEAD`, its 8-bit sum, the ta
 | Version record | 0x14 the size again. 0x18 the date and 0x1C the time of the conversion, in the form of a timer | Both |
 | Settings | 0x00 flags: bit 1 `CFReadOnly`, bit 15 `CFModified`. Bit 14 tells that the two margins at 4 and 6 are valid, and they are always 0 | Both. Bit 1: only the vendor converter |
 | Device, 0x2C bytes | 0x00 bit 4 hidden. 0x02 height, width, y, x. 0x0A next device. 0x0E name. 0x16 action list. 0x1A first page. 0x1E number of keys, 0x20 their table. 0x24 code database | Both. Hidden and the action list: factory |
-| Page, 0x1C bytes | 0x02 next page. 0x0B number of items, 0x0C their table. 0x14 name | Both |
+| Page, 0x1C bytes | 0x02 next page. 0x0B number of items, 0x0C their table. 0x14 name. 0x00 bit 3 hidden | Both. Hidden: converter |
 | Button, panel, status field | See `layout` in `item.go`. The table of images follows the item, and that of a button always has two places. Flags in byte 0: bits 3 and 4 horizontal alignment, bits 5 and 6 vertical alignment, bit 7 a system function in place of the action list | Both. `BOTTOM`: only the vendor converter |
 | Colour | Grey: a level from 0 to 15, and level x 17 in the PCF file. Colour: red, green, blue, 0 | Both. Levels 0, 1, 5, 10 and 15 |
 | Key | Byte 0: the key ID and bit 7 for a system function. Firm key: 0x04 label, 0x08 action list. Hard key: 0x02 function in the code database, 0x04 action list. Disabled: bit 6 of byte 0 in colour, and the last 16-bit number of the record in grey | Both |
 | Text | Length, 0x14, the bytes, 00 | Both |
 | Action list | Number of actions, and the offset of their table. An empty list has its own offset there | Both |
-| Code database | Type, a byte that is always 0, code set, brand, and two bytes for the radio channel and the extender, always 0 | Both |
+| Code database | Type, a byte that is always 0, code set, brand, radio channel + 1, extender + 1. The last two are 0 without a value, so 0 and no value are different | Both. Channel and extender: converter, and always 0 in the pairs and the factory data |
 | Timer | A table of 20 places of 0x20 bytes after 2 bytes, also in data without a timer. Bit 4 of byte 0 tells that a place is free. 0x02 start date, 0x06 start time, 0x0A stop time, 0x0E and 0x12 action lists, 0x18 end date, 0x1C name. A date is the year, and month x 64 + day. A time is the hour, and minute x 1024 + second x 16 | Factory, one timer that is not active and does not repeat. Hours and seconds: only the vendor converter |
 
 The second byte of a record tells its kind.

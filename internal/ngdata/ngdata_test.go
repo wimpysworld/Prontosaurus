@@ -240,7 +240,14 @@ func dump(t *testing.T, f *pcf.File) string {
 		return ""
 	}
 	database := func(s *pcf.Settings) string {
-		return s.DeviceType.Value + " " + s.CodeSet.Value + " " + s.Brand.Value
+		radio := ""
+		if s.Channel.Value != "" {
+			radio += " channel " + s.Channel.Value
+		}
+		if s.Extender.Value != "" {
+			radio += " extender " + s.Extender.Value
+		}
+		return s.DeviceType.Value + " " + s.CodeSet.Value + " " + s.Brand.Value + radio
 	}
 	actions := func(indent string, l *pcf.ActionList) {
 		if l == nil {
@@ -297,7 +304,7 @@ func dump(t *testing.T, f *pcf.File) string {
 			actions("    ", k.ActionList.Target)
 		}
 		for p := d.FirstPage.Target; p != nil; p = p.Next.Target {
-			line("  page%s", label(p.Name.Target))
+			line("  page%s hidden %t", label(p.Name.Target), p.Hidden.Value)
 			for _, r := range p.Items {
 				i := r.Target
 				colours := []pcf.Color{i.TextColor.Value, i.BGColor.Value}
