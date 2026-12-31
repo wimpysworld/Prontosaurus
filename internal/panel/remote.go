@@ -30,9 +30,11 @@ var (
 	GreyRemote = greyRemote()
 	// ColorRemote is the TSU6000 and RU970.
 	ColorRemote = colorRemote()
-	// NGRemote is the TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and
-	// RU990.
-	NGRemote = ngRemote()
+	// NGRemote is the TSU3000, TSU3500, RU950 and RU960.
+	NGRemote = ngRemote("M 193.5 46 C 240 46 290 47 328 48 C 340 48 345 54 345 64")
+	// NGColorRemote is the TSU7000, TSU7500, RU980 and RU990. Their screen is nearer
+	// to the top of the frame.
+	NGColorRemote = ngRemote("M 193.5 59 C 240 59 290 60 328 61 C 340 61 345 67 345 77")
 )
 
 // PlainRemote returns a box without keys around a page. ProfessionalRemote uses it
@@ -111,9 +113,10 @@ func colorRemote() *Outline {
 	}
 }
 
-// ngRemote has the shapes of a photo of the TSU3000. The order of the firm keys is
-// known from a file of the RU980 only.
-func ngRemote() *Outline {
+// ngRemote has the shapes of a photo of the TSU3000. frameTop is the path of the
+// top of the frame of the screen, from the middle to the right side. The order of
+// the firm keys is known from a file of the RU980 only.
+func ngRemote(frameTop string) *Outline {
 	const axis, front = 190, 194 // The middle of the body, and of the parts on it.
 	firm := path("M 65 452 L 128 452 L 128 481 C 112 480 98 479 92 478 C 78 474 69 464 65 452")
 	toggle := path("M 106 523 C 114 521 124 521 132 521 C 130 530 129 540 129 548.5 L 97 548.5 C 97 538 99 527 106 523")
@@ -126,7 +129,7 @@ func ngRemote() *Outline {
 			C 313 619 288 631 258 634 C 234 636 212 636 190 636`),
 		Trim: []Shape{
 			// The frame of the screen and the plate of the cursor.
-			both(193.5, "M 193.5 46 C 240 46 290 47 328 48 C 340 48 345 54 345 64 L 346 440 C 346 472 322 488 280 491 C 250 493 220 493 193.5 493"),
+			both(193.5, frameTop+" L 346 440 C 346 472 322 488 280 491 C 250 493 220 493 193.5 493"),
 			both(front, "M 194 508 C 230 508 262 510 280 513 C 297 516 304 527 304 545 L 303 570 C 302 588 292 598 274 600 C 250 603 222 603 194 603"),
 		},
 		Keys: []KeyPlace{
