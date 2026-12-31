@@ -181,7 +181,7 @@ func (f *professional) draw(p ID, controls []panel.Control, pressed func(i int) 
 }
 
 func (f *professional) outline() *panel.Outline {
-	return panel.PlainRemote(f.area(f.activityOf(f.shown)).Size())
+	return panel.ProfessionalRemote(f.file.Type, f.area(f.activityOf(f.shown)).Size())
 }
 
 // name returns a description for a part whose name cannot change.

@@ -71,7 +71,9 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed func(i int) bool) *ima
 
 func (f *ng) outline() *panel.Outline {
 	switch {
-	case f.ipronto(), f.pro41():
+	case f.pro41():
+		return panel.ProfessionalRemote(f.file.Variant.Type, f.area().Size())
+	case f.ipronto():
 		return panel.PlainRemote(f.area().Size())
 	case f.neo():
 		return panel.NEORemote
