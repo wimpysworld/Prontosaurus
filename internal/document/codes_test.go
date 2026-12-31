@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
 // Import a list with a damaged third line to catch a partial import.
@@ -34,5 +36,30 @@ func TestRefuseDamagedCodeList(t *testing.T) {
 	}
 	if d.CanUndo() || d.Changed {
 		t.Error("the history has a step")
+	}
+}
+
+// Share one long list between the buttons of a page to catch a list of codes that
+// does not stop at its limit inside the page.
+func TestSharedList(t *testing.T) {
+	c, err := Load("../pcf/testdata/ng-example.pcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := &pcf.ActionList{Actions: make([]pcf.Ref[pcf.Action], maxExamined/4)}
+	for i := range list.Actions {
+		list.Actions[i].Target = &pcf.Action{Kind: pcf.ActionIRCode}
+	}
+	page := c.format.(*ng).file.Pages[0]
+	page.Items = nil
+	for range 20 {
+		button := &pcf.Item{Kind: pcf.ItemButton, ActionList: pageList{Target: list}}
+		page.Items = append(page.Items, pcf.Ref[pcf.Item]{Target: button})
+	}
+	var d Document
+	d.Open(c)
+	codes, all := d.codesIn(d.Rows)
+	if most := maxExamined + len(list.Actions); len(codes) > most || all {
+		t.Errorf("got %d codes, want at most %d, and all is %t", len(codes), most, all)
 	}
 }
