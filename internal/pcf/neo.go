@@ -233,6 +233,13 @@ func (f *File) neoLinks(d *decoder) {
 	if home := f.Home.Target; home != nil {
 		f.FirstDevice, home.Next = home.Next, Ref[Device]{}
 	}
+	// Devices can share the end of a chain, and the last device gives the database.
+	last := map[*Page]*Device{}
+	for _, m := range slices.Backward(f.Devices) {
+		for p := m.FirstPage.Target; p != nil && last[p] == nil; p = p.Next.Target {
+			last[p] = m
+		}
+	}
 	// A database code is the function of its control in the database of its device.
 	for _, m := range f.Devices {
 		link := func(control *Element, list *ActionList) {
@@ -251,7 +258,7 @@ func (f *File) neoLinks(d *decoder) {
 				link(k.Target.Element, k.Target.ActionList.Target)
 			}
 		}
-		for _, p := range m.PageChain() {
+		for p := m.FirstPage.Target; p != nil && last[p] == m; p = p.Next.Target {
 			for _, i := range p.Items {
 				if i.Target != nil {
 					link(i.Target.Element, i.Target.ActionList.Target)

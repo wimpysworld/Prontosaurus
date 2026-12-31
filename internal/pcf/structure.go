@@ -897,10 +897,8 @@ func (f *File) CannotDelete(part any) string {
 			return "it is the only device in its list"
 		}
 	case *Page:
-		for _, d := range f.Devices {
-			if pages := d.PageChain(); f.neo() && len(pages) == 1 && pages[0] == part {
-				return "it is the only page of its device"
-			}
+		if f.neo() && part.Next.Target == nil && slices.ContainsFunc(f.Devices, func(d *Device) bool { return d.FirstPage.Target == part }) {
+			return "it is the only page of its device"
 		}
 	case *Timer:
 		if len(f.Timers) > 1 {

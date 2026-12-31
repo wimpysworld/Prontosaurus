@@ -2,11 +2,13 @@ package pcf
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func decodeExample(t *testing.T) *File {
@@ -113,5 +115,45 @@ func TestAddToGaps(t *testing.T) {
 	}
 	if rest != original {
 		t.Errorf("got:\n%s\nwant:\n%s", rest, original)
+	}
+}
+
+// TestSharedPageChain catches a step that follows one long chain of pages again
+// for each device. That takes a time that grows with the square of the file size.
+func TestSharedPageChain(t *testing.T) {
+	const count = 40_000
+	for _, test := range []struct{ version, page, module, end string }{
+		{"Type:007\nVersion:003.001\n", `<PAGE id="%d"><Next id="%d"/></PAGE>`, `<MODULE id="%d"><FirstPage id="1"/></MODULE>`, "<Roots><ROOT><UserCF/></ROOT></Roots>"},
+		{"Type:000\nVersion:001.000\n", `<page id="%d"><next id="%d"/></page>`, `<module id="%d"><firstpage id="1"/></module>`, "<CFRoots><cfroot/></CFRoots>"},
+	} {
+		var text strings.Builder
+		text.WriteString("<ConfigurationFile><Pages>")
+		for id := range count {
+			fmt.Fprintf(&text, test.page, id+1, id+2)
+		}
+		fmt.Fprintf(&text, test.page+"</Pages><Modules>", count+1, 0)
+		for id := range count {
+			fmt.Fprintf(&text, test.module, id+1)
+		}
+		data := xmlArchive(t, test.version, []byte(text.String()+"</Modules>"+test.end+"</ConfigurationFile>"))
+
+		var f *File
+		for _, step := range []struct {
+			name string
+			run  func()
+		}{
+			{"Decode", func() { f = decoded(t, data) }},
+			{"Validate", func() { f.Validate() }},
+			{"CannotDelete", func() { f.CannotDelete(f.Pages[count]) }},
+		} {
+			start := time.Now()
+			step.run()
+			if took := time.Since(start); took > 2*time.Second { // It needs a small part of this.
+				t.Errorf("%q: %s took %v", test.version, step.name, took)
+			}
+		}
+		if n := len(f.Devices[count-1].PageChain()); n != count+1 {
+			t.Errorf("%q: got a chain of %d pages, want %d", test.version, n, count+1)
+		}
 	}
 }
