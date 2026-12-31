@@ -30,10 +30,9 @@ var (
 	GreyRemote = greyRemote()
 	// ColorRemote is the TSU6000 and RU970.
 	ColorRemote = colorRemote()
-	// NGRemote is the TSU3000, TSU3500, TSU7000, RU950, RU960 and RU980.
+	// NGRemote is the TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and
+	// RU990.
 	NGRemote = ngRemote()
-	// NGColorRemote is the TSU7500 and RU990.
-	NGColorRemote = ngColorRemote()
 	// NEORemote has no keys, because no source gives their places.
 	NEORemote = plain(image.Pt(140, 260), image.Pt(20, 26))
 	// TSU9200Remote has no keys, for the same reason.
@@ -49,14 +48,9 @@ func PlainRemote(page image.Point) *Outline {
 }
 
 // plain returns a box. The sizes and the distances are our own.
-func plain(size, screen image.Point, keys ...KeyPlace) *Outline {
+func plain(size, screen image.Point) *Outline {
 	body := rounded(0, 0, float64(size.X), float64(size.Y), 24)
-	return &Outline{Size: size, View: size, Screen: screen, Body: body, Keys: keys}
-}
-
-// key returns a key of a box.
-func key(id int, x, y, width, height float64, sign string) KeyPlace {
-	return KeyPlace{id, rounded(x, y, width, height, 5), sign}
+	return &Outline{Size: size, View: size, Screen: screen, Body: body}
 }
 
 // round returns a key of the grey Classic remotes.
@@ -92,20 +86,34 @@ func greyRemote() *Outline {
 	}
 }
 
-// colorRemote is a box. The manual of the TSU6000 gives the side, the row and the
-// order of its keys, but no words for the column, so that order is an inference.
+// colorRemote has the shapes of a photo of the TSU6000. The layout does not fill
+// the screen, as on the grey remotes.
 func colorRemote() *Outline {
-	return plain(image.Pt(318, 300), image.Pt(26, 28),
-		key(ccf.KeyFarLeft, 29, 264, 54, 18, "bar"),
-		key(ccf.KeyLeft, 89, 264, 54, 18, "bar"),
-		key(ccf.KeyRight, 149, 264, 54, 18, "bar"),
-		key(ccf.KeyFarRight, 209, 264, 54, 18, "bar"),
-		key(ccf.KeyMute, 275, 30, 34, 27, "mute"),
-		key(ccf.KeyChannelUp, 275, 72, 34, 27, "pgup"),
-		key(ccf.KeyChannelDown, 275, 101, 34, 27, "pgdn"),
-		key(ccf.KeyVolumeUp, 275, 143, 34, 27, "plus"),
-		key(ccf.KeyVolumeDown, 275, 172, 34, 27, "minus"),
-	)
+	const axis = 205
+	inner := path("M 207.5 456.5 L 264.5 456.5 L 264.5 477.6 C 246 479.5 226 480.3 207.5 480.3")
+	outer := path("M 269.5 456.5 L 317 456.5 C 322 456.5 325 460 325 464 C 325 468 322 470.5 317 471.5 C 301 474.5 285 476.3 269.5 477.2")
+	return &Outline{
+		Size: image.Pt(410, 623), View: image.Pt(318, 300), Screen: image.Pt(83, 180),
+		Body: both(axis, `M 205 0 L 378 0 C 392 0 410 16 410 42 L 410 280 C 410 330 407 390 403 437
+			C 400 470 396.5 505 390 532 C 384 558 376 586 350 600 C 320 617 262 623 205 623`),
+		Trim: []Shape{
+			// The frame, the infrared window and the screen.
+			both(axis, "M 205 0 L 377 0 L 377 330 C 376 375 372 420 366 452 C 361 480 349 508 329 521 C 301.5 539 250 541 205 541"),
+			both(axis, "M 205 0 L 377 0 L 377 22 C 330 28 265 31 205 31"),
+			rounded(78.5, 97, 249, 329, 3),
+		},
+		Keys: []KeyPlace{
+			{ccf.KeyFarLeft, outer.mirror(axis), "bar"},
+			{ccf.KeyLeft, inner.mirror(axis), "bar"},
+			{ccf.KeyRight, inner, "bar"},
+			{ccf.KeyFarRight, outer, "bar"},
+			{ccf.KeyMute, path("M 378 87.5 C 388 88 396.5 97 396.5 108 L 396.5 114.5 C 396.5 118.5 394 120.5 390 120.5 L 378 120.5"), "mute"},
+			{ccf.KeyChannelUp, path("M 378 160 C 388 160.5 396.5 168 396.5 177 L 396.5 199.5 L 378 197.5"), "pgup"},
+			{ccf.KeyChannelDown, path("M 378 201 L 396.5 203 L 396.5 235.5 C 396.5 239.5 394 241.5 390 241.5 L 378 241.5"), "pgdn"},
+			{ccf.KeyVolumeUp, path("M 378 280 C 388 280.5 396 288 396 297 L 396 320 L 378 318"), "plus"},
+			{ccf.KeyVolumeDown, path("M 378 321.5 L 396 323.5 L 395.5 356 C 395.5 360.5 392.5 363 388.5 363 L 378 363"), "minus"},
+		},
+	}
 }
 
 // ngRemote has the shapes of a photo of the TSU3000. The order of the firm keys is
@@ -147,27 +155,4 @@ func ngRemote() *Outline {
 			{23, free, "star"},
 		},
 	}
-}
-
-// ngColorRemote is a box. The manual of the TSU7500 gives the places of its keys.
-func ngColorRemote() *Outline {
-	return plain(image.Pt(344, 500), image.Pt(52, 28),
-		key(4, 55, 364, 54, 16, "bar"), // The firm keys.
-		key(5, 115, 364, 54, 16, "bar"),
-		key(6, 175, 364, 54, 16, "bar"),
-		key(7, 235, 364, 54, 16, "bar"),
-		key(10, 301, 110, 34, 27, "pgup"),
-		key(11, 301, 141, 34, 27, "pgdn"),
-		key(17, 301, 172, 34, 27, "mute"),
-		key(8, 301, 203, 34, 27, "plus"),
-		key(9, 301, 234, 34, 27, "minus"),
-		key(12, 159, 398, 26, 20, "tup"), // The cursor.
-		key(13, 159, 452, 26, 20, "tdown"),
-		key(14, 129, 422, 22, 26, "tleft"),
-		key(15, 193, 422, 22, 26, "tright"),
-		key(24, 245, 410, 34, 22, "dotc"), // OK.
-		key(25, 245, 438, 34, 22, "home"),
-		key(22, 65, 410, 34, 22, "restart"), // Toggle.
-		key(23, 65, 438, 34, 22, "star"),    // The free key.
-	)
 }
