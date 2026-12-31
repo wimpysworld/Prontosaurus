@@ -31,3 +31,16 @@ func TestRestartTakesNoOtherRemote(t *testing.T) {
 		}
 	}
 }
+
+// A write that starts with a file for another model puts a configuration in the
+// remote that it cannot use. A yes must not count then, and no question may come.
+func TestWriteRefusesFileForAnotherModel(t *testing.T) {
+	v := &link{results: make(chan func(), 1)}
+	answer := make(chan linkAnswer, 1)
+	answer <- linkAnswer{yes: true}
+	target := ng.Target{Identity: &ng.Identity{Model: "RU980"}, Empty: true}
+	_, err := v.confirmRaw(t.Context(), target, "TSU7000", answer)
+	if !errors.As(err, new(*modelError)) || len(v.results) > 0 {
+		t.Errorf("the error is %v, and %d questions came", err, len(v.results))
+	}
+}

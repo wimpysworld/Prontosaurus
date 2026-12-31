@@ -17,7 +17,10 @@ import (
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/classic"
+	"github.com/wimpysworld/Prontosaurus/internal/document"
 	"github.com/wimpysworld/Prontosaurus/internal/ng"
+	"github.com/wimpysworld/Prontosaurus/internal/ngdata"
+	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 	"github.com/wimpysworld/Prontosaurus/internal/session"
 )
 
@@ -45,6 +48,22 @@ func restorable() string {
 		all = append(all, article+r.Model+" with "+r.Firmware+" and "+r.Boot)
 	}
 	return strings.Join(all, " or ")
+}
+
+// usbWrites names the models of the files that Write sends over USB.
+func usbWrites() string {
+	var all []string
+	for _, r := range ng.Restorables() {
+		all = append(all, r.Model)
+	}
+	return strings.Join(all, " or ")
+}
+
+// modelError tells that the file is for another model than the connected remote.
+type modelError struct{ file, remote string }
+
+func (e *modelError) Error() string {
+	return "the file is for the " + e.file + ", and the remote is the " + e.remote
 }
 
 // seeker finds the chosen remote again after a restart, which gives it another
@@ -96,7 +115,8 @@ func (s *seeker) open(log *session.Log) (*ng.Remote, error) {
 	return ng.Open(d, log)
 }
 
-// sendsUSB reports whether the dialog is for Restore over USB, or for its way out.
+// sendsUSB reports whether the dialog is for Restore or Write over USB, or for
+// their way out.
 func (v *link) sendsUSB() bool { return v.send == sendRaw || v.send == sendRescue }
 
 // askRestore opens the dialog for Restore over USB.
@@ -107,6 +127,7 @@ func (w *window) askRestore() {
 	w.askLink(false)
 	v := &w.link
 	v.send, v.data, v.name, v.unread, v.earlier = sendRaw, nil, "", "", ""
+	v.made, v.start, v.notes = "", "", nil
 }
 
 // restoreAgain shows the first step again, with the same file.
@@ -167,6 +188,43 @@ func (v *link) chooseRaw() {
 	}()
 }
 
+// convert makes the raw data of a Pronto NG file, away from the goroutine of the
+// window.
+func (v *link) convert(archive []byte) {
+	v.picking = true
+	go func() {
+		data, start, notes, err := rawOf(archive)
+		v.results <- func() {
+			v.picking, v.data, v.start, v.notes = false, data, start, notes
+			if err != nil {
+				v.unread = "This file cannot go to the remote: " + err.Error() + "."
+			}
+		}
+	}()
+}
+
+// rawOf converts a Pronto NG file. Start tells what the file lacks for the start of
+// the remote, or is empty. The notes tell what the conversion changes.
+func rawOf(archive []byte) (data []byte, start string, notes []string, err error) {
+	f, err := pcf.Decode(archive)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if data, notes, err = ngdata.Encode(archive, time.Now()); err != nil {
+		return nil, "", nil, err
+	}
+	empty := func(d *pcf.Device) bool { return d == nil || d.FirstPage.Target == nil }
+	switch home, system := empty(f.Home.Target), empty(f.SystemDevice.Target); {
+	case home && system:
+		start = "The file has no page in the home device and no system pages, so the remote starts with a blank screen, without a status bar or menus."
+	case home:
+		start = "The home device has no page, so the remote starts with a blank screen."
+	case system:
+		start = "The file has no system pages, so the remote shows no status bar and no menus."
+	}
+	return data, start, notes, nil
+}
+
 // startUSB prepares the dialog for work that sends to a USB remote.
 func (v *link) startUSB() context.Context {
 	ctx, halt := context.WithCancel(context.Background())
@@ -177,12 +235,12 @@ func (v *link) startUSB() context.Context {
 	return ctx
 }
 
-// startRestore sends the backup to the remote, away from the goroutine of the
-// window. Nothing is written before the person answers the question.
+// startRestore sends the backup or the converted file to the remote, away from the
+// goroutine of the window. Nothing is written before the person answers the question.
 func (w *window) startRestore() {
 	v := &w.link
 	chosen := v.remote()
-	if v.stage != linkAsks || v.picking || chosen == nil || v.name == "" { // A press and a key can come in the same tick.
+	if v.stage != linkAsks || v.picking || chosen == nil || v.data == nil { // A press and a key can come in the same tick.
 		return
 	}
 	seek := &seeker{chosen: *chosen}
@@ -194,33 +252,22 @@ func (w *window) startRestore() {
 	ctx := v.startUSB()
 	answer := make(chan linkAnswer, 1)
 	v.answer, v.seek = answer, seek
-	data, name, earlier := v.data, v.name, v.earlier
+	data, made, earlier := v.data, v.made, v.earlier
 	go func() {
-		log, folder := &session.Log{}, backupFolder()
-		var refused error // Why the write does not start after a yes.
+		log := &session.Log{}
+		var refused error // Why the write does not start.
 		backup, err := ng.Restore(ctx, func() (*ng.Remote, error) { return seek.open(log) }, data, log, func(s ng.Stage, done, total int) {
 			v.phase.Store(int64(s))
 			v.done.Store(int64(done))
 			v.total.Store(int64(total))
-		}, func(t ng.Target) (string, bool) {
-			v.results <- func() { v.askRaw(t, name, folder) }
-			var a linkAnswer
-			select {
-			case a = <-answer:
-			case <-ctx.Done(): // A stop is an answer too.
-			}
-			path := ""
-			if a.yes && !t.Empty {
-				if path, refused = newFile(folder, "backup", classic.Model(t.Identity.Model), "bin"); refused != nil {
-					refused = fmt.Errorf("%w: %w", ng.ErrSave, refused)
-				}
-			}
-			return path, a.yes && refused == nil
+		}, func(t ng.Target) (path string, yes bool) {
+			path, refused = v.confirmRaw(ctx, t, made, answer)
+			return path, refused == nil
 		})
 		if refused != nil {
 			err = refused
 		}
-		o := restoreOutcome(seek.chosen, backup, earlier, err, ctx.Err() != nil)
+		o := restoreOutcome(seek.chosen, made != "", backup, earlier, err, ctx.Err() != nil)
 		v.results <- func() {
 			if v.writing() {
 				v.leaving = false // The write went on, so the person must see its result.
@@ -233,13 +280,42 @@ func (w *window) startRestore() {
 	}()
 }
 
+// confirmRaw asks the person about the write to a USB remote, and returns the path
+// for the backup. It refuses a file for another model before the question.
+func (v *link) confirmRaw(ctx context.Context, t ng.Target, made string, answer <-chan linkAnswer) (string, error) {
+	if made != "" && made != t.Identity.Model {
+		return "", &modelError{made, t.Identity.Model}
+	}
+	folder := backupFolder()
+	v.results <- func() { v.askRaw(t, folder) }
+	var a linkAnswer
+	select {
+	case a = <-answer:
+	case <-ctx.Done(): // A stop is an answer too.
+	}
+	switch {
+	case !a.yes:
+		return "", ng.ErrDeclined
+	case t.Empty:
+		return "", nil
+	}
+	path, err := newFile(folder, "backup", classic.Model(t.Identity.Model), "bin")
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ng.ErrSave, err)
+	}
+	return path, nil
+}
+
 // startRescue clears the configuration of a remote that does not start.
 func (w *window) startRescue() {
 	v := &w.link
 	if v.stage != linkAsks || v.left() != 0 {
 		return
 	}
-	seek, earlier, ctx := v.seek, v.earlier, v.startUSB()
+	seek, earlier, ctx, again := v.seek, v.earlier, v.startUSB(), "Restore…"
+	if v.made != "" {
+		again = "Send Again…"
+	}
 	v.since = time.Time{} // Each try needs all the steps.
 	go func() {
 		log := &session.Log{}
@@ -251,14 +327,14 @@ func (w *window) startRescue() {
 			defer func() { _ = r.Close() }()
 			return r.Rescue(ctx)
 		}()
-		o := rescueOutcome(seek.chosen, earlier, err)
+		o := rescueOutcome(seek.chosen, again, earlier, err)
 		v.results <- func() { w.endLink(log, o) }
 	}()
 }
 
 // askRaw shows the question about the write to a USB remote. After a stop, the
 // work has its answer already.
-func (v *link) askRaw(t ng.Target, name, folder string) {
+func (v *link) askRaw(t ng.Target, folder string) {
 	if v.stage != linkWorks || v.halted || v.leaving {
 		return
 	}
@@ -267,14 +343,24 @@ func (v *link) askRaw(t ng.Target, name, folder string) {
 	if t.Empty {
 		text, now, backup = "", "No configuration", [2]string{"Backup", "None, because the remote holds no configuration."}
 	}
+	text += "You cannot stop the work after the erase starts."
+	if v.made == "" {
+		text += " The file does not name its model, so check that it is from this remote."
+	}
+	if v.notes != nil {
+		text += " The conversion changes some parts of the file. The detail tells you which."
+	}
 	v.outcome = linkOutcome{
 		level: 1, title: "Replace the whole configuration in the " + t.Identity.Model + "?",
-		text: text + "You cannot stop the work after the erase starts. The file does not name its model, so check that it is from this remote.",
+		text: text, detail: strings.Join(v.notes, "\n"),
 		facts: append(facts,
 			[2]string{"In the remote now", now},
-			[2]string{"New configuration", name + "\n" + sizeText(int64(t.NewSize))},
+			[2]string{"New configuration", v.name + "\n" + sizeText(int64(t.NewSize))},
 			backup),
 		battery: t.Identity.Battery,
+	}
+	if v.start != "" {
+		v.outcome.facts = append(v.outcome.facts, [2]string{"Know before you write", v.start})
 	}
 	v.detailed, v.stage = false, linkConfirms
 }
@@ -323,17 +409,21 @@ func restoreFacts(backup, earlier string) [][2]string {
 	return facts
 }
 
-// restoreOutcome returns what the dialog shows after Restore over USB. The backup
-// is the path from ng.Restore, or empty. After a stop or the answer
+// restoreOutcome returns what the dialog shows after Restore or Write over USB. The
+// backup is the path from ng.Restore, or empty. After a stop or the answer
 // Cancel, the outcome has only a text for the status line.
-func restoreOutcome(d ng.Device, backup, earlier string, err error, stopped bool) linkOutcome {
+func restoreOutcome(d ng.Device, writes bool, backup, earlier string, err error, stopped bool) linkOutcome {
 	facts := restoreFacts(backup, earlier)
 	if err == nil {
-		return linkOutcome{
+		o := linkOutcome{
 			title: "The restore is complete.",
 			text:  "Prontosaurus read the configuration back, and it is the same as the file. Check the clock of the remote.",
 			facts: facts,
 		}
+		if writes {
+			o.title, o.text = "The remote holds the configuration of the file.", "Prontosaurus read it back and compared it. Check the clock of the remote."
+		}
+		return o
 	}
 	var uncertain *ng.UncertainError
 	if errors.As(err, &uncertain) {
@@ -353,6 +443,12 @@ func restoreOutcome(d ng.Device, backup, earlier string, err error, stopped bool
 		}
 		if facts == nil {
 			o.text += "\nThere is no backup from before the write."
+		} else if writes {
+			which := "backup"
+			if facts[len(facts)-2][0] == "Earlier backup" { // From before the first try.
+				which = "earlier backup"
+			}
+			o.text += "\nTo send the " + which + " below instead, press Close, then choose Remote › Restore…"
 		}
 		return o
 	}
@@ -371,9 +467,20 @@ func restoreOutcome(d ng.Device, backup, earlier string, err error, stopped bool
 	}
 	o := linkOutcome{level: 2, title: notWritten, detail: err.Error(), facts: facts, dead: d.Family == ng.Colour && errors.Is(err, ng.ErrNoAnswer)}
 	var version *ng.VersionError
+	var model *modelError
+	verb := "restore only "
+	if writes {
+		verb = "write only to "
+	}
 	switch {
+	case errors.As(err, &model):
+		o.text = "The file is for the " + model.file + ", but the connected remote is the " + model.remote + ". Connect the " + model.file + ", or open a file for the " + model.remote + "."
+	case writes && errors.Is(err, ng.ErrTooLarge):
+		o.text = "The configuration is too large for this remote. Make it smaller, save the file, then write it again."
+	case writes && errors.Is(err, ng.ErrData):
+		o.text = "The remote cannot take the converted file. Save the log and send it with your report."
 	case errors.As(err, &version):
-		o.text = "Prontosaurus can restore only " + restorable() + " now. No write to another model or firmware is tested."
+		o.text = "Prontosaurus can " + verb + restorable() + " now. No write to another model or firmware is tested."
 		o.facts = append([][2]string{{"This remote", cmp.Or(version.Version, "Not known.")}}, facts...)
 	case errors.Is(err, ng.ErrFamily):
 		o.text = "The file is from another kind of Pronto NG. A backup of a grey remote does not fit a colour one. Choose a backup of this remote."
@@ -416,22 +523,23 @@ func (o *linkOutcome) usbFault(d ng.Device, err error) bool {
 	return true
 }
 
-// rescueOutcome returns what the dialog shows after Clear Configuration. The
-// backup is the one from before the restore, or empty.
-func rescueOutcome(d ng.Device, backup string, err error) linkOutcome {
+// rescueOutcome returns what the dialog shows after Clear Configuration. Again is
+// the button for the next step. The backup is the one from before the write, or
+// empty.
+func rescueOutcome(d ng.Device, again, backup string, err error) linkOutcome {
 	if err == nil {
 		return linkOutcome{
 			rescues: true, facts: backupFacts(backup), title: "The configuration in the remote is cleared.",
-			text: "The remote needs a new start before you can restore a backup." +
+			text: "The remote needs a new start before it can take a configuration." +
 				"\n1. Take the battery out, then put it back." +
 				"\n2. Wait until the remote has started." +
-				"\n3. Press Restore…",
+				"\n3. Press " + again,
 		}
 	}
 	if errors.Is(err, ng.ErrStarted) {
 		return linkOutcome{
 			rescues: true, facts: backupFacts(backup), title: "The remote started, so nothing was erased.",
-			text: "It needs no Clear Configuration. The next step is Restore…",
+			text: "It needs no Clear Configuration. The next step is " + again,
 		}
 	}
 	o := linkOutcome{level: 2, title: "Clear Configuration did not work.", detail: err.Error(), facts: backupFacts(backup)}
@@ -445,10 +553,15 @@ func rescueOutcome(d ng.Device, backup string, err error) linkOutcome {
 	return o
 }
 
-// buildRestore shows the first step of Restore over USB: the warning and the file.
+// buildRestore shows the first step of Restore or Write over USB: the warning and
+// the file.
 func (v *link) buildRestore(a *guigui.ChildAdder, text linkText) {
-	v.tell(a, 1, "This replaces the whole configuration in the remote.", "It is experimental, and no real Pronto NG has passed a test. A restore that fails can leave the remote without a usable configuration. Charge the battery first, and leave it in until the end.")
-	text(&v.models, "Restore accepts only "+restorable()+" now.", theme.subtle, smallText, false)
+	work, first := "restore", ""
+	if v.made != "" {
+		work, first = "write", " As your first write, restore a backup of this remote."
+	}
+	v.tell(a, 1, "This replaces the whole configuration in the remote.", "It is experimental, and no real Pronto NG has passed a test. A "+work+" that fails can leave the remote without a usable configuration."+first+" Charge the battery first, and leave it in until the end.")
+	text(&v.models, document.Capital(work)+" over USB accepts only "+restorable()+" now.", theme.subtle, smallText, false)
 	text(&v.label, "File", theme.subtle, 1, false)
 	v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
 	name, ink := v.name, theme.ink

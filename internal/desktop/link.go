@@ -83,7 +83,7 @@ type link struct {
 	chooses     atomic.Bool        // The file chooser for the backup is open.
 	done, total atomic.Int64       // The bytes of the backup, or of the part of a write.
 
-	data    []byte          // The file that Write or Restore sends, as it is on the disk.
+	data    []byte          // What Write or Restore sends: the file as it is on the disk, or the converted one.
 	name    string          // The name of that file.
 	offers  []classic.Model // The models that the person can choose.
 	model   classic.Model   // The chosen one, or empty.
@@ -100,7 +100,10 @@ type link struct {
 	fitted  []classic.Model // That answer.
 	unfit   string
 
-	picking bool      // The file chooser for the backup to restore is open, or the file loads.
+	made    string    // The model of the file that Write sends over USB, or empty for Restore.
+	start   string    // What that file lacks for the start of the remote, or empty.
+	notes   []string  // What the conversion of that file changes.
+	picking bool      // The file chooser for the backup to restore is open, or a file loads or converts.
 	unread  string    // Why that file is not there, or empty.
 	earlier string    // The backup from before the first restore without a known result, or empty.
 	seek    *seeker   // The remote of the last restore. The work owns it while it runs.
@@ -587,7 +590,9 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	case v.send == sendBackup:
 		title, verb = "Restore the backup to a Classic remote", "Continue…"
 	case v.send == sendRaw:
-		title, verb = "Restore a backup to a Pronto NG over USB", "Continue…"
+		if title, verb = "Restore a backup to a Pronto NG over USB", "Continue…"; v.made != "" {
+			title = "Write to a Pronto NG over USB"
+		}
 	case v.send == sendRescue:
 		title, verb = "The remote does not start", "Clear Configuration"
 	case v.backup && usbHere:
@@ -650,7 +655,7 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.cancel.text, v.stop.text, v.close.text = "Cancel", "Cancel", "Close"
 	v.cancel.off = v.picking
 	v.decline.text, v.write.text, v.write.danger = "Cancel", "Write", true
-	if v.send == sendRaw {
+	if v.send == sendRaw && v.made == "" {
 		v.write.text = "Restore"
 	}
 	v.accept.text, v.accept.off, v.accept.hint = verb, false, ""
@@ -661,8 +666,10 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		}
 	case v.send == sendRaw && v.remote() == nil:
 		v.accept.off, v.accept.hint = true, "Choose a remote first."
-	case v.send == sendRaw && (v.name == "" || v.picking):
-		v.accept.off, v.accept.hint = true, "Choose a file first."
+	case v.send == sendRaw && (v.data == nil || v.picking):
+		if v.accept.off, v.accept.hint = true, "Choose a file first."; v.made != "" {
+			v.accept.hint = "The file must convert first."
+		}
 	case strings.TrimSpace(v.port) == "":
 		v.accept.off, v.accept.hint = true, "Choose a port first."
 	case v.toClassic() && v.remote() != nil:
@@ -683,7 +690,7 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	v.saveLog.text, v.retry.text, v.open.text = "Save Log…", "Try Again", "Open"
 	v.resend.text, v.restore.text, v.resend.hint, v.restore.hint = "Send Again…", "Restore the Backup…", "", ""
 	v.dead.text = "Remote Does Not Start…"
-	if v.send == sendRescue {
+	if v.send == sendRescue && v.made == "" {
 		v.resend.text = "Restore…"
 	}
 	if v.stage == linkAsks {
@@ -854,9 +861,13 @@ func (v *link) buildOutcome(a *guigui.ChildAdder, text linkText) {
 			e.load(o.command)
 		}
 	}
-	v.names.SetLen(len(o.facts))
-	v.values.SetLen(len(o.facts))
-	for i, f := range o.facts {
+	facts := o.facts
+	if v.detailed && v.stage == linkConfirms { // Both together can push the buttons out of a small window.
+		facts = nil
+	}
+	v.names.SetLen(len(facts))
+	v.values.SetLen(len(facts))
+	for i, f := range facts {
 		text(v.names.At(i), f[0], theme.subtle, 1, false)
 		text(v.values.At(i), breakable(f[1]), theme.ink, 1, false)
 		if o.metered(i) {
@@ -931,7 +942,7 @@ func (v *link) controls() []*control {
 			return []*control{&v.count, &v.cancel, &v.accept}
 		}
 		controls := []*control{&v.again}
-		if v.send == sendRaw {
+		if v.send == sendRaw && v.made == "" {
 			controls = append(controls, &v.file)
 		}
 		if v.toClassic() {
@@ -951,6 +962,9 @@ func (v *link) controls() []*control {
 	case linkConfirms:
 		if v.send == sendFile {
 			return []*control{&v.tick, &v.decline, &v.write}
+		}
+		if v.outcome.detail != "" {
+			return []*control{&v.more, &v.decline, &v.write}
 		}
 		return []*control{&v.decline, &v.write}
 	case linkEnded:
@@ -1103,7 +1117,9 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 		put(&v.label, image.Rect(left, path.Min.Y, left+2*u, path.Max.Y))
 		path.Min.X += 2 * u
 		if v.send == sendRaw {
-			path.Min.X += button(&v.file, path, false) + u/3
+			if v.made == "" {
+				path.Min.X += button(&v.file, path, false) + u/3
+			}
 			put(&v.raw, path)
 			if v.unread != "" {
 				text(&v.note, px(9), left)

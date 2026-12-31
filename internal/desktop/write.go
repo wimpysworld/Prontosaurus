@@ -26,7 +26,7 @@ const (
 	sendFile                    // Write: the open file.
 	sendAgain                   // Send Again: the file of a write without a known result.
 	sendBackup                  // Restore the Backup: the one from before that write.
-	sendRaw                     // Restore: a backup to a USB remote.
+	sendRaw                     // Restore, or Write of a Pronto NG file: raw data to a USB remote.
 	sendRescue                  // Clear Configuration, for a USB remote that does not start.
 )
 
@@ -59,6 +59,21 @@ func (v *link) fits(data []byte) ([]classic.Model, string) {
 	return v.fitted, v.unfit
 }
 
+// forClassic reports whether the open file is a Classic one. Only that format has
+// this word.
+func (w *window) forClassic() bool { return w.doc.Traits().PanelWord == "panel" }
+
+// usbModel returns the model of the open file when Write can send the file over
+// USB, or an empty text.
+func (w *window) usbModel() string {
+	for _, r := range w.doc.Remotes() {
+		if slices.ContainsFunc(ng.Restorables(), func(known ng.Restorable) bool { return known.Model == r.Name }) {
+			return r.Name
+		}
+	}
+	return ""
+}
+
 // writeState tells whether the open file can go to a remote. Write sends the
 // file as it is on the disk, so the file must have no change that is not there.
 func (w *window) writeState() commandState {
@@ -66,10 +81,14 @@ func (w *window) writeState() commandState {
 	switch {
 	case d.File().IsZero():
 		return commandState{off: true}
-	case d.Traits().PanelWord != "panel": // Only the Classic format has this word.
-		return commandState{off: true, why: "Only a Classic configuration (CCF) can go to a remote."}
+	case !w.forClassic() && w.usbModel() == "":
+		return commandState{off: true, why: "Write works only for a Classic file (CCF), and over USB for a file for the " + usbWrites() + "."}
+	case !w.forClassic() && !usbHere:
+		return commandState{off: true, why: "This file goes to the remote over USB, and that works only on Linux."}
 	case d.Changed || d.Path == "" || w.unfinished():
 		return commandState{off: true, why: "Save the changes first."}
+	case !w.forClassic(): // The conversion takes too long for this function.
+		return commandState{}
 	}
 	_, why := w.link.fits(d.Disk())
 	return commandState{off: why != "", why: why}
@@ -83,6 +102,13 @@ func (w *window) askWrite() {
 		return
 	}
 	v := &w.link
+	if !w.forClassic() {
+		model := w.usbModel()
+		w.askRestore()
+		v.made, v.name = model, w.doc.FileName()
+		v.convert(w.doc.Disk())
+		return
+	}
 	models, _ := v.fits(w.doc.Disk())
 	w.askLink(false)
 	v.send, v.data, v.name, v.offers, v.model = sendFile, w.doc.Disk(), w.doc.FileName(), models, ""
