@@ -196,14 +196,13 @@ func (r *Remote) step(ctx context.Context, number byte, request []byte) ([]byte,
 	longest := writePause
 	if r.family == Grey {
 		longest = greyPause
-	}
-	if time.Since(r.write.last) > longest {
-		return nil, errors.New("this computer paused too long during the write")
-	}
-	if r.family == Grey {
 		if err := pause(ctx, greyGap); err != nil {
 			return nil, err
 		}
+	}
+	// This computer can also stop in the pause above.
+	if time.Since(r.write.last) > longest {
+		return nil, errors.New("this computer paused too long during the write")
 	}
 	data, err := r.exchange(ctx, number, request)
 	r.write.last = time.Now()
@@ -249,7 +248,7 @@ func (r *Remote) programColour(ctx context.Context, data []byte, progress func(s
 		progress(Sending, done, len(data))
 	}
 	r.log.Add("frames %02X sent %d bytes", frameWrite, len(data))
-	if err := r.checkSum(ctx, data, crc16); err != nil {
+	if err := r.checkSum(ctx, data, 0, crc16); err != nil {
 		return err
 	}
 	if _, err := r.step(ctx, frameFinish, []byte(configName)); err != nil {
@@ -260,11 +259,19 @@ func (r *Remote) programColour(ctx context.Context, data []byte, progress func(s
 }
 
 // checkSum compares the check sum of what the remote holds with that of the data.
-// The remote does not check the sum of a frame, so only this finds a damaged one.
-func (r *Remote) checkSum(ctx context.Context, data []byte, crc func(uint16, byte) uint16) error {
+// The remote does not check the sum of a frame, so only this finds a damaged one. The
+// last bytes, as many as tail tells, go in pairs, because 16 bits show each change of
+// two bytes but not each change of four.
+func (r *Remote) checkSum(ctx context.Context, data []byte, tail int, crc func(uint16, byte) uint16) error {
 	want := uint16(0xffff)
+	next := func(to int) int {
+		if rest := len(data) - tail; to < rest {
+			return min(to+maxSum, rest)
+		}
+		return min(to+2, len(data))
+	}
 	// The frame without data sets the sum back. Then it runs on from part to part.
-	for from, to := 0, 0; ; from, to = to, min(to+maxSum, len(data)) {
+	for from, to := 0, 0; ; from, to = to, next(to) {
 		var request []byte
 		if to > 0 {
 			request = number32(number32(nil, r.write.start+int64(from)), int64(to-from))

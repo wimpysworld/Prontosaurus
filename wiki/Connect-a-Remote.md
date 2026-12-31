@@ -197,7 +197,7 @@ This needs Linux, the USB cable of the remote, and a `.bin` file from [**Back Up
 4. Choose the remote. Select **Choose File…** and choose the backup.
 5. Select **Continue…**. Prontosaurus checks the remote and the file, and changes nothing.
 6. Check the model, the firmware, the battery and both sizes. Check that the file is from this remote, because the file does not name its model.
-7. Select **Restore**. Prontosaurus first backs up the remote with two reads, and you cannot turn this off. A remote without a configuration has no backup.
+7. Select **Restore**. Prontosaurus first backs up the remote with two reads, and you cannot turn this off. It stops before the erase when this backup could not go back to the remote. A remote without a configuration has no backup.
 8. Wait for the result. You can cancel until the erase starts. After that, nothing can stop the work, and the window stays open. Do not touch the battery, the cable, the remote or the computer.
 9. When the restore is complete, check the clock of the remote.
 

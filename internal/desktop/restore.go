@@ -511,7 +511,7 @@ func restoreOutcome(d ng.Device, made, backup, earlier string, err error, stoppe
 	case errors.Is(err, ng.ErrSave):
 		o.text = "Prontosaurus cannot save the backup in " + breakable(backupFolder()) + ". Make free space on the disk, and check that you can write to this folder. Then try again."
 	case errors.As(err, new(*ng.FormError)):
-		o.text = "The data in the remote has an unknown start, so Prontosaurus cannot put it back later. Keep the copy, save the log, and send only the log with your report."
+		o.text = "Prontosaurus does not know the form of the data in the remote, so it cannot put the data back later. Keep the copy, save the log, and send only the log with your report."
 	case o.usbFault(d, err):
 		return o // Its text tells about ErrStopped already.
 	default:

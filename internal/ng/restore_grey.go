@@ -17,8 +17,6 @@ import (
 const (
 	// maxGrey leaves room for the end of the chain in the configuration memory.
 	maxGrey = maxRU - chainEnd
-	// greySector is the smallest area that the remote erases.
-	greySector = 0x10000
 	// greyBlock is the most data in one frameProgram. The remote unpacks only a
 	// window of 16 KB, and in a smaller block no copy can come from farther away.
 	greyBlock = 0x4000
@@ -118,7 +116,7 @@ func greyConfig(data []byte) (config []byte, first int, err error) {
 
 // checkGrey refuses data that is not a complete configuration of a grey remote. The
 // remote follows each offset in it without a check, and can hang on a wrong one.
-func checkGrey(id *Identity, data []byte) error {
+func checkGrey(_ *Identity, data []byte) error {
 	if knownForm(data, Colour) {
 		return ErrFamily
 	}
@@ -135,16 +133,14 @@ func checkGrey(id *Identity, data []byte) error {
 	if len(config) > maxGrey {
 		return ErrTooLarge
 	}
-	// This follows the offsets. Its error can hold a text of the owner.
-	if _, _, err := ngdata.Convert(config[:first], "012"); err != nil {
-		return fmt.Errorf("ng: %w: a record in it is damaged or not known", ErrData)
+	// This follows the offsets. A backup can have a part that Convert does not know,
+	// such as an active timer, and it must still go back to its remote.
+	_, _, err = ngdata.Convert(config[:first], "012")
+	if errors.As(err, new(ngdata.Unsupported)) {
+		err = ngdata.Check(config[:first])
 	}
-	// The remote erases only the sectors of the old configuration, or all when it
-	// is empty. It hangs when zeros of an older one follow the new one.
-	sector := func(size int64) int64 { return (size - 1) / greySector }
-	size := int64(len(config))
-	if end := sector(size + chainEnd); end > sector(size) && !id.empty() && end > sector(id.Size-1) {
-		return fmt.Errorf("ng: %w: it ends where the remote does not erase the next bytes", ErrData)
+	if err != nil { // Its text can hold one of the owner.
+		return fmt.Errorf("ng: %w: a record in it is damaged", ErrData)
 	}
 	return nil
 }
@@ -222,7 +218,9 @@ func (r *Remote) programGrey(ctx context.Context, config []byte, progress func(s
 		return errors.New("the block size or the compression of the remote is not known")
 	}
 
-	// The sums include the bytes that must be FF after the configuration.
+	// The sums include the bytes that must be FF after the configuration. They can be
+	// in a sector that DLCF did not erase. If they are not FF, the remote stays
+	// without its first bytes, and the next DLCF then erases all sectors.
 	full := append(bytes.Clone(config), bytes.Repeat([]byte{0xff}, chainEnd)...)
 	headless := append(bytes.Repeat([]byte{0xff}, greyHead), full[greyHead:]...)
 	progress(Sending, 0, len(config))
@@ -235,13 +233,13 @@ func (r *Remote) programGrey(ctx context.Context, config []byte, progress func(s
 		progress(Sending, done, len(config))
 	}
 	r.log.Add("frames %02X and %02X wrote %d bytes", frameWrite, frameProgram, len(config))
-	if err := r.checkSum(ctx, headless, crcGrey); err != nil {
+	if err := r.checkSum(ctx, headless, chainEnd, crcGrey); err != nil {
 		return err
 	}
 	if err := r.programBlock(ctx, greyStart, config[:greyHead]); err != nil {
 		return fmt.Errorf("the first bytes: %w", err)
 	}
-	if err := r.checkSum(ctx, full, crcGrey); err != nil {
+	if err := r.checkSum(ctx, full, chainEnd, crcGrey); err != nil {
 		return err
 	}
 	if _, err := r.step(ctx, frameLeave, nil); err != nil {
@@ -268,6 +266,7 @@ func (r *Remote) awaitErase(ctx context.Context) error {
 			if found.build != known.build {
 				return &VersionError{found.build}
 			}
+			r.write.last = time.Now()
 			r.log.Add("the remote answers after an erase of %d ms", time.Since(begin).Milliseconds())
 			break
 		}
@@ -283,7 +282,6 @@ func (r *Remote) awaitErase(ctx context.Context) error {
 	}
 	// A second answer can come when the first one was late.
 	_, err := r.receive(ctx, quietTime)
-	r.write.last = time.Now()
 	return err
 }
 
