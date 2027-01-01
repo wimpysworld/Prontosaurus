@@ -1,9 +1,12 @@
 package document
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"image"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
@@ -91,9 +94,35 @@ func (f *professional) setImage(control ID, pressed bool, img ID) (changes, erro
 	return f.checked(f.file.SetImage(lookIn(control), pressed, i))
 }
 
-// screen names one that no gallery item has.
-func (f *professional) screen() gallery.Screen { return gallery.Screen(f.screenText()) }
+func (f *professional) screen() gallery.Screen { return professionalScreen(f.area(nil).Dx()) }
 
-func (f *professional) dress(ID, image.Image, image.Image) (changes, error) {
-	return nil, errNoGallery
+// dress also turns a label with one symbol into the form of the vendor editor.
+func (f *professional) dress(control ID, normal, pressed image.Image) (changes, error) {
+	var undo changes
+	l := &lookIn(control).Label
+	if r, size := utf8.DecodeRuneInString(l.Text.Value); size > 0 && size == len(l.Text.Value) && strings.ContainsRune(pictures, r) {
+		undo = append(undo, keep(&l.Text), keep(&l.Symbol), keep(&l.UsesSymbol))
+		l.Text.Value, l.Symbol.Value, l.UsesSymbol.Value = "", string(symbolPage+r), true
+	}
+	for n, img := range []image.Image{normal, pressed} {
+		if img == nil {
+			continue
+		}
+		i, err := xcf.NewImage(img)
+		if err != nil {
+			return undo, err
+		}
+		for _, old := range f.file.Images { // As in classic.stored.
+			if old.Member != nil && bytes.Equal(old.Member.Data, i.Member.Data) {
+				i = old
+				break
+			}
+		}
+		set, err := f.setImage(control, n == 1, idOf(i))
+		undo = append(undo, set...)
+		if err != nil {
+			return undo, err
+		}
+	}
+	return undo, nil
 }

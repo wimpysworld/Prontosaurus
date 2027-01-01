@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/xcf"
@@ -107,7 +108,22 @@ func (f *professional) setAlignment(control ID, i int) changes {
 	return replace(&lookIn(control).Label.Alignment.Value, professionalAlignments[i])
 }
 
-func (f *professional) points(control ID) int { return lookIn(control).Label.FontSize.Value }
+// pictures holds the codes of the Philips screen font with a symbol. The font of a
+// Professional remote has each one at its code plus symbolPage.
+const (
+	pictures = "\u007f\u0080\u0081\u0083\u0085\u0086\u0087\u0089\u008b\u008d\u008e\u008f\u0090\u0095\u0096\u0097\u0099\u009b\u009d\u009e\u00a0" +
+		"¢£¤¥¦§©ª«¬\u00ad®¯°±²³¶·¹º»¼½¾ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ×àáãåæìíðñõ÷øýþÿ"
+	symbolPage = 0xf000
+)
+
+func (f *professional) caption(control ID) (string, int) {
+	l := lookIn(control).Label
+	text, points := l.Text.Value, (panel.LetterSize(l.FontSize.Value)*72+48)/96
+	if symbol, _ := utf8.DecodeRuneInString(strings.TrimSpace(l.Symbol.Value)); l.UsesSymbol.Value && symbol > symbolPage && symbol <= symbolPage+0xff {
+		text = string(symbol - symbolPage)
+	}
+	return text, points
+}
 
 func (f *professional) screenText() string {
 	size := f.area(nil).Size()

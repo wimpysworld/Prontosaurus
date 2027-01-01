@@ -65,7 +65,7 @@ func (viewOnly) sizeFixed(ID) bool                       { return false }
 func (viewOnly) imageSized(ID) bool                      { return false }
 func (viewOnly) kindWord(ID) string                      { return "control" }
 func (viewOnly) sizeNote(ID) string                      { return "" }
-func (viewOnly) points(ID) int                           { return 0 }
+func (viewOnly) caption(ID) (string, int)                { return "", 0 }
 func (viewOnly) image(ID, bool) ID                       { return ID{} }
 func (viewOnly) imageText(ID, bool) string               { return "" }
 func (viewOnly) picture(ID, bool) (image.Image, error)   { return nil, errNoImage }

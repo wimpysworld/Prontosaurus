@@ -2,13 +2,16 @@ package gallery
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
 	"math"
+	"slices"
 	"sync"
+	"unicode/utf8"
 )
 
 // The raised set is for each screen in its own colours. All sizes are in pixels.
@@ -30,6 +33,10 @@ const (
 type style struct {
 	screen  Screen
 	classic bool
+	area    image.Point
+	scale   float64                            // Of all sizes.
+	fit     func(size image.Point) image.Point // The size of a key. Nil uses the scale.
+	points  map[int]int                        // For a font size of a cap. Nil does not change it.
 	key     func(size image.Point, t tone, pressed bool) image.Image
 	line    func(depth int) color.Color // From the outside of a line to its inside, 5 pixels.
 	ink     [6]rgb                      // For each tone.
@@ -58,9 +65,34 @@ func raised() []Set {
 	black, white := grey(0), grey(255)
 	navy := rgb{24, 30, 40}
 	four := palette{lit: [4]rgb{black, grey(80), grey(176), white}, shadow: grey(176)}
+	colour := style{
+		screen: Colour, area: image.Pt(240, 320), scale: 1, behind: color.Transparent,
+		key: func(size image.Point, t tone, pressed bool) image.Image {
+			return smooth(size, 1, faces[t], pressed, false)
+		},
+		line:    slate.line,
+		ink:     [6]rgb{navy, white, white, white, navy, white},
+		inkDown: [6]rgb{navy, white, white, white, navy, white},
+		page:    color.NRGBA{122, 142, 164, 255},
+		title:   [2]color.Color{opaque(faces[dark][0]), opaque(faces[dark][1])},
+	}
+	large := colour
+	large.screen, large.area, large.scale = Large, image.Pt(640, 480), 1.8
+	large.points = map[int]int{symbols: 24, words: 16, tiny: 14}
+	large.key = func(size image.Point, t tone, pressed bool) image.Image {
+		return smooth(size, large.scale, faces[t], pressed, false)
+	}
+	page := large // An iPronto shows no transparency.
+	page.screen, page.area, page.behind, page.page = IPronto, image.Pt(582, 468), color.White, nil
+	page.key = func(size image.Point, t tone, pressed bool) image.Image {
+		img := image.NewNRGBA(image.Rectangle{Max: size})
+		draw.Draw(img, img.Rect, image.White, image.Point{}, draw.Src)
+		draw.Draw(img, img.Rect, large.key(size, t, pressed), image.Point{}, draw.Over)
+		return img
+	}
 	screens := []style{
 		{
-			screen: FourGreys, classic: true, behind: color.White,
+			screen: FourGreys, classic: true, area: image.Pt(240, 220), scale: 1, behind: color.White,
 			key: func(size image.Point, t tone, pressed bool) image.Image {
 				return crawford(size, (t.grey() == dark) != pressed, four)
 			},
@@ -70,7 +102,7 @@ func raised() []Set {
 			title:   [2]color.Color{opaque(grey(80)), opaque(black)},
 		},
 		{
-			screen: Colour, classic: true, behind: color.White,
+			screen: Colour, classic: true, area: image.Pt(240, 220), scale: 1, behind: color.White,
 			key: func(size image.Point, t tone, pressed bool) image.Image {
 				if pressed {
 					if t == light || t == yellow {
@@ -87,9 +119,9 @@ func raised() []Set {
 			title:   [2]color.Color{opaque(websafe[dark].lit[1]), opaque(websafe[dark].lit[0])},
 		},
 		{
-			screen: SixteenGreys, behind: color.Transparent,
+			screen: SixteenGreys, area: image.Pt(240, 320), scale: 1, behind: color.Transparent,
 			key: func(size image.Point, t tone, pressed bool) image.Image {
-				return smooth(size, greyFaces[t.grey()], pressed, true)
+				return smooth(size, 1, greyFaces[t.grey()], pressed, true)
 			},
 			line:    four16.line,
 			ink:     [6]rgb{grey(17), white, white, white, grey(17), grey(17)},
@@ -97,24 +129,25 @@ func raised() []Set {
 			page:    opaque(grey(204)),
 			title:   [2]color.Color{opaque(grey(102)), opaque(grey(51))},
 		},
+		colour,
+		large,
+		page,
 		{
-			screen: Colour, behind: color.Transparent,
+			screen: NEO, area: image.Pt(100, 129), scale: 2. / 3, fit: fitNEO, behind: color.White,
+			points: map[int]int{symbols: 12, words: 8},
 			key: func(size image.Point, t tone, pressed bool) image.Image {
-				return smooth(size, faces[t], pressed, false)
+				return dotted(size, t.grey() == dark, pressed)
 			},
-			line:    slate.line,
-			ink:     [6]rgb{navy, white, white, white, navy, white},
-			inkDown: [6]rgb{navy, white, white, white, navy, white},
-			page:    color.NRGBA{122, 142, 164, 255},
-			title:   [2]color.Color{opaque(faces[dark][0]), opaque(faces[dark][1])},
+			line:    neo.line,
+			ink:     [6]rgb{black, white, white, white, black, black},
+			inkDown: [6]rgb{white, black, black, black, white, white},
+			title:   [2]color.Color{opaque(neo.lit[1]), opaque(neo.lit[0])},
 		},
 	}
 	sets := make([]Set, len(screens))
-	var wait sync.WaitGroup // The window waits for the sets when it opens.
 	for n, s := range screens {
-		wait.Go(func() { sets[n] = Set{Name: "Prontosaurus", Screen: s.screen, Classic: s.classic, Items: s.items()} })
+		sets[n] = Set{Name: "Prontosaurus", Screen: s.screen, Classic: s.classic, Items: sync.OnceValue(s.items)}
 	}
-	wait.Wait()
 	return sets
 }
 
@@ -129,6 +162,7 @@ func (p palette) line(depth int) color.Color { return opaque(p.lit[[...]int{0, 3
 
 var (
 	four16 = palette{lit: [4]rgb{grey(17), grey(102), grey(187), grey(255)}}
+	neo    = palette{lit: [4]rgb{grey(0), grey(85), grey(170), grey(255)}, shadow: grey(170)}
 	slate  = palette{lit: [4]rgb{{24, 30, 40}, {92, 108, 128}, {176, 182, 190}, {246, 246, 242}}}
 	// A Classic colour remote has only multiples of 51.
 	websafe = [6]palette{
@@ -227,9 +261,52 @@ func distance(x, y, w, h, radius, sharp float64) float64 {
 	return math.Hypot(max(x, 0), max(y, 0)) + min(max(x, y), 0) - radius
 }
 
+// dotted draws the key of a ProntoNEO, which is too small for the pattern.
+func dotted(size image.Point, down, pressed bool) image.Image {
+	const border = 2
+	w, h := float64(size.X-border), float64(size.Y-border)
+	radius := 0.44 * min(w, h)
+	away := func(x, y float64) float64 { return distance(x, y, w, h, radius, radius/3) }
+	face, dots, edge := neo.lit[2], neo.lit[3], neo.lit[1]
+	if down != pressed {
+		face, dots, edge = neo.lit[1], neo.lit[2], neo.lit[0]
+	}
+	img := image.NewNRGBA(image.Rectangle{Max: size})
+	for y := range size.Y {
+		for x := range size.X {
+			px, py, c := float64(x)+.5, float64(y)+.5, face
+			d, even := away(px, py), (x+y)%2 == 0
+			lit := (away(px-.5, py) - away(px+.5, py) + away(px, py-.5) - away(px, py+.5)) / 1.42
+			if pressed {
+				lit = -lit
+			}
+			bright, shade := lit > .1, lit < -.25
+			switch {
+			case d > 0 && away(px-border, py-border) > 0:
+				c = neo.lit[3]
+			case d > 0:
+				c = neo.shadow
+			case d > -1 && shade, d > -2 && shade:
+				c = neo.lit[0]
+			case d > -1:
+				c = neo.lit[1]
+			case d > -2 && bright && (down == pressed || even):
+				c = dots
+			case d > -3 && bright && even && down == pressed:
+				c = dots
+			case d > -3 && shade && even:
+				c = edge
+			}
+			img.SetNRGBA(x, y, opaque(c))
+		}
+	}
+	return img
+}
+
 // smooth draws the same key with a shaded face.
-func smooth(size image.Point, face [2]rgb, pressed, greys bool) image.Image {
+func smooth(size image.Point, scale float64, face [2]rgb, pressed, greys bool) image.Image {
 	// Each column in the middle is the same.
+	keySize, border := scaled(keySize, scale), scaled(border, scale)
 	narrow := image.Pt(keySize, size.Y)
 	w, h := float64(narrow.X-2*border), float64(narrow.Y-2*border)
 	radius := 0.44 * w
@@ -247,14 +324,14 @@ func smooth(size image.Point, face [2]rgb, pressed, greys bool) image.Image {
 	at := func(x, y float64) ([3]float64, float64) {
 		d := away(x, y)
 		if d > 0 {
-			under := away(x-border, y-border)
+			under := away(x-float64(border), y-float64(border))
 			switch {
 			case under > 0:
 				return black, 0
 			case greys:
 				return floats(grey(136)), 1
 			}
-			return black, 0.32 * min(1, -under/1.5)
+			return black, 0.32 * min(1, -under/1.5/scale)
 		}
 		lit := (away(x-.5, y) - away(x+.5, y) + away(x, y-.5) - away(x, y+.5)) / 1.42
 		down := y / h
@@ -262,6 +339,7 @@ func smooth(size image.Point, face [2]rgb, pressed, greys bool) image.Image {
 			lit, down = -lit, 1-down
 		}
 		c := mix(top, bottom, down)
+		d /= scale
 		fade := 1 - (-d-1)/2.6
 		switch {
 		case d > -1 && lit > 0:
@@ -323,7 +401,7 @@ func (s *style) box(size image.Point) image.Image {
 	img := image.NewNRGBA(image.Rectangle{Max: size})
 	for y := range size.Y {
 		for x := range size.X {
-			d := distance(float64(x)+.5, float64(y)+.5, float64(size.X), float64(size.Y), 6, 6)
+			d := distance(float64(x)+.5, float64(y)+.5, float64(size.X), float64(size.Y), 6*s.scale, 6*s.scale) / s.scale
 			c := s.behind
 			if d <= 0 && d > -5 {
 				c = s.line(int(-d))
@@ -353,6 +431,23 @@ func encode(img image.Image) []byte {
 	return out.Bytes()
 }
 
+func scaled(length int, scale float64) int { return int(math.Round(float64(length) * scale)) }
+
+// fitNEO puts two or three keys in a row of 100 pixels.
+func fitNEO(size image.Point) image.Point {
+	switch {
+	case size == tall:
+		return image.Pt(33, 32)
+	case size.X <= middle.X:
+		return image.Pt(33, 21)
+	case size.X <= wide.X:
+		return image.Pt(50, 21)
+	case size.X <= 105:
+		return image.Pt(66, 21)
+	}
+	return image.Pt(99, 21)
+}
+
 // The sizes of the keys of Dale Crawford.
 var (
 	small   = image.Pt(38, 38)
@@ -363,6 +458,7 @@ var (
 	plain   = []image.Point{small, middle, wide, wider, image.Pt(105, 38), image.Pt(147, 38), image.Pt(187, 38), tall}
 	symbols = 14 // In points, as on the keys of Dale Crawford.
 	words   = 10
+	tiny    = 8
 )
 
 // The symbols of the Philips screen font. Each one has a letter of its own.
@@ -441,10 +537,10 @@ var caps = []struct {
 	}},
 	{"Text", []cap{
 		{"Text", text, middle, light, symbols},
-		{"Red", "Red", middle, red, 8},
-		{"Green", "Green", middle, green, 8},
-		{"Yellow", "Yellow", middle, yellow, 8},
-		{"Blue", "Blue", middle, blue, 8},
+		{"Red", "Red", middle, red, tiny},
+		{"Green", "Green", middle, green, tiny},
+		{"Yellow", "Yellow", middle, yellow, tiny},
+		{"Blue", "Blue", middle, blue, tiny},
 		{"Hold", "Hold", middle, light, words},
 		{"Subtitle", "Subtitle", wide, light, words},
 	}},
@@ -487,6 +583,7 @@ func devices(names ...string) []cap {
 	return all
 }
 
+// blank returns keys that get their name from their size.
 func blank(t tone) []cap {
 	all := make([]cap, len(plain))
 	for n, size := range plain {
@@ -494,7 +591,7 @@ func blank(t tone) []cap {
 		if size.X < wide.X {
 			label = "Key"
 		}
-		all[n] = cap{fmt.Sprintf("Key %d × %d", size.X, size.Y), label, size, t, words}
+		all[n] = cap{"", label, size, t, words}
 	}
 	return all
 }
@@ -505,27 +602,56 @@ func (s *style) items() []Item {
 		tone    tone
 		pressed bool
 	}
-	images := map[look][]byte{}
-	draws := func(l look) []byte {
+	// Each image is drawn at the same time as the others.
+	images := map[look]func() []byte{}
+	draws := func(l look) func() []byte {
 		if images[l] == nil {
-			images[l] = encode(s.key(l.size, l.tone, l.pressed))
+			images[l] = sync.OnceValue(func() []byte { return encode(s.key(l.size, l.tone, l.pressed)) })
+			go images[l]()
 		}
 		return images[l]
 	}
+	var drawn [][2]func() []byte // Of the keys, which come first.
+	size := func(p image.Point) image.Point { return image.Pt(scaled(p.X, s.scale), scaled(p.Y, s.scale)) }
+	fit := s.fit
+	if fit == nil {
+		fit = size
+	}
+	points := func(n int) int { return cmp.Or(s.points[n], n) }
+	colours := !slices.Contains([]Screen{FourGreys, SixteenGreys, NEO}, s.screen)
 	white, black := grey(255), grey(0)
 	var all []Item
 	for _, group := range caps {
+		if group.category == "Wide numbers" && fit(small) == fit(middle) {
+			continue
+		}
+		type key struct {
+			label string
+			size  image.Point
+		}
+		seen := map[key]bool{} // A small screen has fewer sizes.
 		for _, c := range group.caps {
-			if s.screen != Colour && group.category == "Text" {
+			if !colours && group.category == "Text" {
 				c.tone = light // A red key in grey is only a dark one.
 			}
+			at, size := fit(c.size), points(c.points)
+			if s.fit != nil && utf8.RuneCountInString(c.label) > 1 { // The keys are narrow.
+				size = points(words)
+			}
+			if seen[key{c.label, at}] {
+				continue
+			}
+			seen[key{c.label, at}] = true
 			all = append(all, Item{
-				Screen: s.screen, Category: group.category, Name: c.name, Button: true, Label: c.label, Points: c.points,
-				Looks:   [2]Look{{Ink: s.ink[c.tone], Background: white}, {Ink: s.inkDown[c.tone], Background: white}},
-				Normal:  draws(look{c.size, c.tone, false}),
-				Pressed: draws(look{c.size, c.tone, true}),
+				Screen: s.screen, Category: group.category, Name: cmp.Or(c.name, fmt.Sprintf("Key %d × %d", at.X, at.Y)),
+				Button: true, Label: c.label, Points: size,
+				Looks: [2]Look{{Ink: s.ink[c.tone], Background: white}, {Ink: s.inkDown[c.tone], Background: white}},
 			})
+			drawn = append(drawn, [2]func() []byte{draws(look{at, c.tone, false}), draws(look{at, c.tone, true})})
 		}
+	}
+	for n, d := range drawn {
+		all[n].Normal, all[n].Pressed = d[0](), d[1]()
 	}
 	frame := func(name, label string, points int, ink rgb, img image.Image) {
 		l := Look{Ink: ink, Background: white}
@@ -533,22 +659,26 @@ func (s *style) items() []Item {
 			Screen: s.screen, Category: "Frames", Name: name, Label: label, Points: points, Looks: [2]Look{l, l}, Normal: encode(img),
 		})
 	}
-	for _, size := range []image.Point{{126, 88}, {171, 88}, {190, 168}, {238, 88}} {
-		frame(fmt.Sprintf("Group box %d × %d", size.X, size.Y), "", 0, black, s.box(size))
+	for _, box := range []image.Point{{126, 88}, {171, 88}, {190, 168}, {238, 88}} {
+		if box = size(box); box.X <= s.area.X && box.Y <= s.area.Y {
+			frame(fmt.Sprintf("Group box %d × %d", box.X, box.Y), "", 0, black, s.box(box))
+		}
 	}
-	frame("Divider", "", 0, black, bar(image.Pt(228, 5), func(_, y int) color.Color { return s.line(y) }))
-	frame("Upright divider", "", 0, black, bar(image.Pt(5, 158), func(x, _ int) color.Color { return s.line(x) }))
-	frame("Title bar", "Title", symbols, white, bar(image.Pt(240, 26), func(_, y int) color.Color {
-		if y > 23 {
+	across := func(at int) color.Color { return s.line(int((float64(at) + .5) / s.scale)) }
+	frame("Divider", "", 0, black, bar(size(image.Pt(228, 5)), func(_, y int) color.Color { return across(y) }))
+	frame("Upright divider", "", 0, black, bar(size(image.Pt(5, 158)), func(x, _ int) color.Color { return across(x) }))
+	title := image.Pt(s.area.X, scaled(26, s.scale))
+	frame("Title bar", "Title", points(symbols), white, bar(title, func(_, y int) color.Color {
+		if float64(y) >= 24*s.scale {
 			return s.title[1]
 		}
 		return s.title[0]
 	}))
 	for _, name := range []string{"VOL", "CH"} {
-		frame("Caption "+name, name, words, s.ink[light], bar(image.Pt(38, 16), func(int, int) color.Color { return s.behind }))
+		frame("Caption "+name, name, points(words), s.ink[light], bar(image.Pt(fit(tall).X, scaled(16, s.scale)), func(int, int) color.Color { return s.behind }))
 	}
 	if s.page != nil {
-		frame("Background", "", 0, black, bar(image.Pt(240, 320), func(int, int) color.Color { return s.page }))
+		frame("Background", "", 0, black, bar(s.area, func(int, int) color.Color { return s.page }))
 	}
 	return all
 }

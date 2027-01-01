@@ -8,7 +8,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -20,9 +19,6 @@ const (
 	neoMaxLabel   = 100
 	// The file stores each vertical position with this many pixels more.
 	neoTop = 21
-	// No gallery item has these screens, so the document refuses each of them.
-	neoScreen     gallery.Screen = "4 greys and 100 × 129 pixels"
-	iprontoScreen gallery.Screen = "24-bit colour and larger pages"
 )
 
 var errNEOCode = errors.New("Prontosaurus cannot write a new infrared code in this kind of file yet") //nolint:staticcheck // It starts with a name.

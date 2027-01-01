@@ -1,6 +1,8 @@
 Prontosaurus draws the text of a page with the Philips screen fonts "Pronto"
-(version 1.2, August 1999) and "ProntoNEO" (version 1.1). Philips made them for
-its Pronto editors, and holds the rights. The font "Pronto" also names Monotype.
+(version 1.2, August 1999), "ProntoNEO" (version 1.1) and "ProntoMaestro"
+(version 001.005). They come from the Pronto editors of Philips, and Prontosaurus
+has no rights in them. The font "Pronto" names Philips and Monotype. The font
+"ProntoMaestro" says "Copyright (c) 2001, Fsm plus. All rights reserved."
 
 The licence of Prontosaurus does not cover these fonts. They are here so that
 owners of a Pronto remote, which Philips no longer makes or supports, can see

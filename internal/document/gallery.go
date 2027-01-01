@@ -8,19 +8,24 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
+	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
 
 // galleryFormat is the part of format for the gallery.
 type galleryFormat interface {
 	screen() gallery.Screen
-	points(control ID) int // The size of the label, or 0 when it is hidden.
+	// caption returns a label with the codes of the Philips screen font, and its
+	// size in points, or 0 when it is hidden.
+	caption(control ID) (label string, points int)
 	// dress gives a new control its images, in the colours of the remote. It needs
 	// the colours of the control first. The pressed image can be nil.
 	dress(control ID, normal, pressed image.Image) (changes, error)
@@ -59,9 +64,9 @@ func itemOf(f format, control ID) (gallery.Item, error) {
 	name := strings.Join(strings.Fields(f.name(control)), " ")
 	i := gallery.Item{
 		Screen: f.screen(), Category: ownItems, Name: cmp.Or(name, Capital(f.kindWord(control))),
-		Button: !f.button(control).IsZero(), Label: f.name(control), Points: f.points(control),
-		Looks: looksOf(f, control),
+		Button: !f.button(control).IsZero(), Looks: looksOf(f, control),
 	}
+	i.Label, i.Points = f.caption(control)
 	for state, out := range []*[]byte{&i.Normal, &i.Pressed} {
 		pressed := state == 1
 		if pressed && !i.Button {
@@ -73,6 +78,11 @@ func itemOf(f format, control ID) (gallery.Item, error) {
 		img, err := f.picture(control, pressed)
 		if err != nil {
 			return gallery.Item{}, err
+		}
+		if ofProfessional(f) { // It shows the image in the size of the control.
+			if _, size := f.bounds(control); max(size.X, size.Y) <= xcf.MaxImage {
+				img = panel.Resize(img, size)
+			}
 		}
 		if *out, err = encodePNG(img); err != nil {
 			return gallery.Item{}, err
@@ -116,14 +126,10 @@ func ImageItem(path string, s gallery.Screen) (gallery.Item, error) {
 
 // imageItem makes a symbol from the content of a PNG or BMP file.
 func imageItem(base string, data []byte, s gallery.Screen) (gallery.Item, error) {
-	limit := panel.PageBounds.Size()
-	switch {
-	case !s.Known():
+	if !s.Known() {
 		return gallery.Item{}, errNoGallery
-	case s == gallery.FourGreys:
-		limit = panel.Bounds.Size()
 	}
-	img, err := decodeImage(data, limit)
+	img, err := decodeImage(data, s.Limit())
 	if err != nil {
 		return gallery.Item{}, err
 	}
@@ -197,14 +203,19 @@ func (d *Document) InsertItem(i gallery.Item, at *image.Point) error {
 			return part, undo, err
 		}
 		control := part.Control
-		renamed, err := d.format.rename(control, i.Label)
+		text, fonts := i.Label, d.format.fonts()
+		if i.Points <= 0 && fonts[0] != "None" {
+			text = "" // This kind of file cannot hide it.
+		}
+		renamed, err := d.format.rename(control, text)
 		undo = append(undo, renamed...)
 		if err != nil {
 			return part, undo, err
 		}
-		undo = append(undo, d.format.setFont(control, nearestFont(d.format.fonts(), i.Points))...)
+		undo = append(undo, d.format.setFont(control, nearestFont(fonts, i.Points))...)
 		palette := d.format.palette()
-		for state := range d.format.states(control) {
+		// A Professional button has one ink, and it is that of the normal state.
+		for state := range slices.Backward(d.format.states(control)) {
 			look := i.Looks[state%2] // The odd ones are pressed.
 			for n, c := range [][3]uint8{look.Background, look.Ink} {
 				undo = append(undo, d.format.setColour(control, state, n == 1, palette.Index(color.RGBA{c[0], c[1], c[2], 255}))...)
@@ -223,18 +234,22 @@ func (d *Document) InsertItem(i gallery.Item, at *image.Point) error {
 	return err
 }
 
-// nearestFont returns an index in the names from format.fonts. The first one
+// nearestFont returns an index in the names from format.fonts. The name "None"
 // hides the label.
 func nearestFont(names []string, points int) int {
 	if points <= 0 {
 		return 0
 	}
-	best, least := 0, 0
-	for i, name := range names[1:] {
-		var size int
-		_, _ = fmt.Sscan(name, &size) // Each name starts with its size.
-		if off := max(size-points, points-size); best == 0 || off < least {
-			best, least = i+1, off
+	best, least := 0, math.Inf(1)
+	for i, name := range names {
+		var size float64
+		var unit string
+		_, _ = fmt.Sscan(name, &size, &unit) // Each name starts with its size.
+		if unit == "pixels" {
+			size *= 72. / 96
+		}
+		if off := math.Abs(size - float64(points)); size > 0 && off < least {
+			best, least = i, off
 		}
 	}
 	return best
@@ -247,7 +262,9 @@ func (f *classic) screen() gallery.Screen {
 	return gallery.FourGreys
 }
 
-func (f *classic) points(control ID) int { return panel.Points(*fontOf(control)) }
+func (f *classic) caption(control ID) (string, int) {
+	return f.name(control), panel.Points(*fontOf(control))
+}
 
 // dress sets the states with and without actions. The images would otherwise go
 // away when the button gets its first action.
@@ -283,18 +300,20 @@ func (f *classic) stored(icon *ccf.Icon) *ccf.Icon {
 func (f *ng) screen() gallery.Screen {
 	switch {
 	case f.ipronto():
-		return iprontoScreen
+		return gallery.IPronto
 	case f.neo():
-		return neoScreen
+		return gallery.NEO
 	case f.pro41():
-		return f.pro41Screen()
+		return professionalScreen(f.pro41Size().Width)
 	case f.file.Variant.Grey():
 		return gallery.SixteenGreys
 	}
 	return gallery.Colour
 }
 
-func (f *ng) points(control ID) int { return control.record.(*pcf.Item).Font.Value.Size }
+func (f *ng) caption(control ID) (string, int) {
+	return f.name(control), control.record.(*pcf.Item).Font.Value.Size
+}
 
 func (f *ng) dress(control ID, normal, pressed image.Image) (changes, error) {
 	var undo changes

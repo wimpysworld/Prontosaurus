@@ -10,8 +10,8 @@ import (
 // image.
 func (w *window) importGallery() {
 	chooser := dialog.File().Title("Import into the gallery").
-		Filter("Galleries, images and layouts (*.json, *.png, *.bmp, *.zip, *.ccf, *.pcf)",
-			"json", "JSON", "png", "PNG", "bmp", "BMP", "zip", "ZIP", "ccf", "CCF", "pcf", "PCF").Filter("All files", "*")
+		Filter("Galleries, images and layouts (*.json, *.png, *.bmp, *.zip, *.ccf, *.pcf, *.ncf, *.icf, *.xcf)",
+			"json", "JSON", "png", "PNG", "bmp", "BMP", "zip", "ZIP", "ccf", "CCF", "pcf", "PCF", "ncf", "NCF", "icf", "ICF", "xcf", "XCF").Filter("All files", "*")
 	screen := w.doc.GalleryScreen()
 	w.load("read", choose(chooser.Load), func(path string) (func(), error) {
 		r, err := document.ImportItems(path, screen)

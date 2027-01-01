@@ -287,7 +287,7 @@ func (v *tiles) update(screen gallery.Screen, classic bool, query string) {
 	}
 	for n := range v.sets {
 		if v.sets[n].Fits(screen, classic) {
-			add(v.sets[n].Name, v.sets[n].Items)
+			add(v.sets[n].Name, v.sets[n].Items())
 		}
 	}
 	add(mine, v.own)
