@@ -307,7 +307,7 @@ func (f *ng) dress(control ID, normal, pressed image.Image) (changes, error) {
 			return undo, err
 		}
 		mode := func(b *pcf.Bitmap) string { return cmp.Or(b.Transparency, "NoTransparency") } // An old file leaves it out.
-		for _, old := range f.file.Bitmaps { // As in classic.stored.
+		for _, old := range f.file.Bitmaps {                                                   // As in classic.stored.
 			if old.Member != nil && mode(old) == mode(b) && bytes.Equal(old.Member.Data, b.Member.Data) &&
 				old.TransparentColorIndex.Value == b.TransparentColorIndex.Value {
 				b = old
