@@ -11,14 +11,14 @@ import (
 // A Set is a group of supplied items.
 type Set struct {
 	Name    string
-	Screen  Screen // Empty for every known screen.
-	Classic bool   // For a Classic remote only. Without a screen, it has no meaning.
+	Screen  Screen
+	Classic bool // For a Classic remote only.
 	Items   []Item
 }
 
 // Fits reports whether the set is for a remote with the screen.
 func (s *Set) Fits(screen Screen, classic bool) bool {
-	return s.Screen == "" && screen.Known() || s.Screen == screen && s.Classic == classic
+	return s.Screen == screen && s.Classic == classic
 }
 
 //go:embed philips/sets.zip
@@ -31,7 +31,7 @@ var Sets = sync.OnceValue(func() []Set {
 	if err != nil {
 		panic(err) // The build has a damaged set.
 	}
-	return append([]Set{{Name: "Prontosaurus", Items: supplied()}}, all...)
+	return append(raised(), all...)
 })
 
 // unpack reads the index of the archive. The images are not compressed, so each
