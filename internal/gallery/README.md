@@ -1,6 +1,6 @@
 # Gallery artwork
 
-`set.json` holds the gallery set that Prontosaurus supplies. It has 30 items for each of the three screens: 4 greys, 16 greys and colour.
+`set.json` holds the gallery set “Prontosaurus”, with 30 items for each of the three screens: 4 greys, 16 greys and colour. The sets of Philips have [their own page](philips/README.md).
 
 - **Author:** The Prontosaurus contributors
 - **Licence:** [Blue Oak Model License 1.0.0](https://blueoakcouncil.org/license/1.0.0) (`BlueOak-1.0.0`)

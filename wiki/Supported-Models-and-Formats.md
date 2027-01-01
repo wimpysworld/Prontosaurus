@@ -76,7 +76,7 @@ You can also:
 - add macro groups and hide panels
 - add, change and delete timers
 - list, search and change infrared codes, and import and export them as CSV files
-- use the gallery of ready-made buttons, frames and symbols, and keep your own in it
+- use the gallery of ready-made buttons, frames and symbols, and keep your own in it. See [Gallery](#gallery)
 - change the settings and the write protection
 - in a colour file, choose infrared or an RF extender for each device, and change the RF channel
 
@@ -101,7 +101,7 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - hide devices and pages, and align text
 - add, change and delete one timer
 - list, search and change infrared codes, and import and export them as CSV files
-- use the gallery
+- use the [gallery](#gallery)
 - choose infrared or an RF extender for each device, and change the RF channel
 - copy devices from a `.ccf` file
 - open a raw backup (`.bin`) of a Pronto NG remote as a new `.pcf` configuration, with [some limits](Connect-a-Remote#open-the-backup)
@@ -122,6 +122,21 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - A raw backup (`.bin`) cannot merge. Open it, save it as a `.pcf` file, then merge that file.
 
 </details>
+
+### Gallery
+
+Choose a set at the top of the **Gallery** pane. A search looks in all sets, for the name of an item, a category or a set.
+
+| Set | Remotes |
+|---|---|
+| Prontosaurus | Classic and Pronto NG |
+| Philips Default | Classic with 4 greys |
+| Philips Smooth, Violet, Tubes | Classic with a colour screen |
+| Philips Default | Pronto NG with 16 greys |
+| Philips Default, Fancy, Chrome, Candy, Wood and Leather, Mercury, Pyro, Pearl and Fuzzy, Icons, Wallpapers | Pronto NG with a colour screen |
+| My items | The items that you add or import |
+
+The Philips sets hold the artwork of the Philips editors. A button from **Clear buttons** in Philips Wallpapers shows only its label, so you can put it on a picture.
 
 ### ProntoNEO files (`.ncf`)
 

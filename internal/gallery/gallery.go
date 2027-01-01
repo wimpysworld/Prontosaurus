@@ -53,8 +53,8 @@ const (
 //go:embed set.json
 var set []byte
 
-// Set returns the supplied items.
-func Set() []Item {
+// supplied returns the items that Prontosaurus has of its own.
+func supplied() []Item {
 	items, err := decode(set)
 	if err != nil {
 		panic(err) // The build has a damaged set.
