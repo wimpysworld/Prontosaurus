@@ -17,7 +17,8 @@ When this file and the code disagree, follow the code and report the difference.
 - Do not call `GetPortsList` of `go.bug.st/serial`. On Linux it opens each `/dev/ttyS*` port. `classic.Ports` opens none.
 - The application opens a port or a USB device only after the person chooses an action. Never scan for a remote, and never repeat a write automatically.
 - Do not write that a model works with a transfer until a real remote of that model passes.
-- Never commit, upload or attach a vendor file, a real layout, a backup or a log of a real remote, or a screenshot of one. Never embed Philips firmware in the application. No licence permits it, and a backup can hold private data. Commit only examples and artwork that we made, or that a licence permits.
+- Never commit, upload or attach a real layout, a backup or a log of a real remote, or a screenshot of one, because it can hold private data.
+- Ask a maintainer before you add a file that we did not make, such as a font, artwork or firmware of Philips, or a community layout. This is a preservation project, so the maintainer decides case by case. Approved: the fonts, symbols and artwork of the Philips editors.
 - Never print, log or show a Wi-Fi key, a password, a host name or a network address from a file. XCF files hold passwords in clear text, so an error message must not quote file content that can hold one.
 - Do not use material that is marked confidential as a source for code or documentation.
 
