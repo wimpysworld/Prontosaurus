@@ -39,6 +39,11 @@ func Load(path string) (Configuration, error) {
 	if err != nil {
 		return Configuration{}, err
 	}
+	return loadData(data, path)
+}
+
+// loadData is Load for the content of a file.
+func loadData(data []byte, path string) (Configuration, error) {
 	if ngdata.Is(data) {
 		return Configuration{}, &Backup{path, data}
 	}
@@ -178,14 +183,19 @@ func read(path string) ([]byte, error) {
 	if err != nil {
 		return nil, reason(err)
 	}
+	return data, checkSize(data)
+}
+
+// checkSize returns why a file is too large to open, or nil.
+func checkSize(data []byte) error {
 	limit := maxFile
 	if isNG(data) || isProject(data) || ngdata.Is(data) {
 		limit = maxNG
 	}
 	if len(data) > limit {
-		return nil, tooLargeError(limit)
+		return tooLargeError(limit)
 	}
-	return data, nil
+	return nil
 }
 
 // reason drops the path, which the message already names.

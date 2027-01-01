@@ -24,6 +24,7 @@ const (
 	cmdImportCodes
 	cmdExportCodes
 	cmdImportGallery
+	cmdGalleryFolder
 	cmdExportGallery
 	cmdConfig
 	cmdClose
@@ -153,6 +154,7 @@ var commands = [commandCount]command{
 	cmdImportCodes:   {text: "Import Code List…"},
 	cmdExportCodes:   {text: "Export Code List…"},
 	cmdImportGallery: {text: "Import Gallery…"},
+	cmdGalleryFolder: {text: "Import Gallery Folder…"},
 	cmdExportGallery: {text: "Export Gallery…"},
 	cmdClose:         {text: "Close", keys: []chord{{primary: true, key: ebiten.KeyW}}},
 	cmdQuit:          {text: "Quit", keys: []chord{{primary: true, key: ebiten.KeyQ}}},
@@ -257,6 +259,7 @@ var barMenus = [len(menuTitles)][]menuEntry{
 		{id: cmdImportCodes},
 		{id: cmdExportCodes},
 		{id: cmdImportGallery},
+		{id: cmdGalleryFolder},
 		{id: cmdExportGallery},
 		{id: cmdConfig, rule: true},
 		{id: cmdClose, rule: true},
