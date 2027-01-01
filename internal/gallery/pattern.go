@@ -4,7 +4,7 @@ package gallery
 const keySize = 38
 
 // lightKey and darkKey are the smallest keys. Dale Crawford designed them for the
-// Classic remotes, and each pixel here is the same as in his gallery:
+// Classic remotes, and each pixel here is the same as in that gallery:
 //
 //	#  black     o  dark grey     .  light grey     +  white
 //	,  shadow, in light grey

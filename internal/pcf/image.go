@@ -114,7 +114,9 @@ func (f *File) SetImage(i *Item, pressed bool, b *Bitmap) []func() {
 		}
 	}
 	if b != nil {
-		grow(&undo, &f.Bitmaps, []*Bitmap{b})
+		if !slices.Contains(f.Bitmaps, b) {
+			grow(&undo, &f.Bitmaps, []*Bitmap{b})
+		}
 		if img, err := b.Image(); err == nil && (i.Kind == ItemPanel || !pressed) {
 			change(&undo, &i.Size)
 			i.Size.Value = Size{img.Bounds().Dx(), img.Bounds().Dy()}

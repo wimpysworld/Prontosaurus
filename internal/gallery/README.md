@@ -4,11 +4,11 @@
 
 - **Author:** The Prontosaurus contributors
 - **Licence:** [Blue Oak Model License 1.0.0](https://blueoakcouncil.org/license/1.0.0) (`BlueOak-1.0.0`) for the code
-- **Design of the raised key:** Dale Crawford, in the gallery that he shared with owners of a Pronto in 1999. Remote Central still has [his gallery](https://files.remotecentral.com/view/5764-14897-1/dale_crawfords_gallery.html)
+- **Design of the raised key:** Dale Crawford, in the gallery shared with owners of a Pronto in 1999. Remote Central still has [that gallery](https://files.remotecentral.com/view/5764-14897-1/dale_crawfords_gallery.html)
 
 ## The key
 
-The Classic sets use the key of Dale Crawford. `pattern.go` holds its two smallest keys, one light and one dark, with the shadow that later layouts give them. `raised.go` makes the other sizes from them, and each dotted line stays as in his gallery. In 4 greys, the 16 keys of the set differ from his in 10 of 56,392 pixels. He has no shadow for the 147 and 187 pixel keys, so the comparison leaves it out for them.
+The Classic sets use the key of Dale Crawford. `pattern.go` holds its two smallest keys, one light and one dark, with the shadow that later layouts give them. `raised.go` makes the other sizes from them, and each dotted line stays as in the original. In 4 greys, the 16 keys of the set differ from the originals in 10 of 56,392 pixels. The original keys of 147 and 187 pixels have no shadow, so the comparison leaves it out for them.
 
 The Pronto NG sets have the same form and sizes, but a shaded face and a smooth edge.
 
