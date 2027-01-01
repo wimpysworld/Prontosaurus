@@ -134,11 +134,15 @@ func (r *Remote) writeColour(ctx context.Context, id *Identity, data []byte, pro
 	want := bytes.Clone(data)
 	want[markAt] = markValid
 
+	known, err := id.mayWrite()
+	if err != nil {
+		return nil, err
+	}
 	r.write.allowed = true
 	if err := r.park(ctx, parkDown); err != nil {
 		return nil, err
 	}
-	start, err := r.writeStart(ctx)
+	start, err := r.writeStart(ctx, known)
 	if err != nil {
 		return nil, err
 	}
@@ -174,15 +178,21 @@ func (r *Remote) writeColour(ctx context.Context, id *Identity, data []byte, pro
 
 // writeStart sends the first frame, and returns the address of the configuration.
 // Before a write, it must come immediately before the first erase, on the same
-// device. The build keeps the erase from each other model, also in Rescue.
-func (r *Remote) writeStart(ctx context.Context) (int64, error) {
-	known := known(Colour)
-	found, err := r.contact(ctx, known.loader)
+// device. The build keeps the erase from each remote that is not one of known, also
+// in Rescue.
+func (r *Remote) writeStart(ctx context.Context, known ...Restorable) (int64, error) {
+	var loaders []uint32
+	for _, one := range known {
+		loaders = append(loaders, one.loader)
+	}
+	found, err := r.contact(ctx, loaders...)
 	if err != nil {
 		return 0, err
 	}
 	r.write.last = time.Now()
-	if found.build != known.build {
+	if !slices.ContainsFunc(known, func(one Restorable) bool {
+		return one.loader == found.loader && slices.Contains(one.builds, found.build)
+	}) {
 		return 0, &VersionError{found.build}
 	}
 	if found.size != writeFlash || !slices.Contains(writeStarts, found.start) {
@@ -299,7 +309,7 @@ func (r *Remote) readBackColour(ctx context.Context, size int, received func(don
 		return nil, err
 	}
 	// The address of an empty remote can change with its first configuration.
-	start, err := r.writeStart(ctx)
+	start, err := r.writeStart(ctx, known(Colour)...)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +373,8 @@ func (r *Remote) Rescue(ctx context.Context) error {
 	if bytes.Contains(old, []byte("Device Started")) {
 		return fmt.Errorf("ng: %w", ErrStarted)
 	}
-	start, err := r.writeStart(ctx)
+	// The remote cannot tell its model and its firmware now, but its build does.
+	start, err := r.writeStart(ctx, known(Colour)...)
 	if err != nil {
 		return fmt.Errorf("ng: the rescue did not start: %w", err)
 	}

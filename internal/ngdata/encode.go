@@ -69,9 +69,10 @@ type encoder struct {
 }
 
 // memories holds the size of the memory for a configuration, without the header of a
-// colour one. The firmware and the converter of the grey models have it, and an RU980
-// reported it. No evidence shows it for the other colour models.
-var memories = map[string]int{"003": 0x240000, "011": 0x240000, "005": 0x210000, "012": 0x210000, "008": 29_491_144}
+// colour one. The firmware and the converter of the grey models have it, and the
+// firmware of an RU980 and a TSU7000 reports it. No evidence shows it for the other
+// colour models.
+var memories = map[string]int{"003": 0x240000, "011": 0x240000, "005": 0x210000, "012": 0x210000, "007": 29_491_144, "008": 29_491_144}
 
 // maxData limits the memory that a crafted file can take. No remote can store this much.
 const maxData = 64 << 20

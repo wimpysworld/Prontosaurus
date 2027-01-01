@@ -74,22 +74,30 @@ type Target struct {
 // Restorable is a remote that Restore accepts.
 type Restorable struct {
 	Model, Firmware, Boot string
-	family                Family // Each one has one entry.
-	loader                uint32 // In the reply to frameContact.
-	build                 string // The same. It also tells the model.
+	family                Family
+	loader                uint32   // In the reply to frameContact.
+	builds                []string // The same, one of them. It also tells the model.
 }
+
+// tsuBuilds are the builds of Boot V4.30 for a TSU7000. They have the same code, and
+// a newer application keeps the boot loader that the remote has.
+var tsuBuilds = []string{"TSU7000 Jul 28 2005 16:18:26", "TSU7000 Nov 14 2005 11:46:24", "TSU7000 May 12 2006 13:35:49"}
 
 // restorable has each remote whose write was tested, with its own firmware in an
 // emulator.
 var restorable = []Restorable{
-	{"RU980", "App. 3.8.17", "Boot V4.31", Colour, 431, "RU980 Mar  6 2007 17:35:25"},
+	{"RU980", "App. 3.8.17", "Boot V4.31", Colour, 431, []string{"RU980 Mar  6 2007 17:35:25"}},
+	{"TSU7000", "App. 3.8.11", "Boot V4.30", Colour, 430, tsuBuilds},
+	{"TSU7000", "App. 3.8.14", "Boot V4.30", Colour, 430, tsuBuilds},
+	{"TSU7000", "App. 3.8.16", "Boot V4.30", Colour, 430, tsuBuilds},
+	{"TSU7000", "App. 3.8.17", "Boot V4.31", Colour, 431, []string{"TSU7000 Mar  6 2007 17:24:33"}},
 	// A grey remote does not report its boot loader.
-	{"RU960", "App. 3.9.8", "", Grey, 431, "RU960 Nov  3 2005 16:21:12"},
+	{"RU960", "App. 3.9.8", "", Grey, 431, []string{"RU960 Nov  3 2005 16:21:12"}},
 }
 
-// known returns the entry of a family.
-func known(f Family) Restorable {
-	return restorable[slices.IndexFunc(restorable, func(known Restorable) bool { return known.family == f })]
+// known returns the entries of a family.
+func known(f Family) []Restorable {
+	return slices.DeleteFunc(Restorables(), func(known Restorable) bool { return known.family != f })
 }
 
 // Restorables returns the remotes that Restore accepts.
@@ -128,21 +136,25 @@ var drivers = map[Family]driver{
 // CanRestore returns the error that stops Restore for a remote, or nil. It is a
 // *VersionError for a model or a firmware whose write was not tested.
 func (id *Identity) CanRestore() error {
-	at := slices.IndexFunc(restorable, func(known Restorable) bool { return known.Model == id.Model })
+	_, err := id.mayWrite()
+	return err
+}
+
+// mayWrite returns the entry of a remote that CanRestore accepts.
+func (id *Identity) mayWrite() (Restorable, error) {
+	at := slices.IndexFunc(restorable, func(known Restorable) bool {
+		return known.Model == id.Model && known.Firmware == id.Firmware && known.Boot == id.Boot
+	})
 	switch {
-	case at < 0:
-		return &VersionError{strings.TrimSpace(id.Firmware + " of a " + id.Model)}
+	case at < 0: // Two models can have the same version, so the error has all three.
+		return Restorable{}, &VersionError{strings.Join(strings.Fields(id.Model+" "+id.Firmware+" "+id.Boot), " ")}
 	case id.Size < 0, id.Family == Grey && (id.Size == 0 || id.Largest != maxRU):
 		// A grey remote erases as much as this size tells, also its calibration.
-		return errors.New("ng: a write needs the correct size of the configuration in the remote")
-	case id.Firmware != restorable[at].Firmware:
-		return &VersionError{id.Firmware}
-	case id.Boot != restorable[at].Boot:
-		return &VersionError{strings.TrimSpace(id.Firmware + " " + id.Boot)}
+		return Restorable{}, errors.New("ng: a write needs the correct size of the configuration in the remote")
 	case id.Battery < MinBattery || id.Battery > MaxBattery:
-		return fmt.Errorf("ng: %w: a write needs %d or more, and the level is %d", ErrBattery, MinBattery, id.Battery)
+		return Restorable{}, fmt.Errorf("ng: %w: a write needs %d or more, and the level is %d", ErrBattery, MinBattery, id.Battery)
 	}
-	return nil
+	return restorable[at], nil
 }
 
 // Restore replaces the configuration in the remote with data, which is the content
@@ -210,7 +222,8 @@ func saveOld(ctx context.Context, open func() (*Remote, error), data []byte, pro
 	if err != nil {
 		return nil, "", err
 	}
-	if err := id.CanRestore(); err != nil {
+	known, err := id.mayWrite()
+	if err != nil {
 		return nil, "", err
 	}
 	if err := drivers[id.Family].check(id, data); err != nil {
@@ -233,7 +246,7 @@ func saveOld(ctx context.Context, open func() (*Remote, error), data []byte, pro
 	if err != nil {
 		return nil, "", err
 	}
-	if r.build != known(id.Family).build {
+	if !slices.Contains(known.builds, r.build) {
 		return nil, path, &VersionError{r.build}
 	}
 	// The erase must not start when Restore would refuse this backup later.

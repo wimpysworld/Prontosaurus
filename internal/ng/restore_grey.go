@@ -258,12 +258,12 @@ func (r *Remote) awaitErase(ctx context.Context) error {
 	for begin := time.Now(); ; {
 		data, err := r.exchange(ctx, frameContact, nil)
 		if err == nil {
-			known := known(Grey)
+			known := known(Grey)[0]
 			found, err := r.answered(data, known.loader)
 			if err != nil {
 				return err
 			}
-			if found.build != known.build {
+			if !slices.Contains(known.builds, found.build) {
 				return &VersionError{found.build}
 			}
 			r.write.last = time.Now()
@@ -303,7 +303,7 @@ func (r *Remote) programBlock(ctx context.Context, address int64, content []byte
 
 // readBackGrey is the read of a driver. The remote restarts after it.
 func (r *Remote) readBackGrey(ctx context.Context, size int, received func(done int)) ([]byte, error) {
-	if err := r.startGrey(ctx, known(Grey).loader); err != nil {
+	if err := r.startGrey(ctx, known(Grey)[0].loader); err != nil {
 		return nil, err
 	}
 	return r.readGrey(ctx, greyStart, size, received)

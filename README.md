@@ -35,8 +35,8 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 - **Reuse your work:** copy devices or activities from another file, and import PNG images.
 - **Back up a Classic remote and write to it (experimental):** use a serial port or a USB to serial adapter with a TS1000, TSU2000, TSU6000, RU890, RU940 or RU970. Prontosaurus offers a backup before each write, and turns it on when it knows no copy of what the remote holds.
 - **Identify and back up a Pronto NG remote (experimental):** on Linux, connect it with its USB cable to see its model and the size of its configuration, and to save its raw data for safe keeping. Read [the effects on the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#back-up-a-pronto-ng-over-usb) first.
-- **Restore a backup to an RU960 or RU980 (experimental):** on Linux, send a raw backup back over USB. This accepts one firmware version of each model, and it has not passed a test with a real remote. A loss of power at the wrong moment can leave an RU960 unable to start. Read [the steps and the risks](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#restore-a-pronto-ng-over-usb) first.
-- **Write an edited file to an RU960 or RU980 (experimental):** on Linux, send a `.pcf` file over USB, always after a backup. This accepts the same firmware versions, and nobody has tried it with a real remote. Restore a backup of your own remote first, and read [the steps and the risks](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#write-to-a-pronto-ng-over-usb).
+- **Restore a backup to an RU960, RU980 or TSU7000 (experimental):** on Linux, send a raw backup back over USB. This accepts only [some firmware versions](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#restore-a-pronto-ng-over-usb), and it has not passed a test with a real remote. A loss of power at the wrong moment can leave an RU960 unable to start. Read [the steps and the risks](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#restore-a-pronto-ng-over-usb) first.
+- **Write an edited file to an RU960, RU980 or TSU7000 (experimental):** on Linux, send a `.pcf` file over USB, always after a backup. This accepts the same firmware versions, and nobody has tried it with a real remote. Restore a backup of your own remote first, and read [the steps and the risks](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#write-to-a-pronto-ng-over-usb).
 - **Open a backup of a Pronto NG remote:** Prontosaurus converts the raw data (`.bin`) to a new `.pcf` configuration. [Some backups do not open yet](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#open-the-backup).
 - **Keep your file safe:** a file that you save without an edit stays identical, byte for byte. You can undo each edit, and a failed save leaves the last good file in place.
 
@@ -127,7 +127,7 @@ To build it yourself, see [Development](#development).
 
 ## What is not possible
 
-- Prontosaurus can write only to the six Classic models that use a serial cable, and on Linux to an RU960 with `App. 3.9.8` and an RU980 with `App. 3.8.17` and `Boot V4.31`. For each other model, you need the file on your computer, and other software to load it.
+- Prontosaurus can write only to the six Classic models that use a serial cable, and on Linux to an RU960, RU980 and TSU7000 with [some firmware versions](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#restore-a-pronto-ng-over-usb). For each other model, you need the file on your computer, and other software to load it.
 - It can restore a raw backup only to those same two Pronto NG models. A backup of a Pronto NG holds raw data, and [some backups do not open yet](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#open-the-backup). The backup works only on Linux, and only with the [firmware that we analysed](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#make-the-backup): `App. 3.6.7`, `3.9.8` and `3.9.12` for a grey screen, and `App. 3.8.11`, `3.8.14`, `3.8.16` and `3.8.17` for a colour screen.
 - It cannot connect to a ProntoNEO, iPronto or Professional model.
 - It never runs or checks a script.
@@ -140,7 +140,7 @@ To build it yourself, see [Development](#development).
 ## Documentation
 
 - [Getting Started](https://github.com/wimpysworld/Prontosaurus/wiki/Getting-Started): edit the built-in example, then your own file.
-- [Connect a Remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote): back up a Classic remote over a serial cable, write to it, identify, back up and restore a Pronto NG remote over USB, write to an RU960 or RU980, and correct connection problems.
+- [Connect a Remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote): back up a Classic remote over a serial cable, write to it, identify, back up and restore a Pronto NG remote over USB, write to an RU960, RU980 or TSU7000, and correct connection problems.
 - [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats): checks, features and limits for each kind of file.
 - [Keyboard Shortcuts](https://github.com/wimpysworld/Prontosaurus/wiki/Keyboard-Shortcuts): keys and mouse actions on Linux and macOS.
 - [File Formats](https://github.com/wimpysworld/Prontosaurus/wiki/File-Formats): notes for developers on how each file is built.

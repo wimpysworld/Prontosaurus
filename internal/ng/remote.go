@@ -8,7 +8,7 @@
 // writes a block again when it corrects a bit error in it.
 //
 // The steps of Restore and Rescue come from tests with the original firmware of an
-// RU960 and an RU980 in an emulator. No real remote has confirmed them.
+// RU960, an RU980 and a TSU7000 in an emulator. No real remote has confirmed them.
 //
 // The protocol comes from an analysis of the Philips software. A real RU960, RU980
 // and TSU7000 passed Identify and Back Up. The other models can answer in another
