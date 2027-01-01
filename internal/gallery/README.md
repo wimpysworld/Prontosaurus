@@ -1,6 +1,6 @@
 # Gallery artwork
 
-`raised.go` draws the gallery set “Prontosaurus” when the window first needs it. It has the same keys for each of the seven screens in the table under [Colours](#colours). The sets of Philips have [their own page](philips/README.md).
+`raised.go` draws the gallery set “Prontosaurus” when the window first needs it. It has the same keys for each of the eight screens in the table under [Colours](#colours). The sets of Philips have [their own page](philips/README.md).
 
 - **Author:** The Prontosaurus contributors
 - **Licence:** [Blue Oak Model License 1.0.0](https://blueoakcouncil.org/license/1.0.0) (`BlueOak-1.0.0`) for the code
@@ -10,9 +10,9 @@
 
 The Classic sets use the key of Dale Crawford. `pattern.go` holds its two smallest keys, one light and one dark, with the shadow that later layouts give them. `raised.go` makes the other sizes from them, and each dotted line stays as in the original. In 4 greys, the 16 keys of the set differ from the originals in 10 of 56,392 pixels. The original keys of 147 and 187 pixels have no shadow, so the comparison leaves it out for them.
 
-The Pronto NG sets have the same form and sizes, but a shaded face and a smooth edge. The sets for an iPronto and for a page of 640 × 480 pixels have that key at 1.8 times the size.
+The Pronto NG sets have the same form and sizes, but a shaded face and a smooth edge. The sets for an iPronto and for a Professional page of 640 × 480 pixels have that key at 1.8 times the size.
 
-A ProntoNEO screen has 100 × 129 pixels, so its set has five sizes of its own. Two or three keys fill a row.
+A ProntoNEO screen has 100 × 129 pixels, so its set has five sizes of its own. Two or three keys fill a row. A page of it holds only buttons, so the set has no frames.
 
 ## Style
 
@@ -32,6 +32,6 @@ Each image uses only the levels that its screen has, so the conversion to a remo
 | Classic, colour | Multiples of 51 in red, green and blue |
 | Pronto NG, 16 greys | Multiples of 17 |
 | Pronto NG with colour, and a Professional page of 240 × 320 pixels | 24-bit colour with alpha |
-| Professional page of 640 × 480 pixels or more | 24-bit colour with alpha |
+| Professional page of 320 × 240 or 640 × 480 pixels | 24-bit colour with alpha |
 | iPronto | 24-bit colour |
 | ProntoNEO | 0, 85, 170, 255 |

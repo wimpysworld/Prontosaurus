@@ -51,11 +51,14 @@ func (f *ng) pro41Size() pcf.Size {
 	return pcf.Size{Width: 640, Height: 480}
 }
 
-// professionalScreen returns the screen of a Professional remote. The smaller one
-// equals that of a Pronto NG.
+// professionalScreen returns the screen of a Professional remote. The smallest one
+// equals that of a Pronto NG, and the TSW9500 has the one of 320 pixels.
 func professionalScreen(width int) gallery.Screen {
-	if width == 240 {
+	switch width {
+	case 240:
 		return gallery.Colour
+	case 320:
+		return gallery.Wall
 	}
 	return gallery.Large
 }

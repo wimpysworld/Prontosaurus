@@ -26,10 +26,12 @@ func TestInsertOnEachModel(t *testing.T) {
 			t.Errorf("%s has no set", name)
 			continue
 		}
-		item := sets[set].Items()[0] // Its label is a symbol.
-		if err := d.InsertItem(item, nil); err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
+		items := sets[set].Items()
+		item := items[0] // Its label is a symbol.
+		for _, i := range []gallery.Item{items[len(items)-1], item} {
+			if err := d.InsertItem(i, nil); err != nil {
+				t.Errorf("%s: %s: %v", name, i.Name, err)
+			}
 		}
 		data, err := d.Encode()
 		if err != nil {

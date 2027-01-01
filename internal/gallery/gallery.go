@@ -26,13 +26,15 @@ const (
 	Colour       Screen = "colour"
 	NEO          Screen = "4 greys and 100 × 129 pixels"
 	IPronto      Screen = "24-bit colour"
-	Large        Screen = "colour and at least 640 × 480 pixels"
+	Wall         Screen = "colour and 320 × 240 pixels"
+	Large        Screen = "colour and 640 × 480 pixels"
 )
 
-// limits holds the size of the largest page of each screen.
+// limits holds the size of the largest page of each screen. A page image of the
+// iPronto editor has one more pixel.
 var limits = map[Screen]image.Point{
 	FourGreys: {240, 220}, SixteenGreys: {240, 320}, Colour: {240, 320},
-	NEO: {100, 129}, IPronto: {628, 468}, Large: {640, 480},
+	NEO: {100, 129}, IPronto: {629, 468}, Wall: {320, 240}, Large: {640, 480},
 }
 
 // Limit returns the size of the largest image that a person can add for the

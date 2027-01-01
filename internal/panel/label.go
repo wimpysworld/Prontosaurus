@@ -30,10 +30,10 @@ var labelFont = sync.OnceValue(func() *opentype.Font {
 	return f
 })
 
-// symbol returns the place of a code of the Philips screen font in maestro, which
-// also has the letters of Latin-1 at their own places.
+// symbol returns the place of a code of the Philips screen font in maestro. Most
+// codes after the ASCII letters are symbols, and Latin-1 has other signs there.
 func symbol(r rune) rune {
-	if r >= 0x20 && r <= 0xff {
+	if r >= 0x7f && r <= 0xff {
 		return 0xf000 + r
 	}
 	return r

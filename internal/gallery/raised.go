@@ -76,6 +76,8 @@ func raised() []Set {
 		page:    color.NRGBA{122, 142, 164, 255},
 		title:   [2]color.Color{opaque(faces[dark][0]), opaque(faces[dark][1])},
 	}
+	wall := colour
+	wall.screen, wall.area = Wall, image.Pt(320, 240)
 	large := colour
 	large.screen, large.area, large.scale = Large, image.Pt(640, 480), 1.8
 	large.points = map[int]int{symbols: 24, words: 16, tiny: 14}
@@ -130,18 +132,17 @@ func raised() []Set {
 			title:   [2]color.Color{opaque(grey(102)), opaque(grey(51))},
 		},
 		colour,
+		wall,
 		large,
 		page,
 		{
-			screen: NEO, area: image.Pt(100, 129), scale: 2. / 3, fit: fitNEO, behind: color.White,
+			screen: NEO, fit: fitNEO,
 			points: map[int]int{symbols: 12, words: 8},
 			key: func(size image.Point, t tone, pressed bool) image.Image {
 				return dotted(size, t.grey() == dark, pressed)
 			},
-			line:    neo.line,
 			ink:     [6]rgb{black, white, white, white, black, black},
 			inkDown: [6]rgb{white, black, black, black, white, white},
-			title:   [2]color.Color{opaque(neo.lit[1]), opaque(neo.lit[0])},
 		},
 	}
 	sets := make([]Set, len(screens))
@@ -632,7 +633,7 @@ func (s *style) items() []Item {
 		seen := map[key]bool{} // A small screen has fewer sizes.
 		for _, c := range group.caps {
 			if !colours && group.category == "Text" {
-				c.tone = light // A red key in grey is only a dark one.
+				c.tone = light // A red key in grey is only a dark one, so the name has to tell the colour.
 			}
 			at, size := fit(c.size), points(c.points)
 			if s.fit != nil && utf8.RuneCountInString(c.label) > 1 { // The keys are narrow.
@@ -652,6 +653,9 @@ func (s *style) items() []Item {
 	}
 	for n, d := range drawn {
 		all[n].Normal, all[n].Pressed = d[0](), d[1]()
+	}
+	if s.screen == NEO { // Its pages hold only buttons.
+		return all
 	}
 	frame := func(name, label string, points int, ink rgb, img image.Image) {
 		l := Look{Ink: ink, Background: white}

@@ -136,7 +136,7 @@ Choose a set at the top of the **Gallery** pane. A search looks in all sets, for
 | Philips Default, Fancy, Chrome, Candy, Wood and Leather, Mercury, Pyro, Pearl and Fuzzy, Icons, Wallpapers | Pronto NG with a colour screen, and a Professional remote with a page of 240 × 320 pixels |
 | My items | The items that you add or import |
 
-The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them.
+The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. A ProntoNEO page holds only buttons, so its set has no group boxes, dividers, title bar or captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them.
 
 The Philips sets hold the artwork of the Philips editors. A button from **Clear buttons** in Philips Wallpapers shows only its label, so you can put it on a picture.
 
@@ -153,7 +153,7 @@ The Philips sets hold the artwork of the Philips editors. A button from **Clear 
 
 The category of an item is the name of its layout. For an image in a ZIP file or a folder, and for the only layout in a ZIP file, it is the name of the ZIP file or the folder. An item from a single image goes in **My items**.
 
-An item shows only when the open file is for the same kind of screen. The kinds are 4 greys, 16 greys, colour, ProntoNEO, iPronto, and Professional from 640 × 480 pixels. The items of a layout are for the screen of that layout. Images are for the screen of the open file.
+An item shows only when the open file is for the same kind of screen. The kinds are 4 greys, 16 greys, colour, ProntoNEO, iPronto, and Professional with 320 × 240 or 640 × 480 pixels. The items of a layout are for the screen of that layout. Images are for the screen of the open file.
 
 After the import, a message says what was added, and how many images and layouts were refused. A damaged file in a ZIP file or a folder does not stop the import.
 
@@ -163,7 +163,7 @@ After the import, a message says what was added, and how many images and layouts
 - A ZIP file or a folder can have 10,000 files and folders at most.
 - Each image can have 8 MiB at most. A `.ccf` file can have 8 MiB at most.
 - The images and layouts of one ZIP file or folder can have 64 MiB together at most.
-- A single image cannot be larger than the screen, or than 640 × 480 pixels for a Professional remote. An image in a layout can have 640 × 640 pixels at most.
+- A single image cannot be larger than the screen. An image in a layout can have 640 × 640 pixels at most.
 - A pressed image cannot be larger than the normal image.
 - The gallery holds 10,000 items and 64 MiB at most. An import that exceeds one of these limits adds nothing.
 

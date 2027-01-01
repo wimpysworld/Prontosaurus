@@ -12,7 +12,11 @@ func TestSets(t *testing.T) {
 			if err := i.Check(); err != nil {
 				t.Errorf("%s (%s): %s, %s: %v", s.Name, s.Screen, i.Category, i.Name, err)
 			}
-			if w, h, _ := size(i.Normal); (s.Classic || i.Screen == FourGreys) && h > 220 {
+			limit := i.Screen.Limit()
+			if s.Classic {
+				limit.Y = 220
+			}
+			if w, h, _ := size(i.Normal); w > limit.X || h > limit.Y {
 				t.Errorf("%s (%s): %s, %s has %d × %d pixels", s.Name, s.Screen, i.Category, i.Name, w, h)
 			}
 		}

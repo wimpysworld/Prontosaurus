@@ -136,7 +136,8 @@ func imageItem(base string, data []byte, s gallery.Screen) (gallery.Item, error)
 	white := [3]uint8{255, 255, 255}
 	i := gallery.Item{
 		Screen: s, Category: ownItems, Name: stem(base),
-		Looks: [2]gallery.Look{{Background: white}, {Background: white}},
+		Button: s == gallery.NEO, // Its pages hold only buttons.
+		Looks:  [2]gallery.Look{{Background: white}, {Background: white}},
 	}
 	if _, err := latin1(i.Name); err == nil { // The remote cannot store every name.
 		i.Label = i.Name
@@ -161,8 +162,11 @@ func (d *Document) InsertItem(i gallery.Item, at *image.Point) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", errNotImage, err)
 	}
-	size := normal.Bounds().Size()
-	if err := fits(size, d.Screen.Rect.Size()); err != nil {
+	size, limit := normal.Bounds().Size(), d.Screen.Rect.Size()
+	if f, ok := d.format.(*ng); ok {
+		limit = f.imageLimit()
+	}
+	if err := fits(size, limit); err != nil {
 		return err
 	}
 	var pressed image.Image
