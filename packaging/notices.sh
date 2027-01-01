@@ -9,6 +9,7 @@ cp -R packaging/notices/philips-gallery "$out/"
 # Guigui embeds the Inter font, but its module does not carry the licence of the font.
 cp -R packaging/notices/inter "$out/"
 cp -R packaging/notices/jetbrains-mono "$out/"
+cp -R packaging/notices/philips "$out/"
 goroot=$(go env GOROOT)
 licence=$goroot/LICENSE
 # Nix omits the root licence but keeps the same Go licence in x/sys.
