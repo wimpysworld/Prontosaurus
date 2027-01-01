@@ -13,10 +13,10 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// dpi makes the labels as wide as Tonto's bitmap font on average.
+// dpi makes the labels as wide as the font of the remote on average.
 const dpi = 100
 
-// The font of the remote has no free licence, so the letters differ from it.
+// labelFont is for the sizes and the models that the Philips screen font lacks.
 var labelFont = sync.OnceValue(func() *opentype.Font {
 	f, err := opentype.Parse(gobold.TTF)
 	if err != nil {
@@ -35,14 +35,17 @@ func symbol(r rune) rune {
 	return r
 }
 
-// labels holds the faces by their size. With pixels, a size is in pixels and not
-// in points.
+// labels holds the faces by their size. philips has the sizes of the Philips
+// screen font. With pixels, a size is in pixels and not in points.
 type labels struct {
-	faces  map[int]font.Face
-	pixels bool
+	philips, faces map[int]font.Face
+	pixels         bool
 }
 
 func (l labels) face(size int) font.Face {
+	if face := l.philips[size]; face != nil {
+		return face
+	}
 	if l.faces[size] == nil {
 		options := opentype.FaceOptions{Size: float64(size), DPI: dpi, Hinting: font.HintingFull}
 		if l.pixels {
@@ -61,6 +64,9 @@ func (l labels) face(size int) font.Face {
 // halves, so 1 is the centre. A long line is cut and never wraps.
 func (l labels) draw(dst draw.Image, bounds image.Rectangle, label string, size int, ink color.Color, horizontal, vertical int) {
 	face := l.face(size)
+	if l.philips != nil && l.philips[size] == nil {
+		label = strings.Map(symbol, label)
+	}
 	m := face.Metrics()
 	height := (m.Ascent + m.Descent).Ceil()
 	lines := strings.Split(label, "\n")

@@ -4,9 +4,6 @@ package panel
 import (
 	"image"
 	"image/color"
-	"strings"
-
-	"golang.org/x/image/font"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
@@ -116,7 +113,7 @@ func Points(font uint8) int {
 func Draw(controls []Control, pressed func(i int) bool, inColor bool) *image.Paletted {
 	d := drawer{
 		screen: image.NewPaletted(Bounds, Palette(inColor)), inColor: inColor,
-		pixels: map[*ccf.Icon][]uint8{}, labels: labels{faces: map[int]font.Face{}}, nearest: nearest{},
+		pixels: map[*ccf.Icon][]uint8{}, labels: labels{philips: classicFaces()}, nearest: nearest{},
 	}
 	const white = 3
 	if inColor {
@@ -176,7 +173,7 @@ func (d *drawer) control(c Control, icon *ccf.Icon, colors ccf.Color, name *ccf.
 	}
 	if points := Points(font); name != nil && points > 0 {
 		clip := cached{d.screen.SubImage(c.Visible).(*image.Paletted), d.nearest}
-		d.labels.draw(clip, c.Bounds, strings.Map(symbol, name.Text()), points, d.screen.Palette[colors.Foreground()], 1, 1)
+		d.labels.draw(clip, c.Bounds, name.Text(), points, d.screen.Palette[colors.Foreground()], 1, 1)
 	}
 }
 

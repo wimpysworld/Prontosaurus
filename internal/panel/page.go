@@ -59,7 +59,7 @@ type Images map[*pcf.Bitmap]image.Image
 func DrawPage(controls []Control, pressed func(i int) bool, images Images, area image.Rectangle, greys int, deep bool) *image.RGBA {
 	screen := image.NewRGBA(area)
 	draw.Draw(screen, area, image.White, image.Point{}, draw.Src)
-	text := labels{faces: map[int]font.Face{}}
+	text := labels{philips: pageFaces(), faces: map[int]font.Face{}}
 	for n, c := range controls {
 		if c.Visible.Empty() {
 			continue
@@ -91,7 +91,7 @@ func DrawPage(controls []Control, pressed func(i int) bool, images Images, area 
 		if f := i.Font.Value; f.Size > 0 && i.Label.Target != nil {
 			label := strings.ReplaceAll(i.Label.Target.Text(), "\r\n", "\n")
 			horizontal, vertical, _ := strings.Cut(i.TextAlignment.Value, " ")
-			text.draw(clip, c.Bounds, strings.Map(symbol, label), f.Size, opaque(ink), side(horizontal), side(vertical))
+			text.draw(clip, c.Bounds, label, f.Size, opaque(ink), side(horizontal), side(vertical))
 		}
 	}
 	if deep {
