@@ -65,7 +65,7 @@ In each kind of file, except a TSU9200 project, you can:
 
 In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets the size of its button or frame on the screen.
 
-A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws text with a substitute font, so the place and the width of the text on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
+A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws the text of `.ccf`, `.pcf`, `.ncf` and `.icf` pages with the Philips screen font, so you also see the symbols of the remote. Text on a Professional page has a substitute font, so its place and width on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
 
 ![The same button in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
 
