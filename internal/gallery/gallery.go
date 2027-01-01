@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 
 	"github.com/wimpysworld/Prontosaurus/internal/ccf"
@@ -43,9 +42,10 @@ type Item struct {
 	Pressed  []byte  `json:"pressed,omitempty"`
 }
 
+// The limits of a gallery file.
 const (
-	maxFile  = 16 << 20
-	maxItems = 2000
+	MaxFile  = 64 << 20
+	MaxItems = 10000
 	// The largest screen of a remote.
 	maxWidth, maxHeight = 240, 320
 )
@@ -65,7 +65,7 @@ func supplied() []Item {
 // Load reads a gallery file, which can come from another person. A missing file
 // gives no items. After any error, do not write over the file.
 func Load(path string) ([]Item, error) {
-	data, err := ccf.ReadRegular(path, maxFile+1)
+	data, err := ccf.ReadRegular(path, MaxFile+1)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -96,9 +96,23 @@ func Save(path string, items []Item) error {
 
 // Merge adds the items that are not equal to a present one.
 func Merge(old, more []Item) []Item {
-	all := slices.Clone(old)
+	type key struct {
+		screen                                 Screen
+		category, name, label, normal, pressed string
+		button                                 bool
+		points                                 int
+		looks                                  [2]Look
+	}
+	keyOf := func(i Item) key {
+		return key{i.Screen, i.Category, i.Name, i.Label, string(i.Normal), string(i.Pressed), i.Button, i.Points, i.Looks}
+	}
+	all, seen := slices.Clone(old), map[key]bool{}
+	for _, i := range old {
+		seen[keyOf(i)] = true
+	}
 	for _, i := range more {
-		if !slices.ContainsFunc(all, func(o Item) bool { return reflect.DeepEqual(o, i) }) {
+		if k := keyOf(i); !seen[k] {
+			seen[k] = true
 			all = append(all, i)
 		}
 	}
@@ -106,16 +120,16 @@ func Merge(old, more []Item) []Item {
 }
 
 func decode(data []byte) ([]Item, error) {
-	if len(data) > maxFile {
-		return nil, fmt.Errorf("the gallery file is larger than %d MiB", maxFile>>20)
+	if len(data) > MaxFile {
+		return nil, fmt.Errorf("the gallery file is larger than %d MiB", MaxFile>>20)
 	}
 	// An array drops the elements after its end, so a hostile list takes no memory.
-	var read [maxItems + 1]*Item
+	var read [MaxItems + 1]*Item
 	if json.Unmarshal(data, &read) != nil {
 		return nil, errors.New("the file is damaged, or it is not a gallery. Try a backup copy of your gallery")
 	}
-	if read[maxItems] != nil {
-		return nil, fmt.Errorf("the gallery file has more than %d items", maxItems)
+	if read[MaxItems] != nil {
+		return nil, fmt.Errorf("the gallery file has more than %d items", MaxItems)
 	}
 	var items []Item
 	for n, i := range read {
