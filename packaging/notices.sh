@@ -5,6 +5,7 @@ set -euo pipefail
 out=${1:?usage: bash packaging/notices.sh DESTINATION}
 mkdir -p "$out/go"
 cp LICENSE "$out/"
+cp -R packaging/notices/philips-gallery "$out/"
 # Guigui embeds the Inter font, but its module does not carry the licence of the font.
 cp -R packaging/notices/inter "$out/"
 cp -R packaging/notices/jetbrains-mono "$out/"

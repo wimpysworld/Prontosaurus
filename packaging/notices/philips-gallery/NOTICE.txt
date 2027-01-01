@@ -1,0 +1,9 @@
+The gallery of Prontosaurus holds the gallery artwork of the Philips editors
+ProntoEdit 4.0.5, ProntoEdit NG 3.1.3 and ProntoProEdit NG 2.1.8, in the sets
+with a name that starts with "Philips". Philips made the artwork and holds the
+rights. Some icons show the marks of other companies, which belong to their
+owners.
+
+The licence of Prontosaurus does not cover this artwork. It is here so that
+owners of a Pronto remote, which Philips no longer makes or supports, can make
+pages for it.

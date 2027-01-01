@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"image"
@@ -29,6 +30,7 @@ type galleryPane struct {
 	guigui.DefaultWidget
 	ring bool
 
+	from   picker // The set that shows.
 	search entry
 	view   scroller
 	list   tiles
@@ -48,8 +50,14 @@ func (v *galleryPane) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter)
 }
 
 func (v *galleryPane) Build(c *guigui.Context, a *guigui.ChildAdder) error {
+	a.AddWidget(&v.from)
+	v.from.ring = v.ring
+	v.from.set(v.list.names, slices.Index(v.list.names, v.list.from), func(i int) {
+		v.list.from = v.list.names[i]
+		v.search.view.text.ForceSetValue("") // A search shows all sets.
+	})
 	a.AddWidget(&v.search)
-	v.search.hint, v.search.icon = "Filter by name", "search"
+	v.search.hint, v.search.icon = "Search all sets", "search"
 	v.search.SetVerticalAlign(bw.VerticalAlignMiddle)
 	v.search.OnHandleButtonInput(func(*guigui.Context, *guigui.WidgetBounds) guigui.HandleInputResult {
 		return guigui.HandleInputResult{}
@@ -95,9 +103,9 @@ func (v *galleryPane) foot() []*control {
 // stops returns the widgets in the order that Tab visits them. A disabled one is
 // there too, because Remove must keep the focus after its item is gone.
 func (v *galleryPane) stops() []guigui.Widget {
-	stops := []guigui.Widget{&v.search, &v.list}
+	stops := []guigui.Widget{&v.from, &v.search, &v.list}
 	if v.empty() {
-		stops[1] = &v.reset
+		stops[2] = &v.reset
 	}
 	for _, w := range v.foot() {
 		stops = append(stops, w)
@@ -108,7 +116,10 @@ func (v *galleryPane) stops() []guigui.Widget {
 func (v *galleryPane) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.ChildLayouter) {
 	u, r, room := bw.UnitSize(c), b.Bounds(), ringRoom(c)
 	side, gap := u/3, 2*u/9
-	l.LayoutWidget(&v.search, image.Rect(r.Min.X+side, r.Min.Y+gap, r.Max.X-side, r.Min.Y+gap+u))
+	top := image.Rect(r.Min.X+side, r.Min.Y+gap, r.Max.X-side, r.Min.Y+gap+u)
+	l.LayoutWidget(&v.from, top.Inset(-room))
+	top = top.Add(image.Pt(0, u+gap))
+	l.LayoutWidget(&v.search, top)
 
 	width := func(w *control) int {
 		_, _, _, width := w.place(c, image.Rectangle{})
@@ -134,7 +145,7 @@ func (v *galleryPane) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigu
 	}
 
 	line := lineWidth(c)
-	v.lines = [2]int{r.Min.Y + 2*gap + u, y - side - line}
+	v.lines = [2]int{top.Max.Y + gap, y - side - line}
 	r.Min.Y, r.Max.Y = v.lines[0]+line, v.lines[1]
 	l.LayoutWidget(&v.view, r)
 	r = r.Inset(u / 2)
@@ -153,16 +164,18 @@ func (v *galleryPane) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebite
 // tiles is the list of the items, under the headings of their categories.
 type tiles struct {
 	guigui.DefaultWidget
-	set, own []gallery.Item // For every screen. The person made own.
-	turn     int            // Grows with each change of own.
-	scroll   *scroller
-	ring     bool
-	off      bool // Nothing can go in the document now.
-	held     *held
-	insert   func() // Inserts the chosen item.
+	sets   []gallery.Set  // The supplied items for every screen.
+	own    []gallery.Item // The person made or imported them.
+	turn   int            // Grows with each change of own.
+	scroll *scroller
+	ring   bool
+	off    bool // Nothing can go in the document now.
+	held   *held
+	insert func() // Inserts the chosen item.
 
-	screen   gallery.Screen
-	query    string
+	view              // What shows now.
+	names    []string // The sets for the remote, and then mine.
+	from     string   // The chosen set, one of names.
 	sections []section
 	shown    []*gallery.Item // Those of all sections.
 	chosen   *gallery.Item   // It can be one that does not show.
@@ -179,13 +192,24 @@ type tiles struct {
 	texts       pool[*bw.Text] // The headings, note, and then the names of the tiles in view.
 	note        *bw.Text       // In place of the own items. Nil when there are some.
 	first, last int            // The tiles in view.
-	from        int            // The value of first at the last Build.
+	built       int            // The value of first at the last Build.
+}
+
+// view is what the person sees. The list scrolls to its start after a change.
+type view struct {
+	screen  gallery.Screen
+	classic bool
+	set     string
+	query   string // A search shows the items of all sets.
 }
 
 type section struct {
 	name  string
 	items []*gallery.Item
 }
+
+// mine is the set of the person. It can hold items of another person.
+const mine = "My items"
 
 const noItems = "You have no items of your own for this screen yet. Select a control with an image, and choose “Add to gallery”."
 
@@ -222,32 +246,56 @@ func (v *tiles) isOwn() bool {
 }
 
 // update finds the items to show.
-func (v *tiles) update(screen gallery.Screen, query string) {
-	if screen != v.screen || query != v.query {
-		v.screen, v.query = screen, query
+func (v *tiles) update(screen gallery.Screen, classic bool, query string) {
+	v.names = nil
+	for n := range v.sets {
+		if v.sets[n].Fits(screen, classic) {
+			v.names = append(v.names, v.sets[n].Name)
+		}
+	}
+	v.names = append(v.names, mine)
+	// Without a file, there is only mine, and that is not a choice of the person.
+	if !v.screen.Known() || !slices.Contains(v.names, v.from) {
+		v.from = v.names[0]
+	}
+	if now := (view{screen, classic, v.from, query}); now != v.view {
+		v.view = now
 		v.scroll.reset()
 	}
 	v.sections, v.shown = nil, nil
-	add := func(name string, i *gallery.Item) {
-		if i.Screen != screen || !strings.Contains(strings.ToLower(i.Name), strings.ToLower(query)) {
+	lower := strings.ToLower(query)
+	add := func(set string, items []gallery.Item) {
+		if query == "" && set != v.from {
 			return
 		}
-		if n := len(v.sections); n == 0 || v.sections[n-1].name != name {
-			v.sections = append(v.sections, section{name: name})
+		for n := range items {
+			i := &items[n]
+			if i.Screen != screen || !strings.Contains(strings.ToLower(i.Name+"\n"+i.Category+"\n"+set), lower) {
+				continue
+			}
+			name := cmp.Or(i.Category, mine)
+			if query != "" && name != set {
+				name = set + " · " + name
+			}
+			at := slices.IndexFunc(v.sections, func(s section) bool { return s.name == name })
+			if at < 0 {
+				at = len(v.sections)
+				v.sections = append(v.sections, section{name: name})
+			}
+			v.sections[at].items = append(v.sections[at].items, i)
 		}
-		last := &v.sections[len(v.sections)-1]
-		last.items = append(last.items, i)
-		v.shown = append(v.shown, i)
 	}
-	for n := range v.set {
-		add(v.set[n].Category, &v.set[n])
+	for n := range v.sets {
+		if v.sets[n].Fits(screen, classic) {
+			add(v.sets[n].Name, v.sets[n].Items)
+		}
 	}
-	const mine = "My items" // Also for an item of another person.
-	for n := range v.own {
-		add(mine, &v.own[n])
+	add(mine, v.own)
+	for _, s := range v.sections {
+		v.shown = append(v.shown, s.items...)
 	}
-	if n := len(v.sections); query == "" && (n == 0 || v.sections[n-1].name != mine) {
-		v.sections = append(v.sections, section{name: mine})
+	if query == "" && len(v.sections) == 0 {
+		v.sections = []section{{name: mine}}
 	}
 }
 
@@ -256,6 +304,7 @@ func (v *tiles) at() int { return slices.Index(v.shown, v.chosen) }
 
 func (v *tiles) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 	k.WriteString(string(v.screen))
+	k.WriteString(v.from)
 	k.WriteString(v.query)
 	k.WriteInt(v.turn)
 	k.WriteInt(v.at())
@@ -278,7 +327,7 @@ func (v *tiles) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		return t
 	}
 	for _, s := range v.sections {
-		add(s.name, true)
+		add(s.name, true).SetEllipsisString("…")
 		add(strconv.Itoa(len(s.items)), false)
 	}
 	v.note = nil
@@ -292,7 +341,7 @@ func (v *tiles) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.note.SetWrapMode(bw.WrapModeNormal)
 		v.note.SetVerticalAlign(bw.VerticalAlignTop)
 	}
-	v.from = v.first
+	v.built = v.first
 	for i := v.first; i < min(v.last, len(v.shown)); i++ {
 		t := add(v.shown[i].Name, false)
 		setText(t, t.Value(), theme.ink, smallText, false)
@@ -339,7 +388,7 @@ func (v *tiles) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chil
 			break
 		}
 		name := r
-		name.Max.X = min(r.Max.X, r.Min.X+v.texts.all.At(next).Measure(c, guigui.Constraints{}).X)
+		name.Max.X = min(r.Max.X-u, r.Min.X+v.texts.all.At(next).Measure(c, guigui.Constraints{}).X) // The number needs room.
 		r.Min.X = name.Max.X + 2*u/9
 		put(name)
 		put(r)
@@ -347,7 +396,7 @@ func (v *tiles) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.Chil
 	if v.note != nil {
 		put(v.hint)
 	}
-	for i := v.from; i < len(v.places); i++ {
+	for i := v.built; i < len(v.places); i++ {
 		r := v.places[i]
 		r.Max.Y -= 6 * u / 27
 		r.Min.Y = r.Max.Y - 18*u/27
@@ -595,7 +644,7 @@ func (w *window) buildGallery(c *guigui.Context) {
 	v.ring, v.search.command = w.ring, w.command
 	list, screen := &v.list, &w.canvas.screen
 	list.scroll, list.held = &v.view, &screen.held
-	list.update(w.doc.GalleryScreen(), v.search.Value())
+	list.update(w.doc.GalleryScreen(), w.forClassic(), v.search.Value())
 	insert := w.insertState()
 	list.off = insert.off
 	list.insert = func() { w.change(func() error { return w.doc.InsertItem(*list.chosen, nil) }) }
@@ -737,6 +786,10 @@ func (w *window) addItems(items []gallery.Item) bool {
 		w.message = "The file has no items"
 	default:
 		w.message = "The gallery has this already"
+	}
+	if len(items) > 0 {
+		w.gallery.list.from = mine
+		w.gallery.search.view.text.ForceSetValue("")
 	}
 	return true
 }

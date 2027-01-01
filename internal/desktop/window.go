@@ -32,7 +32,7 @@ func Run(version, path string) error {
 	w.question.version = version
 	w.canvas.screen.marks = marks{step: 8, snapsGrid: true, snapsGuides: true}
 	w.settings, w.noSettings = settings.Path()
-	w.gallery.list.set = gallery.Set()
+	w.gallery.list.sets = gallery.Sets()
 	_ = w.readGallery() // The gallery shows the error.
 	kept := settings.Load(w.settings)
 	w.showRecent(kept.Recent)
@@ -792,7 +792,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 			w.refused = nil
 		}
 	}
-	for _, p := range form.pickers() {
+	for _, p := range append(form.pickers(), &w.gallery.from) {
 		if p.shown() && !slices.Contains(w.stops(), guigui.Widget(p)) {
 			p.hide() // It would open again with the picker.
 		}
