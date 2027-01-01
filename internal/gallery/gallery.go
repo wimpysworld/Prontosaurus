@@ -3,7 +3,6 @@ package gallery
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,18 +48,6 @@ const (
 	// The largest screen of a remote.
 	maxWidth, maxHeight = 240, 320
 )
-
-//go:embed set.json
-var set []byte
-
-// supplied returns the items that Prontosaurus has of its own.
-func supplied() []Item {
-	items, err := decode(set)
-	if err != nil {
-		panic(err) // The build has a damaged set.
-	}
-	return items
-}
 
 // Load reads a gallery file, which can come from another person. A missing file
 // gives no items. After any error, do not write over the file.

@@ -137,6 +137,8 @@ Choose a set at the top of the **Gallery** pane. A search looks in all sets, for
 | Philips Default, Fancy, Chrome, Candy, Wood and Leather, Mercury, Pyro, Pearl and Fuzzy, Icons, Wallpapers | Pronto NG with a colour screen |
 | My items | The items that you add or import |
 
+The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them.
+
 The Philips sets hold the artwork of the Philips editors. A button from **Clear buttons** in Philips Wallpapers shows only its label, so you can put it on a picture.
 
 ### Import into the gallery

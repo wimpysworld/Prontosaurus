@@ -254,12 +254,12 @@ func (f *classic) points(control ID) int { return panel.Points(*fontOf(control))
 func (f *classic) dress(control ID, normal, pressed image.Image) (changes, error) {
 	c, inColor := control.record.(*ccf.Child), f.file.HasColor()
 	if c.Frame != nil {
-		return replace(&c.Frame.Icon, newIcon(normal, c.Frame.Colors.Background(), inColor)), nil
+		return replace(&c.Frame.Icon, f.stored(newIcon(normal, c.Frame.Colors.Background(), inColor))), nil
 	}
 	states := &c.Button.States
 	undo := changes{keep(states)}
 	set := func(img image.Image, inactive, active int) {
-		icon := newIcon(img, states[inactive].Colors.Background(), inColor)
+		icon := f.stored(newIcon(img, states[inactive].Colors.Background(), inColor))
 		states[inactive].Icon, states[active].Icon = icon, icon
 	}
 	set(normal, ccf.InactiveUnselected, ccf.ActiveUnselected)
@@ -267,6 +267,17 @@ func (f *classic) dress(control ID, normal, pressed image.Image) (changes, error
 		set(pressed, ccf.InactiveSelected, ccf.ActiveSelected)
 	}
 	return undo, nil
+}
+
+// stored returns an equal image of the file, or the new one. A page of equal
+// keys then takes the space of one key.
+func (f *classic) stored(icon *ccf.Icon) *ccf.Icon {
+	for i := range f.uses.icons {
+		if i.Width == icon.Width && i.Height == icon.Height && i.Type == icon.Type && bytes.Equal(i.Data, icon.Data) {
+			return i
+		}
+	}
+	return icon
 }
 
 func (f *ng) screen() gallery.Screen {
@@ -294,6 +305,14 @@ func (f *ng) dress(control ID, normal, pressed image.Image) (changes, error) {
 		b, err := f.newBitmap(img)
 		if err != nil {
 			return undo, err
+		}
+		mode := func(b *pcf.Bitmap) string { return cmp.Or(b.Transparency, "NoTransparency") } // An old file leaves it out.
+		for _, old := range f.file.Bitmaps {                                                   // As in classic.stored.
+			if old.Member != nil && mode(old) == mode(b) && bytes.Equal(old.Member.Data, b.Member.Data) &&
+				old.TransparentColorIndex.Value == b.TransparentColorIndex.Value {
+				b = old
+				break
+			}
 		}
 		set, err := f.setImage(control, n == 1, idOf(b))
 		undo = append(undo, set...)
