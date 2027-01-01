@@ -410,7 +410,7 @@ var caps = []struct {
 		{"Down", down, tall, light, symbols},
 		{"Left", left, middle, light, symbols},
 		{"Right", right, middle, light, symbols},
-		{"OK", "OK", small, dark, 12},
+		{"OK", "OK", small, dark, words},
 		{"Wide up", up, middle, light, symbols},
 		{"Wide down", down, middle, light, symbols},
 		{"Wide OK", "OK", middle, dark, symbols},
