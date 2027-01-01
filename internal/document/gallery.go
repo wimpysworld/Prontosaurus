@@ -48,26 +48,29 @@ func (d *Document) GalleryItem() (gallery.Item, error) {
 	if !d.GalleryScreen().Known() {
 		return gallery.Item{}, errNoGallery
 	}
-	if !d.HasImage(control, false) {
+	return itemOf(d.format, control)
+}
+
+// itemOf makes an item from a control of a file whose screen is known.
+func itemOf(f format, control ID) (gallery.Item, error) {
+	if f.image(control, false).IsZero() {
 		return gallery.Item{}, errors.New("the control has no image. Use Copy or Duplicate for it")
 	}
-	name := strings.Join(strings.Fields(d.Name(control)), " ")
+	name := strings.Join(strings.Fields(f.name(control)), " ")
 	i := gallery.Item{
-		Screen: d.format.screen(), Category: ownItems, Name: cmp.Or(name, Capital(d.format.kindWord(control))),
-		Button: !d.format.button(control).IsZero(), Label: d.Name(control), Points: d.format.points(control),
+		Screen: f.screen(), Category: ownItems, Name: cmp.Or(name, Capital(f.kindWord(control))),
+		Button: !f.button(control).IsZero(), Label: f.name(control), Points: f.points(control),
+		Looks: looksOf(f, control),
 	}
 	for state, out := range []*[]byte{&i.Normal, &i.Pressed} {
 		pressed := state == 1
 		if pressed && !i.Button {
 			break
 		}
-		_, ink := d.format.colour(control, state, true)
-		_, background := d.format.colour(control, state, false)
-		i.Looks[state] = gallery.Look{Ink: levels(ink), Background: levels(background)}
-		if !d.HasImage(control, pressed) {
+		if f.image(control, pressed).IsZero() {
 			continue
 		}
-		img, err := d.format.picture(control, pressed)
+		img, err := f.picture(control, pressed)
 		if err != nil {
 			return gallery.Item{}, err
 		}
@@ -76,6 +79,19 @@ func (d *Document) GalleryItem() (gallery.Item, error) {
 		}
 	}
 	return i, i.Check()
+}
+
+// looksOf returns the colours of a control. A frame has no pressed state.
+func looksOf(f format, control ID) (looks [2]gallery.Look) {
+	for state := range looks {
+		if state == 1 && f.button(control).IsZero() {
+			break
+		}
+		_, ink := f.colour(control, state, true)
+		_, background := f.colour(control, state, false)
+		looks[state] = gallery.Look{Ink: levels(ink), Background: levels(background)}
+	}
+	return looks
 }
 
 func levels(c color.Color) [3]uint8 {
@@ -91,6 +107,15 @@ func encodePNG(img image.Image) ([]byte, error) {
 
 // ImageItem makes a symbol from a PNG or BMP file.
 func ImageItem(path string, s gallery.Screen) (gallery.Item, error) {
+	data, err := readImageFile(path)
+	if err != nil {
+		return gallery.Item{}, err
+	}
+	return imageItem(filepath.Base(path), data, s)
+}
+
+// imageItem makes a symbol from the content of a PNG or BMP file.
+func imageItem(base string, data []byte, s gallery.Screen) (gallery.Item, error) {
 	limit := panel.PageBounds.Size()
 	switch {
 	case !s.Known():
@@ -98,14 +123,13 @@ func ImageItem(path string, s gallery.Screen) (gallery.Item, error) {
 	case s == gallery.FourGreys:
 		limit = panel.Bounds.Size()
 	}
-	img, err := openImage(path, limit)
+	img, err := decodeImage(data, limit)
 	if err != nil {
 		return gallery.Item{}, err
 	}
 	white := [3]uint8{255, 255, 255}
-	base := filepath.Base(path)
 	i := gallery.Item{
-		Screen: s, Category: ownItems, Name: cmp.Or(strings.TrimSuffix(base, filepath.Ext(base)), base),
+		Screen: s, Category: ownItems, Name: stem(base),
 		Looks: [2]gallery.Look{{Background: white}, {Background: white}},
 	}
 	if _, err := latin1(i.Name); err == nil { // The remote cannot store every name.

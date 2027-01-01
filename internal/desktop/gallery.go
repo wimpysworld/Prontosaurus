@@ -764,15 +764,16 @@ func galleryFailure(verb, name string, err error, saving bool) notice {
 	return failure(verb, name, m)
 }
 
-// addItems puts items in the gallery, except those that are there.
-func (w *window) addItems(items []gallery.Item) {
+// addItems puts items in the gallery, except those that are there. It reports
+// whether it could.
+func (w *window) addItems(items []gallery.Item) bool {
 	added := 0
 	if !w.changeGallery(func(own []gallery.Item) []gallery.Item {
 		all := gallery.Merge(own, items)
 		added = len(all) - len(own)
 		return all
 	}) {
-		return
+		return false
 	}
 	w.notice = notice{}
 	switch {
@@ -790,6 +791,7 @@ func (w *window) addItems(items []gallery.Item) {
 		w.gallery.list.from = mine
 		w.gallery.search.view.text.ForceSetValue("")
 	}
+	return true
 }
 
 func (w *window) addToGallery() {
@@ -815,25 +817,6 @@ func (w *window) removeItem() {
 		}
 	})
 	w.question.effect = "Undo does not bring it back. The configuration does not change."
-}
-
-// importGallery adds the items of a gallery file, or an image as a symbol.
-func (w *window) importGallery() {
-	chooser := dialog.File().Title("Import into the gallery").
-		Filter("Galleries and images (*.json, *.png, *.bmp)", "json", "JSON", "png", "PNG", "bmp", "BMP").Filter("All files", "*")
-	screen := w.doc.GalleryScreen()
-	w.load("read", choose(chooser.Load), func(path string) (func(), error) {
-		var items []gallery.Item
-		var err error
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".png", ".bmp":
-			items = make([]gallery.Item, 1)
-			items[0], err = document.ImageItem(path, screen)
-		default:
-			items, err = gallery.Load(path)
-		}
-		return func() { w.addItems(items) }, err
-	})
 }
 
 // exportGallery writes the items of the person for all screens.
