@@ -157,7 +157,8 @@ func (s *simRemote) frame(p []byte) {
 	case 0x00:
 		hello := append([]byte{0, s.loader, 1, 0, 0}, "\x06M32C83"...)
 		hello = append(append(hello, byte(len(s.build))), s.build...) //nolint:gosec // A short name.
-		hello = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(hello, s.start), 0x1d00000)
+		// The size is from the log of a real RU980.
+		hello = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(hello, s.start), 0x1c20000)
 		s.parts = []string{simFrame(0, string(hello))}
 	case 0x0e: // It erases complete units of 128 KB.
 		end := at + int(binary.LittleEndian.Uint32(request[4:]))

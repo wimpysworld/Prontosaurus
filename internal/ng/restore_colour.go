@@ -12,11 +12,6 @@ import (
 )
 
 const (
-	// writeFlash is the size of the memory that the loader of the application
-	// reports. The boot loader reports the start 0, and there an erase aims at the
-	// boot loader itself.
-	writeFlash = 0x01d00000
-
 	// eraseUnit is the smallest area that the remote erases, from the start of the
 	// memory. It does not check the address or the size.
 	eraseUnit = 0x20000
@@ -54,7 +49,8 @@ const (
 	startRest = time.Second
 )
 
-// writeStarts are the known addresses of the configuration.
+// writeStarts are the known addresses of the configuration. The boot loader reports
+// the start 0, and there an erase aims at the boot loader itself.
 var writeStarts = []uint32{0x01000000, 0x01004000}
 
 // writeMode permits the frames and the command of a write. Only Restore and Rescue
@@ -195,7 +191,9 @@ func (r *Remote) writeStart(ctx context.Context, known ...Restorable) (int64, er
 	}) {
 		return 0, &VersionError{found.build}
 	}
-	if found.size != writeFlash || !slices.Contains(writeStarts, found.start) {
+	// The size depends on the infrared database: 0x1c20000 bytes on a real remote,
+	// and 0x1d00000 when its firmware finds none.
+	if found.size < eraseLimit || !slices.Contains(writeStarts, found.start) {
 		return 0, fmt.Errorf("the remote reports the memory %#x of %#x bytes, which is not the known one", found.start, found.size)
 	}
 	return int64(found.start), nil
