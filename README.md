@@ -128,7 +128,7 @@ To build it yourself, see [Development](#development).
 ## What is not possible
 
 - Prontosaurus can write only to the six Classic models that use a serial cable, and on Linux to an RU960, RU980 and TSU7000 with [some firmware versions](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#restore-a-pronto-ng-over-usb). For each other model, you need the file on your computer, and other software to load it.
-- It can restore a raw backup only to those same two Pronto NG models. A backup of a Pronto NG holds raw data, and [some backups do not open yet](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#open-the-backup). The backup works only on Linux, and only with the [firmware that we analysed](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#make-the-backup): `App. 3.6.7`, `3.9.8` and `3.9.12` for a grey screen, and `App. 3.8.11`, `3.8.14`, `3.8.16` and `3.8.17` for a colour screen.
+- It can restore a raw backup only to those same three Pronto NG models. A backup of a Pronto NG holds raw data, and [some backups do not open yet](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#open-the-backup). The backup works only on Linux, and only with the [firmware that we analysed](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#make-the-backup): `App. 3.6.7`, `3.9.8` and `3.9.12` for a grey screen, and `App. 3.8.11`, `3.8.14`, `3.8.16` and `3.8.17` for a colour screen.
 - It cannot connect to a ProntoNEO, iPronto or Professional model.
 - It never runs or checks a script.
 - It cannot change a TSU9200 project.
