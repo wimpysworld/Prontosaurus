@@ -924,7 +924,7 @@ func (w *window) stateOf(c *guigui.Context, id commandID) commandState {
 		return w.codeListState(id == cmdImportCodes)
 	case cmdMerge:
 		return commandState{off: !file || d.ReadOnly() != "", why: w.whyNot("")}
-	case cmdImportGallery:
+	case cmdImportGallery, cmdGalleryFolder:
 		return commandState{off: !file, why: w.whyNot("")}
 	case cmdExportGallery:
 		return commandState{off: len(w.gallery.list.own) == 0, why: "You have no items of your own."}
@@ -1058,6 +1058,8 @@ func (w *window) run(c *guigui.Context, id commandID) {
 		w.exportCodes()
 	case cmdImportGallery:
 		w.importGallery()
+	case cmdGalleryFolder:
+		w.importGalleryFolder()
 	case cmdExportGallery:
 		w.exportGallery()
 	case cmdAddToGallery:

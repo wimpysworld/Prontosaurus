@@ -17,6 +17,14 @@ import (
 
 // openImage reads a PNG or a BMP file that is not larger than the limit.
 func openImage(path string, limit image.Point) (image.Image, error) {
+	data, err := readImageFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return decodeImage(data, limit)
+}
+
+func readImageFile(path string) ([]byte, error) {
 	data, err := ccf.ReadRegular(path, maxFile+1)
 	if errors.Is(err, syscall.EISDIR) || errors.Is(err, ccf.ErrNotRegular) {
 		return nil, fmt.Errorf("%w: %w", errNotImage, err)
@@ -24,6 +32,11 @@ func openImage(path string, limit image.Point) (image.Image, error) {
 	if err != nil {
 		return nil, reason(err)
 	}
+	return data, nil
+}
+
+// decodeImage reads an image. The data has at most one byte more than maxFile.
+func decodeImage(data []byte, limit image.Point) (image.Image, error) {
 	decodeConfig, decode := png.DecodeConfig, png.Decode
 	if bytes.HasPrefix(data, []byte("BM")) {
 		decodeConfig, decode = bmp.DecodeConfig, bmp.Decode

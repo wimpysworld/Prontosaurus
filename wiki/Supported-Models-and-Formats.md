@@ -77,6 +77,7 @@ You can also:
 - add, change and delete timers
 - list, search and change infrared codes, and import and export them as CSV files
 - use the gallery of ready-made buttons, frames and symbols, and keep your own in it. See [Gallery](#gallery)
+- import items into the gallery with **File › Import Gallery…** and **File › Import Gallery Folder…**. See [Import into the gallery](#import-into-the-gallery)
 - change the settings and the write protection
 - in a colour file, choose infrared or an RF extender for each device, and change the RF channel
 
@@ -101,7 +102,7 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - hide devices and pages, and align text
 - add, change and delete one timer
 - list, search and change infrared codes, and import and export them as CSV files
-- use the [gallery](#gallery)
+- use the [gallery](#gallery), and [import items into it](#import-into-the-gallery)
 - choose infrared or an RF extender for each device, and change the RF channel
 - copy devices from a `.ccf` file
 - open a raw backup (`.bin`) of a Pronto NG remote as a new `.pcf` configuration, with [some limits](Connect-a-Remote#open-the-backup)
@@ -139,6 +140,35 @@ Choose a set at the top of the **Gallery** pane. A search looks in all sets, for
 The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them.
 
 The Philips sets hold the artwork of the Philips editors. A button from **Clear buttons** in Philips Wallpapers shows only its label, so you can put it on a picture.
+
+### Import into the gallery
+
+**File › Import Gallery…** takes one file:
+
+- a gallery file (`.json`)
+- a PNG or BMP image
+- a layout (`.ccf` or `.pcf`) for a Classic or Pronto NG remote. Each different button or frame with an image becomes an item, without its actions. The layout does not change
+- a ZIP file with images and layouts of these kinds, also in its subfolders. It ignores all other files, also a ZIP file in the ZIP file
+
+**File › Import Gallery Folder…** takes the images and the layouts in a folder and its subfolders. It does not follow symbolic links.
+
+The category of an item is the name of its layout. For an image in a ZIP file or a folder, and for the only layout in a ZIP file, it is the name of the ZIP file or the folder. An item from a single image goes in **My items**.
+
+An item shows only when the open file is for the same kind of screen: 4 greys, 16 greys or colour. The items of a layout are for the screen of that layout. Images are for the screen of the open file.
+
+After the import, a message says what was added, and how many images and layouts were refused. A damaged file in a ZIP file or a folder does not stop the import.
+
+<details>
+<summary>Limits of the import</summary>
+
+- A ZIP file or a folder can have 10,000 files and folders at most.
+- Each image can have 8 MiB at most. A `.ccf` file can have 8 MiB at most.
+- The images and layouts of one ZIP file or folder can have 64 MiB together at most.
+- An image cannot be larger than the screen.
+- A pressed image cannot be larger than the normal image.
+- The gallery holds 10,000 items and 64 MiB at most. An import that exceeds one of these limits adds nothing.
+
+</details>
 
 ### ProntoNEO files (`.ncf`)
 
