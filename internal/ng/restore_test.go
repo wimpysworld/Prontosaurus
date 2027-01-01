@@ -30,6 +30,10 @@ type simRemote struct {
 	size    int    // Of the configuration. The remote is empty with 0.
 	start   uint32 // In the reply to 00.
 	build   string // The same.
+	loader  byte   // The same, the low byte of the version.
+	model   string
+	app     string
+	boot    string
 	opened  int
 	frames  [][]byte
 	parts   []string
@@ -105,10 +109,10 @@ func (s *simRemote) write(p []byte) error {
 	}
 	reply, known := map[string]string{
 		"DUMMY\n\r\n": "NAK\n\r",
-		"GBOV\r\n":    "ACK\n\rBoot V4.31 OEM 35243\n\r",
-		"GPID\r\n":    "ACK\n\rRU980\n\r",
+		"GBOV\r\n":    "ACK\n\r" + s.boot + " OEM 35243\n\r",
+		"GPID\r\n":    "ACK\n\r" + s.model + "\n\r",
 		"GBLV\r\n":    "ACK\n\r5 \n\r",
-		"GAPV\r\n":    "ACK\n\rApp. 3.8.17\n\r",
+		"GAPV\r\n":    "ACK\n\r" + s.app + "\n\r",
 		"GVCF\r\n":    fmt.Sprintf("ACK\n\rCF_Location %d\n\rCurrent_CF_Size %d\n\rCF_MaximumSize 29491144\n\r", location, s.size),
 		"PARK UP\r\n": "ACK\n\r",
 		"PARK DN\r\n": "ACK\n\r",
@@ -151,7 +155,8 @@ func (s *simRemote) frame(p []byte) {
 	}
 	switch number {
 	case 0x00:
-		hello := []byte("\x00\xaf\x01\x00\x00\x06M32C83\x1a" + s.build)
+		hello := append([]byte{0, s.loader, 1, 0, 0}, "\x06M32C83"...)
+		hello = append(append(hello, byte(len(s.build))), s.build...) //nolint:gosec // A short name.
 		hello = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(hello, s.start), 0x1d00000)
 		s.parts = []string{simFrame(0, string(hello))}
 	case 0x0e: // It erases complete units of 128 KB.
@@ -216,13 +221,19 @@ func colourFile(size int, seed byte) []byte {
 // newSim returns a remote with a configuration of this size, or an empty one. Old
 // zeros follow it, as an older and larger configuration can leave them.
 func newSim(t *testing.T, size int) *simRemote {
-	s := &simRemote{t: t, flash: make([]byte, 0x100000), size: size, start: simStart, build: "RU980 Mar  6 2007 17:35:25"}
+	s := &simRemote{t: t, flash: make([]byte, 0x100000), size: size, start: simStart}
+	s.is("RU980", "App. 3.8.17", "Boot V4.31", 0xaf, "RU980 Mar  6 2007 17:35:25")
 	if size > 0 {
 		unit := (size + 0x1ffff) &^ 0x1ffff
 		copy(s.flash, bytes.Repeat([]byte{0xff}, unit))
 		copy(s.flash, colourFile(size, 0x5a))
 	}
 	return s
+}
+
+// is makes the remote another one. The replies come from the original firmware.
+func (s *simRemote) is(model, app, boot string, loader byte, build string) {
+	s.model, s.app, s.boot, s.loader, s.build = model, app, boot, loader, build
 }
 
 func (s *simRemote) count(number byte) int {
@@ -265,7 +276,13 @@ func TestRestoreRefusesBeforeErase(t *testing.T) {
 		"boot loader":      {data: good, path: "old.bin", change: func(s *simRemote) { s.start = 0 }},
 		"empty, in loader": {data: good, path: "old.bin", change: func(s *simRemote) { s.start, s.size = 0, 0 }},
 		"another build":    {data: good, path: "old.bin", change: func(s *simRemote) { s.build = "RU990 Mar  6 2007 17:35:25" }},
-		"another address":  {data: good, path: "old.bin", change: func(s *simRemote) { s.start = 0x1000000 }},
+		"RU980 in a TSU7000": {data: good, path: "old.bin", change: func(s *simRemote) {
+			s.is("TSU7000", "App. 3.8.17", "Boot V4.31", 0xaf, "RU980 Mar  6 2007 17:35:25")
+		}},
+		"older boot loader": {data: good, path: "old.bin", change: func(s *simRemote) {
+			s.is("TSU7000", "App. 3.8.17", "Boot V4.30", 0xae, "TSU7000 May 12 2006 13:35:49")
+		}},
+		"another address": {data: good, path: "old.bin", change: func(s *simRemote) { s.start = 0x1000000 }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSim(t, 12000)
@@ -353,6 +370,40 @@ func TestRestoreSendsOnlyKnownFrames(t *testing.T) {
 			if want := simStart + max(test.old, len(data)+4); erased != want {
 				t.Errorf("the erase ends at %#x, not at %#x", erased, want)
 			}
+		})
+	}
+}
+
+// A TSU7000 keeps its boot loader when it gets a newer application. A refusal of
+// such a pair stops the owner, also when only Rescue can help.
+func TestRestoreTakesEachTSU7000(t *testing.T) {
+	for _, remote := range []struct {
+		app, boot string
+		loader    byte
+		build     string
+	}{
+		{"App. 3.8.11", "Boot V4.30", 0xae, "TSU7000 Jul 28 2005 16:18:26"},
+		{"App. 3.8.14", "Boot V4.30", 0xae, "TSU7000 Nov 14 2005 11:46:24"},
+		{"App. 3.8.16", "Boot V4.30", 0xae, "TSU7000 Jul 28 2005 16:18:26"},
+		{"App. 3.8.17", "Boot V4.31", 0xaf, "TSU7000 Mar  6 2007 17:24:33"},
+	} {
+		t.Run(remote.app, func(t *testing.T) {
+			s := newSim(t, 12000)
+			s.is("TSU7000", remote.app, remote.boot, remote.loader, remote.build)
+			data := colourFile(9000, 0)
+			if err := s.restore(t, data, filepath.Join(t.TempDir(), "old.bin")); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(s.flash[:len(data)], data) {
+				t.Error("the remote does not hold the data")
+			}
+			s.restart = time.Time{}
+			synctest.Test(t, func(t *testing.T) {
+				r, _ := s.open()
+				if err := r.Rescue(t.Context()); err != nil {
+					t.Errorf("the rescue failed: %v", err)
+				}
+			})
 		})
 	}
 }

@@ -40,14 +40,20 @@ var errTwo = errors.New("two remotes of the same kind are connected")
 // restorable names the remotes that Restore over USB accepts.
 func restorable() string {
 	var all []string
-	for _, r := range ng.Restorables() {
+	known := ng.Restorables() // The entries of a model follow each other.
+	for i := 0; i < len(known); {
+		first := known[i]
+		var versions []string
+		for ; i < len(known) && known[i].Model == first.Model && known[i].Boot == first.Boot; i++ {
+			versions = append(versions, known[i].Firmware)
+		}
 		article := "an " // For an RU model.
-		if strings.HasPrefix(r.Model, "TSU") {
+		if strings.HasPrefix(first.Model, "TSU") {
 			article = "a "
 		}
-		one := article + r.Model + " with " + r.Firmware
-		if r.Boot != "" { // A grey remote tells no version of its boot loader.
-			one += " and " + r.Boot
+		one := article + first.Model + " with " + orList(versions)
+		if first.Boot != "" { // A grey remote tells no version of its boot loader.
+			one += " and " + first.Boot
 		}
 		all = append(all, one)
 	}
@@ -60,7 +66,16 @@ func usbWrites() string {
 	for _, r := range ng.Restorables() {
 		all = append(all, r.Model)
 	}
-	return strings.Join(all, " or ")
+	return orList(slices.Compact(all))
+}
+
+// orList joins one or more words, for example "a, b or c".
+func orList(all []string) string {
+	last := len(all) - 1
+	if last == 0 {
+		return all[0]
+	}
+	return strings.Join(all[:last], ", ") + " or " + all[last]
 }
 
 // modelError tells that the file is for another model than the connected remote.

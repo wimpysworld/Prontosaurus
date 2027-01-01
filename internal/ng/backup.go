@@ -336,24 +336,25 @@ func (r *Remote) request(ctx context.Context, c command, limit time.Duration) (s
 
 // loaderInfo is what a loader reports about the firmware and its flash.
 type loaderInfo struct {
+	loader      uint32
 	build       string
 	start, size uint32
 }
 
 // contact sends the first frame and checks who answers. The information is empty
 // when the reply has an unknown form.
-func (r *Remote) contact(ctx context.Context, loader uint32) (loaderInfo, error) {
+func (r *Remote) contact(ctx context.Context, loaders ...uint32) (loaderInfo, error) {
 	data, err := r.exchange(ctx, frameContact, nil)
 	if err != nil {
 		return loaderInfo{}, err
 	}
-	return r.answered(data, loader)
+	return r.answered(data, loaders...)
 }
 
-// answered checks the reply to frameContact.
-func (r *Remote) answered(data []byte, loader uint32) (loaderInfo, error) {
+// answered checks the reply to frameContact. The version must be one of loaders.
+func (r *Remote) answered(data []byte, loaders ...uint32) (loaderInfo, error) {
 	r.log.Add("frame %02X gives %d bytes", frameContact, len(data))
-	if len(data) < 5 || data[0] != 0 || binary.LittleEndian.Uint32(data[1:]) != loader {
+	if len(data) < 5 || data[0] != 0 || !slices.Contains(loaders, binary.LittleEndian.Uint32(data[1:])) {
 		return loaderInfo{}, errors.New("the status or the version of the loader is not the known one")
 	}
 	// The start and the size of the flash follow the names of the processor and of
@@ -367,7 +368,7 @@ func (r *Remote) answered(data []byte, loader uint32) (loaderInfo, error) {
 	}
 	var found loaderInfo
 	if len(data) == at+8 && name > 0 {
-		found = loaderInfo{string(data[name:at]), binary.LittleEndian.Uint32(data[at:]), binary.LittleEndian.Uint32(data[at+4:])}
+		found = loaderInfo{binary.LittleEndian.Uint32(data[1:]), string(data[name:at]), binary.LittleEndian.Uint32(data[at:]), binary.LittleEndian.Uint32(data[at+4:])}
 	}
 	if r.family == Grey && found.start != greyStart {
 		return loaderInfo{}, errors.New("the flash of the remote does not start at the known address")
