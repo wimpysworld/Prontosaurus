@@ -139,7 +139,7 @@ The category of an item is the name of its layout. For an image in a ZIP file or
 
 An item shows only when the open file is for the same kind of screen: 4 greys, 16 greys or colour. The items of a layout are for the screen of that layout. Images are for the screen of the open file.
 
-After the import, a message gives the number of new items and of refused images and layouts. A damaged file in a ZIP file or a folder does not stop the import.
+After the import, a message says what was added, and how many images and layouts were refused. A damaged file in a ZIP file or a folder does not stop the import.
 
 <details>
 <summary>Limits of the import</summary>

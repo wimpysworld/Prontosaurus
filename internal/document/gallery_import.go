@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +31,7 @@ type GalleryImport struct {
 	images, layouts int    // How many were refused.
 	first           string // Why the first one was refused.
 	size            int    // The bytes read from a ZIP file or a folder.
-	held            int    // The bytes of the images in Items.
+	held            int    // The bytes of the images in a gallery file.
 	single          bool   // The ZIP file has one layout, often with a name such as "gallery".
 	seen            map[itemKey]bool
 }
@@ -261,8 +262,10 @@ func (r *GalleryImport) add(i gallery.Item, name string) error {
 	if len(r.Items) == gallery.MaxItems {
 		return fmt.Errorf("it has more than %d different images, and the gallery cannot hold more items. Nothing was added", gallery.MaxItems)
 	}
-	if r.held += len(i.Normal) + len(i.Pressed); r.held > gallery.MaxFile {
-		return fmt.Errorf("its images need more than %d MiB, and the gallery cannot hold more. Nothing was added", gallery.MaxFile>>20)
+	// A gallery file holds images as base64 text.
+	r.held += base64.StdEncoding.EncodedLen(len(i.Normal)) + base64.StdEncoding.EncodedLen(len(i.Pressed))
+	if r.held > gallery.MaxFile {
+		return fmt.Errorf("its images need more than %d MiB in the gallery file, and the gallery cannot hold more. Nothing was added", gallery.MaxFile>>20)
 	}
 	if r.seen == nil {
 		r.seen = map[itemKey]bool{}
