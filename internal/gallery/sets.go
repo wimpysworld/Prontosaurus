@@ -18,7 +18,10 @@ type Set struct {
 
 // Fits reports whether the set is for a remote with the screen.
 func (s *Set) Fits(screen Screen, classic bool) bool {
-	return s.Screen == "" && screen.Known() || s.Screen == screen && s.Classic == classic
+	if s.Screen == "" {
+		return screen.Known()
+	}
+	return s.Screen == screen && s.Classic == classic
 }
 
 //go:embed philips/sets.zip

@@ -254,7 +254,8 @@ func (v *tiles) update(screen gallery.Screen, classic bool, query string) {
 		}
 	}
 	v.names = append(v.names, mine)
-	if !slices.Contains(v.names, v.from) {
+	// Without a file, there is only mine, and that is not a choice of the person.
+	if !v.view.screen.Known() || !slices.Contains(v.names, v.from) {
 		v.from = v.names[0]
 	}
 	if now := (view{screen, classic, v.from, query}); now != v.view {
