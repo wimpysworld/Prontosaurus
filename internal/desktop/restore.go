@@ -583,15 +583,16 @@ func rescueOutcome(d ng.Device, again, backup string, err error) linkOutcome {
 // buildRestore shows the first step of Restore or Write over USB: the warning and
 // the file.
 func (v *link) buildRestore(a *guigui.ChildAdder, text linkText) {
-	work, first := "restore", ""
+	work, first, tested := "restore", "", "It is experimental, and nobody has tested it with a real remote yet."
 	if v.made != "" {
 		work, first = "write", " As your first write, restore a backup of this remote."
+		tested = "It has worked with a real RU980, and a TSU7000 is the same device. Nobody has tested it with a real RU960 yet."
 	}
 	battery := " Charge the battery first, and leave it in until the end."
 	if d := v.remote(); d != nil && d.Family == ng.Grey && v.unread == "" {
 		battery = " Continue only with a well charged battery, and leave it in until the end. A loss of power during the erase, which takes about one second, can leave this grey remote unable to start. Philips then advises its firmware updater for Windows. We have not tested that."
 	}
-	v.tell(a, 1, "This replaces the whole configuration in the remote.", "It is experimental, and no real Pronto NG has passed a test. A "+work+" that fails can leave the remote without a usable configuration."+first+battery)
+	v.tell(a, 1, "This replaces the whole configuration in the remote.", tested+" A "+work+" that fails can leave the remote without a usable configuration."+first+battery)
 	text(&v.models, document.Capital(work)+" over USB accepts only "+restorable()+" now.", theme.subtle, smallText, false)
 	text(&v.label, "File", theme.subtle, 1, false)
 	v.label.SetVerticalAlign(bw.VerticalAlignMiddle)
