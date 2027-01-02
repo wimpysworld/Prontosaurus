@@ -301,7 +301,9 @@ func (r *Remote) park(ctx context.Context, c command) error {
 			}
 		}
 		reply, err := r.request(ctx, c, parkTime)
-		if errors.Is(err, ErrNoAnswer) { // The remote can still hold the command.
+		// The remote can still hold the command. Or it did not take the command,
+		// because its USB buffers are full, and a new connection ends that too.
+		if errors.Is(err, ErrNoAnswer) {
 			return fmt.Errorf("%w: %w", ErrCable, err)
 		}
 		if err != nil {
