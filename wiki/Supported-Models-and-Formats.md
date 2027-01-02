@@ -53,8 +53,6 @@ The window draws the text of a page with the Philips screen font of the remote, 
 - The **Label** field shows the letter that the file has for the symbol. A Professional file keeps a symbol apart from the text, so the field does not show it.
 - A Professional file can name another font. Its text has the Philips font here, so its place and width on the remote can differ.
 
-![The gallery beside a layout for an RU940, in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
-
 ### Classic files (`.ccf`)
 
 You can also:
@@ -108,6 +106,8 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 </details>
 
 ### Gallery
+
+![The gallery beside a layout for an RU940, in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
 
 Choose a set at the top of the **Gallery** pane. A search looks in all sets, for the name of an item, a category or a set.
 
