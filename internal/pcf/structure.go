@@ -162,17 +162,8 @@ func (f *File) newPage(name []byte) *Page {
 	return p
 }
 
-// CannotAddDevice says in one sentence why AddDevice cannot add a device, or
-// returns an empty string.
-func (f *File) CannotAddDevice() string {
-	if f.ipronto() {
-		return "Prontosaurus does not know the code settings of a new iPronto device. Duplicate a device in place of this."
-	}
-	return ""
-}
-
 // AddDevice adds a device with the keys of a real one and with one page, at the
-// end of the main chain. The caller first checks CannotAddDevice.
+// end of the main chain.
 func (f *File) AddDevice(name []byte) (*Device, []func()) {
 	if f.neo() {
 		return f.addNEODevice(name)

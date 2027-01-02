@@ -186,12 +186,11 @@ You can also list, search and export infrared codes.
 
 ### iPronto files (`.icf`)
 
-You can also hide devices. To add a device, duplicate one that is in the file.
+You can also hide devices.
 
 <details>
 <summary>Limits of iPronto files</summary>
 
-- A new device is not possible: "Prontosaurus does not know the code settings of a new iPronto device. Duplicate a device in place of this."
 - You cannot delete the device that the programme guide uses to change the channel.
 - You cannot delete the only page of a device.
 - You cannot add macro groups, hide pages or align text.

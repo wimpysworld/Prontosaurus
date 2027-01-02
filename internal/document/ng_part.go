@@ -101,9 +101,7 @@ func (f *ng) rights(p Part) Rights {
 }
 
 func (f *ng) adds(p Part) (kinds []PartKind, names []string) {
-	if f.file.CannotAddDevice() == "" {
-		kinds, names = append(kinds, PartDevice), append(names, "Device")
-	}
+	kinds, names = append(kinds, PartDevice), append(names, "Device")
 	if !p.Device.IsZero() {
 		kinds, names = append(kinds, PartPanel), append(names, "Page")
 	}

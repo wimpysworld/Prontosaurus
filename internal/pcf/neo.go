@@ -451,9 +451,16 @@ const maxComment = 256
 
 var oneComment = regexp.MustCompile(`^\s*<!--[^<>]*-->\s*$`)
 
+// iprontoSettings are the code set, the type and the brand that iProntoEdit gives a
+// device before a person selects others.
+const iprontoSettings = `
+				<udp_rcscodesetid>2328</udp_rcscodesetid>
+				<udp_rcsdeviceid>d</udp_rcsdeviceid>
+				<udp_rcsbrandid>15b</udp_rcsbrandid>`
+
 // neoParts returns the text that an added part starts from. A new device has the
-// keys of the start device, because they depend on the remote. An iPronto file has
-// no text for a new device.
+// keys of the start device, because they depend on the remote. On an iPronto, most
+// devices have no keys.
 func (f *File) neoParts() string {
 	if f.ipronto() {
 		const place = `
@@ -477,7 +484,19 @@ func (f *File) neoParts() string {
 			</item><page id="0">
 				<type>4101</type>
 				<name id="0"/>
-			</page></Parts>`)
+			</page><extdata id="0">` + iprontoSettings + `
+			</extdata><module id="0">
+				<type>8008</type>
+				<position_x>0</position_x>
+				<position_y>0</position_y>
+				<dimension_width>582</dimension_width>
+				<dimension_height>468</dimension_height>
+				<name id="0"/>
+				<watchdevice>0</watchdevice>
+				<Hidden>false</Hidden>
+				<firstpage id="0"/>
+				<extdata id="0"/>
+			</module></Parts>`)
 	}
 	var b strings.Builder
 	b.WriteString(`<Parts><item id="0">
@@ -542,14 +561,18 @@ func neoKeyText(id, kind int, comment string, list int, firm bool, label int) st
 	return text + "\n\t\t\t</item>"
 }
 
-// addNEODevice is AddDevice for the dialect. The new device has no settings,
-// because its code database is not known.
+// addNEODevice is AddDevice for the dialect. A new device of a ProntoNEO has no
+// settings, because its code database is not known.
 func (f *File) addNEODevice(name []byte) (*Device, []func()) {
 	read := &decoder{variant: f.Variant}
 	p := f.newPage([]byte("New page"))
 	d := fresh[Device](f.parts.Child("module"), nil)
 	d.Name.Target, d.FirstPage.Target = newText(name), p
 	added := &File{Pages: []*Page{p}, Devices: []*Device{d}}
+	if e := f.parts.Child("extdata"); e != nil {
+		d.Settings.Target = fresh[Settings](e, nil)
+		added.Settings = []*Settings{d.Settings.Target}
+	}
 	for _, e := range f.parts.Children {
 		if !isNEOKey(e) {
 			continue
@@ -652,7 +675,7 @@ func newNEO(typ string) ([]byte, error) {
 }
 
 // newIPronto returns the empty configuration of the vendor editor and one more
-// device, which the user can duplicate, because AddDevice cannot make one.
+// device.
 func newIPronto() ([]byte, error) {
 	var b strings.Builder
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ConfigurationFile>\n\t\t<Bitmaps>\n\t\t</Bitmaps>\n\n<!--  Start of Module -->\n")
@@ -684,7 +707,6 @@ func newIPronto() ([]byte, error) {
 		{"8004", "", "\n\t\t\t\t<next id=\"2\"/>" + refs},
 		{"8008", "\n\t\t\t\t<watchdevice>0</watchdevice>\n\t\t\t\t<Hidden>false</Hidden>", ""},
 	} {
-		// The settings are those of the vendor editor for a device without codes.
 		fmt.Fprintf(&b, `		<Pages>
 			<page id="%d">
 				<type>4101</type>
@@ -692,10 +714,7 @@ func newIPronto() ([]byte, error) {
 			</page>
 		</Pages>
 		<ExtendedData>
-			<extdata id="%[1]d">
-				<udp_rcscodesetid>2328</udp_rcscodesetid>
-				<udp_rcsdeviceid>d</udp_rcsdeviceid>
-				<udp_rcsbrandid>15b</udp_rcsbrandid>
+			<extdata id="%[1]d">`+iprontoSettings+`
 			</extdata>
 		</ExtendedData>
 		<Modules>
