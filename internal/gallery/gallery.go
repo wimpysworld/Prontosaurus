@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"image/png"
 	"io/fs"
 	"os"
@@ -23,7 +24,22 @@ const (
 	FourGreys    Screen = "4 greys"
 	SixteenGreys Screen = "16 greys"
 	Colour       Screen = "colour"
+	NEO          Screen = "4 greys and 100 × 129 pixels"
+	IPronto      Screen = "24-bit colour"
+	Wall         Screen = "colour and 320 × 240 pixels"
+	Large        Screen = "colour and 640 × 480 pixels"
 )
+
+// limits holds the size of the largest page of each screen. A page image of the
+// iPronto editor has one more pixel.
+var limits = map[Screen]image.Point{
+	FourGreys: {240, 220}, SixteenGreys: {240, 320}, Colour: {240, 320},
+	NEO: {100, 129}, IPronto: {629, 468}, Wall: {320, 240}, Large: {640, 480},
+}
+
+// Limit returns the size of the largest image that a person can add for the
+// screen, or a zero point for an unknown one.
+func (s Screen) Limit() image.Point { return limits[s] }
 
 // Look holds the colours of one state, as red, green and blue.
 type Look struct{ Ink, Background [3]uint8 }
@@ -45,8 +61,8 @@ type Item struct {
 const (
 	MaxFile  = 64 << 20
 	MaxItems = 10000
-	// The largest screen of a remote.
-	maxWidth, maxHeight = 240, 320
+	// The largest image of a control in a file of any remote.
+	maxWidth, maxHeight = 640, 640
 )
 
 // Load reads a gallery file, which can come from another person. A missing file
@@ -132,7 +148,7 @@ func decode(data []byte) ([]Item, error) {
 }
 
 // Known reports whether items can be for the screen.
-func (s Screen) Known() bool { return s == FourGreys || s == SixteenGreys || s == Colour }
+func (s Screen) Known() bool { return s.Limit() != image.Point{} }
 
 // Check returns why a gallery file cannot hold the item, or nil.
 func (i *Item) Check() error {

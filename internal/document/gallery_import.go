@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wimpysworld/Prontosaurus/internal/gallery"
@@ -57,7 +58,7 @@ func ImportItems(file string, s gallery.Screen) (GalleryImport, error) {
 		r.Items[0], err = ImageItem(file, s)
 	case ".zip":
 		return importZIP(file, s)
-	case ".ccf", ".pcf":
+	case ".ccf", ".pcf", ".ncf", ".icf", ".xcf":
 		c, err := Load(file)
 		if err != nil {
 			return r, err
@@ -147,8 +148,7 @@ func stem(name string) string {
 }
 
 func isLayout(name string) bool {
-	ext := strings.ToLower(path.Ext(name))
-	return ext == ".ccf" || ext == ".pcf"
+	return slices.Contains([]string{".ccf", ".pcf", ".ncf", ".icf", ".xcf"}, strings.ToLower(path.Ext(name)))
 }
 
 // addFile reads an image or a layout that can come from another person, and

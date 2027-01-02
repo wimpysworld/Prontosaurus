@@ -61,11 +61,13 @@ In each kind of file, except a TSU9200 project, you can:
 - add, copy, paste, reorder and delete parts, such as pages and buttons
 - change the actions of buttons and hard keys
 - copy devices from another file with **File › Merge Devices from File…**, after a list of what comes across and what stays behind. For Professional files from version 5.0, you copy activities with **File › Merge Activities from File…**
+- use the gallery of ready-made buttons, frames and symbols, and keep your own in it. See [Gallery](#gallery)
+- import items into the gallery with **File › Import Gallery…** and **File › Import Gallery Folder…**. See [Import into the gallery](#import-into-the-gallery)
 - undo each edit
 
 In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets the size of its button or frame on the screen.
 
-A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws the text of `.ccf`, `.pcf`, `.ncf` and `.icf` pages with the Philips screen font, so you also see the symbols of the remote. Text on a Professional page has a substitute font, so its place and width on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
+A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols. A Professional file can name another font. Its text then has the Philips font here, so its place and width on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
 
 ![The same button in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
 
@@ -76,8 +78,6 @@ You can also:
 - add macro groups and hide panels
 - add, change and delete timers
 - list, search and change infrared codes, and import and export them as CSV files
-- use the gallery of ready-made buttons, frames and symbols, and keep your own in it. See [Gallery](#gallery)
-- import items into the gallery with **File › Import Gallery…** and **File › Import Gallery Folder…**. See [Import into the gallery](#import-into-the-gallery)
 - change the settings and the write protection
 - in a colour file, choose infrared or an RF extender for each device, and change the RF channel
 
@@ -102,7 +102,6 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - hide devices and pages, and align text
 - add, change and delete one timer
 - list, search and change infrared codes, and import and export them as CSV files
-- use the [gallery](#gallery), and [import items into it](#import-into-the-gallery)
 - choose infrared or an RF extender for each device, and change the RF channel
 - copy devices from a `.ccf` file
 - open a raw backup (`.bin`) of a Pronto NG remote as a new `.pcf` configuration, with [some limits](Connect-a-Remote#open-the-backup)
@@ -130,14 +129,14 @@ Choose a set at the top of the **Gallery** pane. A search looks in all sets, for
 
 | Set | Remotes |
 |---|---|
-| Prontosaurus | Classic and Pronto NG |
+| Prontosaurus | All models that you can edit |
 | Philips Default | Classic with 4 greys |
 | Philips Smooth, Violet, Tubes | Classic with a colour screen |
 | Philips Default | Pronto NG with 16 greys |
-| Philips Default, Fancy, Chrome, Candy, Wood and Leather, Mercury, Pyro, Pearl and Fuzzy, Icons, Wallpapers | Pronto NG with a colour screen |
+| Philips Default, Fancy, Chrome, Candy, Wood and Leather, Mercury, Pyro, Pearl and Fuzzy, Icons, Wallpapers | Pronto NG with a colour screen, and a Professional remote with a page of 240 × 320 pixels |
 | My items | The items that you add or import |
 
-The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them.
+The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. A ProntoNEO page holds only buttons, so its set has no group boxes, dividers, title bar or captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them.
 
 The Philips sets hold the artwork of the Philips editors. A button from **Clear buttons** in Philips Wallpapers shows only its label, so you can put it on a picture.
 
@@ -147,14 +146,14 @@ The Philips sets hold the artwork of the Philips editors. A button from **Clear 
 
 - a gallery file (`.json`)
 - a PNG or BMP image
-- a layout (`.ccf` or `.pcf`) for a Classic or Pronto NG remote. Each different button or frame with an image becomes an item, without its actions. The layout does not change
+- a layout (`.ccf`, `.pcf`, `.ncf`, `.icf` or `.xcf`). Each different button or frame with an image becomes an item, without its actions. The layout does not change
 - a ZIP file with images and layouts of these kinds, also in its subfolders. It ignores all other files, also a ZIP file in the ZIP file
 
 **File › Import Gallery Folder…** takes the images and the layouts in a folder and its subfolders. It does not follow symbolic links.
 
 The category of an item is the name of its layout. For an image in a ZIP file or a folder, and for the only layout in a ZIP file, it is the name of the ZIP file or the folder. An item from a single image goes in **My items**.
 
-An item shows only when the open file is for the same kind of screen: 4 greys, 16 greys or colour. The items of a layout are for the screen of that layout. Images are for the screen of the open file.
+An item shows only when the open file is for the same kind of screen. The kinds are 4 greys, 16 greys, colour, ProntoNEO, iPronto, and Professional with 320 × 240 or 640 × 480 pixels. The items of a layout are for the screen of that layout. Images are for the screen of the open file.
 
 After the import, a message says what was added, and how many images and layouts were refused. A damaged file in a ZIP file or a folder does not stop the import.
 
@@ -164,7 +163,7 @@ After the import, a message says what was added, and how many images and layouts
 - A ZIP file or a folder can have 10,000 files and folders at most.
 - Each image can have 8 MiB at most. A `.ccf` file can have 8 MiB at most.
 - The images and layouts of one ZIP file or folder can have 64 MiB together at most.
-- An image cannot be larger than the screen.
+- A single image cannot be larger than the screen. An image in a layout can have 640 × 640 pixels at most.
 - A pressed image cannot be larger than the normal image.
 - The gallery holds 10,000 items and 64 MiB at most. An import that exceeds one of these limits adds nothing.
 

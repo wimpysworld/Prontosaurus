@@ -134,7 +134,7 @@ To build it yourself, see [Development](#development).
 - It cannot change a TSU9200 project.
 - It cannot change a file for one model into a file for another model.
 - It writes no new infrared codes in ProntoNEO, iPronto and Professional files.
-- It adds no timers to ProntoNEO, iPronto and Professional files, and its gallery is empty for them.
+- It adds no timers to ProntoNEO, iPronto and Professional files.
 - It cannot merge files for different kinds of remote. The exception is a `.ccf` file into a `.pcf` file.
 
 ## Documentation

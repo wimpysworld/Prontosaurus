@@ -51,9 +51,16 @@ func (f *ng) pro41Size() pcf.Size {
 	return pcf.Size{Width: 640, Height: 480}
 }
 
-func (f *ng) pro41Screen() gallery.Screen {
-	size := f.pro41Size()
-	return gallery.Screen(fmt.Sprintf("%d × %d pixels, colour", size.Width, size.Height))
+// professionalScreen returns the screen of a Professional remote. The smallest one
+// equals that of a Pronto NG, and the TSW9500 has the one of 320 pixels.
+func professionalScreen(width int) gallery.Screen {
+	switch width {
+	case 240:
+		return gallery.Colour
+	case 320:
+		return gallery.Wall
+	}
+	return gallery.Large
 }
 
 // backlight is a key of the files that the key map of no Professional remote has.
@@ -72,7 +79,8 @@ func (f *ng) pro41Facts() string {
 		keys[k.KeyID.Value] = true
 	}
 	delete(keys, backlight)
-	return string(f.pro41Screen()) + ", " + count(len(keys), "hard key")
+	size := f.pro41Size()
+	return fmt.Sprintf("%d × %d pixels, colour, %s", size.Width, size.Height, count(len(keys), "hard key"))
 }
 
 // specialJumps holds the words for each SPECIALACTION of real files.

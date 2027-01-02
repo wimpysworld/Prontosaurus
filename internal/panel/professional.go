@@ -152,12 +152,12 @@ func DrawProfessional(a *xcf.Activity, controls []Control, pressed func(i int) b
 			draw.Draw(clip, c.Visible, image.NewUniform(solid(background)), image.Point{}, draw.Src)
 		}
 		label := l.Label.Text.Value
-		if l.Label.UsesSymbol.Value { // Only the font of the remote has the picture.
-			label = strings.Map(func(rune) rune { return '\uffff' }, strings.TrimSpace(l.Label.Symbol.Value))
+		if l.Label.UsesSymbol.Value {
+			label = strings.TrimSpace(l.Label.Symbol.Value)
 		}
 		if label != "" {
 			vertical, horizontal, _ := strings.Cut(l.Label.Alignment.Value, " ")
-			text.draw(clip, c.Bounds, label, letterSize(l.Label.FontSize.Value), solid(l.Label.Color.Value), side(horizontal), side(vertical))
+			text.draw(clip, c.Bounds, label, LetterSize(l.Label.FontSize.Value), solid(l.Label.Color.Value), side(horizontal), side(vertical))
 		}
 	}
 	return screen
@@ -165,9 +165,9 @@ func DrawProfessional(a *xcf.Activity, controls []Control, pressed func(i int) b
 
 func solid(c xcf.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
 
-// letterSize returns the height of the letters. The vendor editor draws the size
+// LetterSize returns the height of the letters. The vendor editor draws the size
 // 0 at 8, and 255 is its largest one.
-func letterSize(stored int) int {
+func LetterSize(stored int) int {
 	if stored <= 0 {
 		return 8
 	}
@@ -180,6 +180,16 @@ func stretch(dst draw.Image, place image.Rectangle, img image.Image) {
 		return
 	}
 	scale.ApproxBiLinear.Scale(dst, place, img, img.Bounds(), draw.Over, nil)
+}
+
+// Resize returns an image in the size of its control, as a remote shows it.
+func Resize(img image.Image, size image.Point) image.Image {
+	if size == img.Bounds().Size() || size.X < 1 || size.Y < 1 {
+		return img
+	}
+	resized := image.NewRGBA(image.Rectangle{Max: size})
+	stretch(resized, resized.Rect, img)
+	return resized
 }
 
 // ProfessionalPicture reads an image of a Professional file.

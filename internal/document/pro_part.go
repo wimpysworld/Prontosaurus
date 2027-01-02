@@ -21,8 +21,13 @@ func (f *professional) nameIn(record ID) *xcf.Value[string] {
 	return &lookIn(record).Label.Text
 }
 
+// rename also puts the new label in the place of a symbol.
 func (f *professional) rename(record ID, name string) (changes, error) {
-	return f.checked(replace(&f.nameIn(record).Value, name))
+	undo := replace(&f.nameIn(record).Value, name)
+	if l := lookIn(record); l != nil && l.Label.UsesSymbol.Value && name != "" {
+		undo = append(undo, replace(&l.Label.UsesSymbol.Value, false)...)
+	}
+	return f.checked(undo)
 }
 
 // renameKey changes the label of the firm key with the same number.

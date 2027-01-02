@@ -1,6 +1,7 @@
 package panel
 
 import (
+	_ "embed"
 	"image"
 	"image/color"
 	"image/draw"
@@ -8,29 +9,32 @@ import (
 	"sync"
 
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 )
 
-// dpi makes the labels as wide as the font of the remote on average.
-const dpi = 100
+// dpi is the density that the Philips editors draw with.
+const dpi = 96
 
-// labelFont is for the sizes and the models that the Philips screen font lacks.
+// maestro is the font of the Professional remotes. The other ones use it for the
+// sizes that their own font lacks.
+//
+//go:embed philips/ProntoMaestro.ttf
+var maestro []byte
+
 var labelFont = sync.OnceValue(func() *opentype.Font {
-	f, err := opentype.Parse(gobold.TTF)
+	f, err := opentype.Parse(maestro)
 	if err != nil {
 		panic(err) // The font is part of the program.
 	}
 	return f
 })
 
-// symbol replaces the characters that are pictures on the remote, such as a
-// clock or a sun, with the box for a missing letter. Latin-1 has unrelated
-// signs there.
+// symbol returns the place of a code of the Philips screen font in maestro. Most
+// codes after the ASCII letters are symbols, and Latin-1 has other signs there.
 func symbol(r rune) rune {
-	if r >= 0x80 && r < 0xc0 {
-		return '\uffff'
+	if r >= 0x7f && r <= 0xff {
+		return 0xf000 + r
 	}
 	return r
 }

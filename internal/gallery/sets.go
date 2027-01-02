@@ -12,8 +12,8 @@ import (
 type Set struct {
 	Name    string
 	Screen  Screen
-	Classic bool // For a Classic remote only.
-	Items   []Item
+	Classic bool          // For a Classic remote only.
+	Items   func() []Item // Always the same ones.
 }
 
 // Fits reports whether the set is for a remote with the screen.
@@ -64,10 +64,12 @@ func unpack(data []byte) ([]Set, error) {
 	sets := make([]Set, len(index))
 	for n, s := range index {
 		sets[n] = s.Set
+		var items []Item
 		for _, i := range s.Items {
 			i.Screen, i.Item.Normal, i.Item.Pressed = s.Screen, files[i.Normal], files[i.Pressed]
-			sets[n].Items = append(sets[n].Items, i.Item)
+			items = append(items, i.Item)
 		}
+		sets[n].Items = func() []Item { return items }
 	}
 	return sets, nil
 }
