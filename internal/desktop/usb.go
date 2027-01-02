@@ -209,7 +209,8 @@ func usbOutcome(d ng.Device, backup bool, file string, id *ng.Identity, err erro
 	if backup && form == nil {
 		o.text = noBackup + " " + o.text // First, because a text can end with a colon.
 	}
-	if errors.Is(err, ng.ErrStopped) {
+	// ErrCable comes before the read mode, so the remote shows its normal screen already.
+	if errors.Is(err, ng.ErrStopped) && !errors.Is(err, ng.ErrCable) {
 		o.text += " The remote returns to its normal screen by itself. Wait until it does, for at least 10 seconds, before you try again."
 	}
 	return o
