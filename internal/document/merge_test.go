@@ -18,8 +18,8 @@ func TestMergeWithoutTarget(t *testing.T) {
 		links, left int
 	}{
 		{"../ccf/testdata/ru940-example.ccf", []string{"TV", "Macros"}, 1, 2},
-		// Two actions stay behind, and a button and a key share their list.
-		{"../pcf/testdata/ng-example.pcf", []string{"TV"}, 1, 4},
+		// A button and a key each have two actions that stay behind.
+		{"../pcf/testdata/ng-example.pcf", []string{"TV"}, 2, 4},
 		// The action that stays behind has a link that the model does not know.
 		{"../pcf/testdata/neo-example.ncf", []string{"Hi-fi"}, 2, 1},
 	} {
@@ -116,5 +116,50 @@ func TestMergeWithoutTarget(t *testing.T) {
 			d.Undo()
 			same("after the undo")
 		})
+	}
+}
+
+// Merge a Classic file where two buttons share a list into a Pronto NG file. It
+// catches a shared list in the result, which the Philips editor cannot convert.
+func TestMergeClassicSharedList(t *testing.T) {
+	from, err := Load("../ccf/testdata/ru940-example.ccf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv := from.format.(*classic).file.Header.FirstDevice
+	tv.Next.FirstPanel.Children[0].Button.Actions = tv.FirstPanel.Children[0].Button.Actions
+	c, err := Load("../pcf/testdata/ng-example.pcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Document
+	d.Open(c)
+	source, err := d.CanMerge(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MergeDevices(source, []ID{idOf(tv), idOf(tv.Next)}); err != nil {
+		t.Fatal(err)
+	}
+	seen, filled := map[any]bool{}, 0
+	for _, i := range d.format.(*ng).file.Items {
+		l := i.ActionList.Target
+		if l == nil {
+			continue
+		}
+		if seen[l] {
+			t.Errorf("the button %q shares its list", labelOf(i.Label))
+		}
+		seen[l] = true
+		for _, r := range l.Actions {
+			if seen[r.Target] {
+				t.Errorf("the button %q shares an action", labelOf(i.Label))
+			}
+			seen[r.Target] = true
+			filled++
+		}
+	}
+	if filled < 8 {
+		t.Errorf("the buttons have %d actions, and the merge added none", filled)
 	}
 }

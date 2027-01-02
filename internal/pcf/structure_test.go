@@ -118,6 +118,59 @@ func TestAddToGaps(t *testing.T) {
 	}
 }
 
+// TestEditSharedActions catches an edit that makes one more use of an action or of an
+// action list, because the Philips editor cannot convert such a file. It also
+// catches an action that a merge leaves out without a report for each control.
+func TestEditSharedActions(t *testing.T) {
+	// The button "Watch DVD" and a firm key share a list, which also gets a code. The
+	// button "Power" and a hard key share an action.
+	source := withXML(t, "testdata/ng-example.pcf", func(xml string) string {
+		return strings.NewReplacer(`<KeyActionList id="7"/>`, `<KeyActionList id="2"/>`, `<Action id="9"/>`, `<Action id="1"/>`,
+			"<Action id=\"7\"/>\n<Action id=\"6\"/>", "<Action id=\"7\"/>\n<Action id=\"6\"/>\n<Action id=\"9\"/>").Replace(xml)
+	})
+	uses := func(f *File) map[string]int {
+		n := map[string]int{}
+		for _, r := range f.listRefs() {
+			if r.Target != nil {
+				n[fmt.Sprint("list ", r.Target.ID)]++
+			}
+		}
+		for _, r := range f.actionRefs() {
+			n[fmt.Sprint("action ", r.Target.ID)]++
+		}
+		return n
+	}
+	before := uses(decoded(t, source))
+	if before["list 2"] != 2 || before["action 1"] != 2 {
+		t.Fatalf("the file has the uses %v, want a shared list 2 and a shared action 1", before)
+	}
+	for name, edit := range map[string]func(f *File){
+		"SetActions": func(f *File) {
+			r := &f.Keys[0].ActionList
+			f.SetActions(r, r.Target.Actions[1:])
+		},
+		"SetAction": func(f *File) {
+			f.SetAction(&f.Keys[0].ActionList, 1, Action{Kind: ActionDelay, Delay: Value[int]{Value: 500}})
+		},
+		"SetCode":    func(f *File) { f.SetCode(&f.Keys[0].ActionList, 4, "1 0", nil) },
+		"CopyDevice": func(f *File) { f.CopyDevice(f.Devices[2]) },
+		"MergeDevices": func(f *File) {
+			from := decoded(t, source)
+			if _, left, _, err := f.MergeDevices(from, from.Devices[2:3]); err != nil || len(left) != 4 {
+				t.Errorf("got the error %v and the entries %+v, want two entries for each control", err, left)
+			}
+		},
+	} {
+		f := decoded(t, source)
+		edit(f)
+		for record, n := range uses(decoded(t, encoded(t, f))) {
+			if n > max(1, before[record]) {
+				t.Errorf("%s: the %s has %d uses, and had %d", name, record, n, before[record])
+			}
+		}
+	}
+}
+
 // TestSharedPageChain catches a step that follows one long chain of pages again
 // for each device. That takes a time that grows with the square of the file size.
 func TestSharedPageChain(t *testing.T) {

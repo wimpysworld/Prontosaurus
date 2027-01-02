@@ -32,6 +32,8 @@ No vendor specification of the format is public. Each structure below follows re
 
 The bytes in the example `Code` are invented and are not a valid signal. The example has fewer keys for each device than the 17 that a real file has.
 
+No action and no action list of the example has two users. ProntoProEdit NG writes a shared record once for each user, all with the same id, and its converter then stops with an access violation. Real files can have shared records, and Prontosaurus keeps them, but an edit must not make new ones.
+
 # ProntoNEO reference example
 
 `neo-example.ncf` is test data for a ProntoNEO (NCF) configuration, with the comment `Type:002`, `Version:001.000`. `neo.py` writes it, and needs only the Python standard library:

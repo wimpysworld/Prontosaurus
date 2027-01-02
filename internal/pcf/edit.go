@@ -160,8 +160,9 @@ func (f *File) SetText(r *Ref[String], raw []byte) {
 }
 
 // SetActions changes the actions of one control, which r belongs to. When
-// another control uses the list, this one gets its own. In version 4.1, the first
-// action of a key also sets NoPunchThrough. The functions undo only that change.
+// another control uses the list, this one gets its own, with a copy of each
+// action that another list has. In version 4.1, the first action of a key also sets
+// NoPunchThrough. The functions undo only that change.
 func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) []func() {
 	had := r.Target != nil
 	switch {
@@ -170,7 +171,7 @@ func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) []func() {
 	case owned(f, f.listRefs(), r.Target):
 		r.Target.Actions = actions
 	default:
-		r.Target = &ActionList{Actions: actions}
+		r.Target = &ActionList{Actions: ownActions(f.usedActions(), actions)}
 	}
 	var undo []func()
 	if has := r.Target != nil; f.pro41() && has != had {
@@ -182,6 +183,14 @@ func (f *File) SetActions(r *Ref[ActionList], actions []Ref[Action]) []func() {
 		}
 	}
 	return undo
+}
+
+func (f *File) usedActions() map[*Action]bool {
+	used := map[*Action]bool{}
+	for _, r := range f.actionRefs() {
+		used[r.Target] = true
+	}
+	return used
 }
 
 // SetRadio changes the channel and the extender of devices that have the same
@@ -239,10 +248,12 @@ func (f *File) SetCode(r *Ref[ActionList], index int, code string, name []byte) 
 	var undo []func()
 	c := &copier{made: map[any]any{}}
 	if !owned(f, f.listRefs(), r.Target) {
+		used := f.usedActions()
 		change(&undo, r)
 		dup(c, r, nil)
+		r.Target.Actions = ownActions(used, r.Target.Actions)
 	}
-	if !owned(f, f.actionRefs(), old) { // The old list of a copy is a user too.
+	if !owned(f, f.actionRefs(), r.Target.Actions[index].Target) {
 		change(&undo, &r.Target.Actions)
 		r.Target.Actions = slices.Clone(r.Target.Actions)
 		dup(c, &r.Target.Actions[index], nil)

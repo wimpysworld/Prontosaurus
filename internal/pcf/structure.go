@@ -32,6 +32,7 @@ func grow[T any](undo *[]func(), list *[]T, more []T) {
 
 // include puts the new records at the end of the tables.
 func (f *File) include(undo *[]func(), added *File) {
+	Unshare(added.listRefs())
 	grow(undo, &f.Settings, added.Settings)
 	grow(undo, &f.Items, added.Items)
 	grow(undo, &f.Keys, added.Keys)
@@ -537,6 +538,43 @@ func (c *copier) key(k *Key) {
 	c.added.Keys = append(c.added.Keys, k)
 	dup(c, &k.Label, nil)
 	dup(c, &k.ActionList, c.list)
+}
+
+// maxUnshared limits the memory for a hostile file, where many controls share a
+// long list. Real files need far fewer copies.
+const maxUnshared = 100_000
+
+// Unshare gives each control with a new list its own list and its own actions. The
+// Philips editor writes a shared record once for each user, all with one id, and
+// its converter then stops. The lists must be new, because this changes them.
+func Unshare(lists []*Ref[ActionList]) {
+	seen, used, copies := map[*ActionList]bool{}, map[*Action]bool{}, 0
+	for _, r := range lists {
+		if r.Target == nil {
+			continue
+		}
+		if seen[r.Target] {
+			if copies += 1 + len(r.Target.Actions); copies > maxUnshared {
+				return
+			}
+			dup(&copier{made: map[any]any{}}, r, nil)
+		}
+		seen[r.Target] = true
+		r.Target.Actions = ownActions(used, r.Target.Actions)
+	}
+}
+
+// ownActions returns the actions with a copy of each one that is in used, and adds
+// them to used.
+func ownActions(used map[*Action]bool, actions []Ref[Action]) []Ref[Action] {
+	actions = slices.Clone(actions)
+	for n := range actions {
+		if r := &actions[n]; used[r.Target] {
+			dup(&copier{made: map[any]any{}}, r, nil)
+		}
+		used[actions[n].Target] = true
+	}
+	return actions
 }
 
 func (c *copier) settings(s *Settings) { c.added.Settings = append(c.added.Settings, s) }

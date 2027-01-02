@@ -296,9 +296,10 @@ func (m *importer) list(from *ccf.ActionList, to *pageList, place string) {
 	}
 }
 
-// actions fills the action lists. Controls that share a list still share it.
+// actions fills the action lists.
 func (m *importer) actions() {
 	made := map[*ccf.ActionList]*pcf.ActionList{}
+	var lists []*pageList
 	for _, l := range m.lists {
 		n := made[l.from]
 		if n == nil {
@@ -316,7 +317,9 @@ func (m *importer) actions() {
 		if len(n.Actions) > 0 || l.to.Target != nil { // A key without actions has no list.
 			l.to.Target = n
 		}
+		lists = append(lists, l.to)
 	}
+	pcf.Unshare(lists)
 }
 
 // action returns a new action, or says why the old one stays behind.
