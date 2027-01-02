@@ -108,6 +108,7 @@ type link struct {
 	earlier string    // The backup from before the first restore without a known result, or empty.
 	seek    *seeker   // The remote of the last restore. The work owns it while it runs.
 	since   time.Time // When the countdown before Clear Configuration started.
+	hears   bool      // The remote waits for the signal that it must learn.
 
 	log      *classic.Log // Of the last session. Nil before the first one.
 	saving   bool         // The file chooser for the log is open.
@@ -508,6 +509,8 @@ func (w *window) buildLink() {
 			w.startRestore()
 		case sendRescue:
 			w.startRescue()
+		case sendLearn:
+			w.startLearn()
 		default:
 			w.startSend()
 		}
@@ -595,6 +598,8 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		}
 	case v.send == sendRescue:
 		title, verb = "The remote does not start", "Clear Configuration"
+	case v.send == sendLearn:
+		title, verb = "Learn a code with a Pronto NG over USB", "Learn"
 	case v.backup && usbHere:
 		title, verb = "Back up a remote", "Back Up…"
 	case v.backup:
@@ -620,6 +625,9 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		case sendRaw:
 			program = "remote"
 			v.buildRestore(a, text)
+		case sendLearn:
+			program = "remote"
+			v.buildLearn(a, text)
 		default:
 			v.buildSend(a, text)
 		}
@@ -630,13 +638,13 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		text(&v.intro, "Connect the cable to the remote and turn the remote on. Close other programs that use the "+program+".", theme.ink, 1, false)
 		head := "Serial port"
 		switch {
-		case v.send == sendRaw:
+		case v.sendsUSB():
 			head = "USB remote"
 		case v.takesUSB():
 			head = "USB remote or serial port"
 		}
 		text(&v.head, head, theme.ink, 1, true)
-		if v.send != sendRaw {
+		if !v.sendsUSB() {
 			text(&v.label, "Port", theme.subtle, 1, false)
 		}
 		v.head.SetVerticalAlign(bw.VerticalAlignMiddle)
@@ -664,11 +672,15 @@ func (v *link) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		if v.accept.off = v.left() != 0; v.accept.off {
 			v.accept.hint = "Do the steps first, and wait until the countdown ends."
 		}
-	case v.send == sendRaw && v.remote() == nil:
+	case v.sendsUSB() && v.remote() == nil:
 		v.accept.off, v.accept.hint = true, "Choose a remote first."
 	case v.send == sendRaw && (v.data == nil || v.picking):
 		if v.accept.off, v.accept.hint = true, "Choose a file first."; v.made != "" {
 			v.accept.hint = "The file must convert first."
+		}
+	case v.send == sendLearn:
+		if v.accept.off = v.remote().Family != ng.Grey; v.accept.off {
+			v.accept.hint = "Prontosaurus can learn a code only with a grey remote now."
 		}
 	case strings.TrimSpace(v.port) == "":
 		v.accept.off, v.accept.hint = true, "Choose a port first."
@@ -735,7 +747,7 @@ func (v *link) toClassic() bool { return v.send != sendNothing && !v.sendsUSB() 
 
 // buildPorts shows the list of the ports and the entry for a path.
 func (v *link) buildPorts(c *guigui.Context, a *guigui.ChildAdder) {
-	if v.send != sendRaw {
+	if !v.sendsUSB() {
 		v.buildPath(a)
 	}
 	v.buildPlaces(c, a)
@@ -771,7 +783,7 @@ func (v *link) buildPlaces(c *guigui.Context, a *guigui.ChildAdder) {
 			things, connect = "USB remotes or serial ports", "the USB cable of the remote or the USB to serial adapter"
 		}
 		listed, typed := " Type the path of the port below. ", " You can also type the path of the port below."
-		if v.send == sendRaw {
+		if v.sendsUSB() {
 			things, connect, listed, typed = "USB remotes", "the USB cable of the remote", " ", ""
 		}
 		switch {
@@ -822,6 +834,8 @@ func (v *link) buildWork(text linkText) {
 		hint = fmt.Sprintf("%d of %d KiB. Keep the cable connected. A full RU940 takes about two minutes.", done>>10, (total+1023)>>10)
 	}
 	switch {
+	case v.send == sendLearn:
+		status, hint = v.learnTexts()
 	case v.sendsUSB():
 		status, hint = v.restoreTexts()
 	case v.send != sendNothing:
@@ -1022,7 +1036,7 @@ func (v *link) stops() []guigui.Widget {
 	}
 	for _, b := range v.controls() {
 		stops = append(stops, b)
-		if b == &v.again && v.send != sendRaw {
+		if b == &v.again && !v.sendsUSB() {
 			stops = append(stops, &v.path)
 		}
 	}
@@ -1112,6 +1126,9 @@ func (v *link) place(c *guigui.Context, at image.Point, width int, put func(w gu
 			put(&v.view, image.Rect(left, y, right, y+height))
 			put(&v.rim, image.Rect(left, y, right, y+height))
 			y += height
+		}
+		if v.send == sendLearn {
+			break
 		}
 		path := row(px(9))
 		put(&v.label, image.Rect(left, path.Min.Y, left+2*u, path.Max.Y))

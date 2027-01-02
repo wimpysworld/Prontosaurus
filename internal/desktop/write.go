@@ -28,6 +28,7 @@ const (
 	sendBackup                  // Restore the Backup: the one from before that write.
 	sendRaw                     // Restore, or Write of a Pronto NG file: raw data to a USB remote.
 	sendRescue                  // Clear Configuration, for a USB remote that does not start.
+	sendLearn                   // Learn a code. It sends no file, and it changes nothing in the remote.
 )
 
 // rescue is the way out after a write without a known result. The zero value
@@ -256,6 +257,8 @@ func (v *link) writing() bool {
 		return v.stage == linkWorks && ng.Stage(v.phase.Load()) >= ng.Erasing
 	case sendRescue:
 		return v.stage == linkWorks
+	case sendLearn:
+		return false
 	}
 	return v.stage == linkWorks && v.send != sendNothing && classic.Stage(v.phase.Load()) >= classic.Sending
 }

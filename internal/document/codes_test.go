@@ -2,6 +2,7 @@ package document
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,5 +95,31 @@ func TestSharedCode(t *testing.T) {
 	}
 	if &signals[0].Once[0] != &signals[1].Once[0] {
 		t.Error("the two uses of one action have their own copy of the signal")
+	}
+}
+
+// Learn a code that alternates between two signals. Its Pronto Hex has only one of
+// them, so a file that holds it would send a wrong code.
+func TestLearnToggleCode(t *testing.T) {
+	code, err := sif.FromHex("5000 0000 0000 0001 0005 0010")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code[4]++ // With another carrier, it has no short form.
+	c, err := Load("../pcf/testdata/ng-example.pcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Document
+	d.Open(c)
+	s, err := d.WithLearned(NewStep(KindIRCode), code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.page.CodeBytes(); err != nil || !bytes.Equal(got, code) {
+		t.Errorf("the Pronto NG file gets % x (%v), not % x", got, err, code)
+	}
+	if s, err := openExample(t).WithLearned(NewStep(KindIRCode), code); !errors.Is(err, sif.ErrToggle) || s.HasCode() {
+		t.Errorf("the Classic file gives the error %v", err)
 	}
 }

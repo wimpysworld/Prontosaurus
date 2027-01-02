@@ -61,6 +61,7 @@ You can also:
 - add macro groups and hide panels
 - add, change and delete timers
 - list, search and change infrared codes, and import and export them as CSV files
+- on Linux, [learn a code](Connect-a-Remote#learn-a-code-with-a-pronto-ng) from another remote with a grey Pronto NG 🧪
 - change the settings and the write protection
 - in a colour file, choose infrared or an RF extender for each device, and change the RF channel
 
@@ -86,6 +87,7 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - add, change and delete one timer
 - list, search and change infrared codes, and import and export them as CSV files
 - choose infrared or an RF extender for each device, and change the RF channel
+- on Linux, [learn a code](Connect-a-Remote#learn-a-code-with-a-pronto-ng) from another remote with a grey Pronto NG 🧪
 - copy devices from a `.ccf` file
 - open a raw backup (`.bin`) of a Pronto NG remote as a new `.pcf` configuration, with [some limits](Connect-a-Remote#open-the-backup)
 - on Linux, [write a file for the RU960, RU980 or TSU7000](Connect-a-Remote#write-to-a-pronto-ng-over-usb) to the remote over USB

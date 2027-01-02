@@ -31,7 +31,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 - **See the letters of the remote:** labels have the Philips screen fonts, with their symbols for power, play and other functions.
 - **Use one editor for every generation:** open files from the first grey TS1000 to the Professional TSU9800.
 - **Build actions:** give each button and hard key a list of steps, then try them in the preview.
-- **Manage infrared codes:** search, change, import and export the codes in Classic and Pronto NG files.
+- **Manage infrared codes:** search, change, import and export the codes in Classic and Pronto NG files. On Linux, a grey Pronto NG can [learn a code from another remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#learn-a-code-with-a-pronto-ng), which is still 🧪.
 - **Write scripts:** edit the scripts and script libraries in Professional files.
 - **Start from ready-made buttons:** the gallery has a set of raised keys for each model, and the original Philips sets for Classic and Pronto NG models. You can [import your own](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats#import-into-the-gallery) from an image, a layout, a ZIP file or a folder.
 - **Reuse your work:** copy devices or activities from another file.

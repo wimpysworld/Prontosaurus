@@ -39,7 +39,9 @@ type steps struct {
 	kind, device, panel, target picker
 	time, name, code            field
 
-	source   picker   // The codes that the file already has.
+	source   picker  // The codes that the file already has.
+	learn    control // Opens the dialog that learns a code.
+	askLearn func()
 	codeKind picker   // Pronto Hex, or a kind with numbers.
 	numbers  [3]field // For a kind with numbers.
 	signal   signal
@@ -288,7 +290,7 @@ func (s *steps) pickers() []*picker {
 
 // edits reports whether a widget belongs to the editor of the selected action.
 func (s *steps) edits(w guigui.Widget) bool {
-	return slices.Contains([]guigui.Widget{&s.kind, &s.device, &s.panel, &s.target, &s.time.input, &s.name.input, &s.code.input, &s.source, &s.codeKind, &s.numbers[0].input, &s.numbers[1].input, &s.numbers[2].input}, w)
+	return slices.Contains([]guigui.Widget{&s.kind, &s.device, &s.panel, &s.target, &s.time.input, &s.name.input, &s.code.input, &s.source, &s.learn, &s.codeKind, &s.numbers[0].input, &s.numbers[1].input, &s.numbers[2].input}, w)
 }
 
 func (s *steps) build(r *rows) {
@@ -542,6 +544,9 @@ func (s *steps) buildCode(r *rows) {
 			r.picker("Copy from", &s.source)
 		}
 	}
+	if usbHere {
+		s.buildLearn(r)
+	}
 	s.name.build(r.a, "Name", s.entry, s.draft.CodeName(), func(text string) error {
 		to, err := s.draft.WithCodeName(text)
 		if err == nil {
@@ -577,6 +582,34 @@ func (s *steps) buildCode(r *rows) {
 	if s.missing() == "" { // The signal of the old code would mislead.
 		s.buildSignal(r)
 	}
+}
+
+// buildLearn shows the button that learns a code. It is there for a code that cannot
+// change too, because a new code can take its place.
+func (s *steps) buildLearn(r *rows) {
+	r.a.AddWidget(&s.learn)
+	r.stops = append(r.stops, &s.learn)
+	s.learn.text, s.learn.icon, s.learn.ring = "Pronto NG over USB…", "signal", r.ring
+	s.learn.act = func() {
+		if s.settle() {
+			s.askLearn()
+		}
+	}
+	r.row("Learn with", nil, func(p *column, box image.Rectangle) {
+		box = box.Inset(-ringRoom(p.c))
+		box.Max.X = box.Min.X + s.learn.Measure(p.c, guigui.Constraints{}).X
+		p.put(&s.learn, box)
+	})
+}
+
+// take puts a learned code in the draft.
+func (s *steps) take(code []byte) error {
+	to, err := s.doc.WithLearned(s.draft, code)
+	if err == nil {
+		s.use(to)
+		s.load()
+	}
+	return err
 }
 
 // send puts a command in the document, with the name of the draft.
