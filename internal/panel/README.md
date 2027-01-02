@@ -83,11 +83,11 @@ A key is in `Keys` only when a source connects the button to its number in a fil
 | `NEORemote`, `RC3200Remote`, `TSU501Remote` | 5, 6 | The files call them `Hard button midleft` and `Hard button midright`. The manuals show a row of four keys below the screen, with Mode at the left and Device or Home at the right |
 | The same three | 8 to 17 | The files name each key: `Volume +`, `Volume -`, `Channel +`, `Channel -`, `Up`, `Down`, `Left`, `Right`, `OK`, `Mute`. The manuals name the same buttons, and their pictures show the key for up above the key for down |
 | `NEORemote` | 18 | The files call it `f-key`, and the photo shows the `f` |
+| `TSU501Remote` | 26, 27, 28 | The default file of Freedom Edit names the types `391a`, `391b` and `391c` `Power`, `TVPower` and `TVSource`. The manual names the same buttons |
 | `RC3200Remote` | 18, 19, 20 | Exit, Menu and Status in `rc3200KeyNames`. The picture in the manual shows `Ex`, `M` and `S` |
 | `IProntoRemote` | 8 to 12 | The files name each key. The user guide shows Mute at the left of the status display, and `-` at the left of `+` in each pair |
 
 - Backlight, Page Up, Page Down, Mode, and Device or Home are not keys of a file, so they are in `Trim`.
-- The TSU501 has three more buttons: System Power, TV Power and TV Source. The vendor editor lists their names after Mute, but no source gives their numbers, so they are in `Trim`.
 - The TSU9200 has 46 buttons, and a file has the hard keys 1 to 46. No public source connects a number to a button. The vendor editor holds the connection in its program code, which we did not read. So each button is in `Trim`.
 
 ## Professional remotes

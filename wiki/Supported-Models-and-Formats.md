@@ -10,18 +10,19 @@ This page lists each remote that Prontosaurus knows, what you can edit in its fi
 | RU950, RU960 | `.pcf` | ✅ | ✅ | ✅ as RU980 |
 | TSU3000, TSU3500 | `.pcf` | ✅ | ✅ | ✅ as TSU7000 |
 | RU930, TSU500 | `.ncf` | ✅ | ✅ | ✅ |
-| RC3200, TSU501 | `.ncf` | ❌ | ✅ | Not tested |
+| TSU501 | `.ncf` | ✅ | ✅ | ✅ |
+| RC3200 | `.ncf` | ✅ | ✅ | ❌ NEOedit and FreedomEdit refuse this model |
 | TSi6400 | `.icf` | ❌ | ✅ | ✅ |
 | TSU9600 | `.xcf` 4.1 to 6.1 | ✅ | ✅ | ✅ |
 | TSU9800 | `.xcf` 5.0 to 6.1 | ✅ | ✅ | ✅ |
 | TSU9400 | `.xcf` 4.1 to 6.1 | ✅ | ✅ | ✅ but version 4.1 is not tested |
-| TSU9300, TSW9500 | `.xcf` 5.0 to 6.1 | ❌ | ✅ | Not tested |
+| TSU9300, TSW9500 | `.xcf` 5.0 to 6.1 | ✅ | ✅ | ✅ |
 | RC9001 | `.xcf` 4.1 | ❌ | ✅ | Not tested |
 | TSU9200 | `.mcf`, `.mtf` | ❌ | 👁️ View only | Not tested |
 
 - **New:** a new Professional file has version 6.1. A new grey `.ccf` file never has the early form.
 - **Edit:** a file that you save without an edit stays identical, byte for byte. We checked the edits on real files of each kind, but not on each model.
-- **Opens in the Philips editor:** the Philips editor opened, showed and saved a file from an earlier development version of Prontosaurus. We used ProntoEdit 4.0.5, ProntoProEdit NG 2.1.8, NEOedit 2.0.7, iProntoEdit 2.6.3, and ProntoEdit Professional 2.4.23 and 3.0.23. We did not try each kind of edit.
+- **Opens in the Philips editor:** the Philips editor opened, showed and saved a file from an earlier development version of Prontosaurus. We used ProntoEdit 4.0.5, ProntoProEdit NG 2.1.8, NEOedit 2.0.7, FreedomEdit 1.0.11, iProntoEdit 2.6.3, and ProntoEdit Professional 2.4.23 and 3.0.23. We did not try each kind of edit.
 
 For a TSU9200, **Save As** writes an equal copy, and Prontosaurus does not show the infrared codes. We had no real project to test, so the picture can be wrong. To open a `.mtf` file, choose **All files** in the file chooser.
 

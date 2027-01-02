@@ -178,11 +178,8 @@ func tsu501Remote() *Outline {
 			rounded(0.75, 114, 4.5, 20, 2),
 			rounded(0.75, 147, 4.5, 30.5, 2),
 			rounded(0.75, 178.5, 4.5, 30.5, 2),
-			soft(37.8, 41.8, 24),   // System power.
-			soft(132.2, 41.8, 24),  // TV power.
 			soft(37.4, 264.2, 24),  // Mode.
 			soft(132.6, 264.2, 24), // Device.
-			soft(126, 357.8, 24),   // TV source.
 		},
 		Keys: append(pad(axis, 310.5, 15, 16.5, 31.5),
 			KeyPlace{5, soft(68.8, 264.2, 24), "bar"},  // OSD.
@@ -192,6 +189,9 @@ func tsu501Remote() *Outline {
 			KeyPlace{10, soft(135.9, 294, 26), "pgup"},
 			KeyPlace{11, soft(132.3, 325, 26), "pgdn"},
 			KeyPlace{17, soft(44, 357.8, 24), "mute"},
+			KeyPlace{26, soft(37.8, 41.8, 24), "power"},
+			KeyPlace{27, soft(132.2, 41.8, 24), "power"}, // TV power.
+			KeyPlace{28, soft(126, 357.8, 24), "import"}, // TV source.
 		),
 	}
 }
