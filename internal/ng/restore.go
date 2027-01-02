@@ -62,6 +62,17 @@ func (e *UncertainError) Error() string {
 
 func (e *UncertainError) Unwrap() error { return e.Err }
 
+// UncomparedError tells that the write passed, but the remote did not let
+// Prontosaurus read the configuration back. The check sum of what the remote holds
+// is correct, and the remote reports the size of the new configuration.
+type UncomparedError struct{ Err error }
+
+func (e *UncomparedError) Error() string {
+	return "the configuration could not be read back: " + e.Err.Error()
+}
+
+func (e *UncomparedError) Unwrap() error { return e.Err }
+
 // Target is what the person must know before the write.
 type Target struct {
 	Identity *Identity
@@ -171,7 +182,8 @@ func (id *Identity) mayWrite() (Restorable, error) {
 // no backup. A backup that Restore could not send back gives a FormError before the
 // erase, and the path is then that of the FormError.
 //
-// The error is nil only when a read of the remote gave the same data.
+// The error is nil only when a read of the remote gave the same data. It is an
+// UncomparedError when the write passed and no read was possible.
 func Restore(ctx context.Context, open func() (*Remote, error), data []byte, log *session.Log, progress func(s Stage, done, total int), confirm func(Target) (backup string, yes bool)) (saved string, err error) {
 	log.Add("restore %d bytes", len(data))
 	progress(Checking, 0, 0)
@@ -203,6 +215,9 @@ func Restore(ctx context.Context, open func() (*Remote, error), data []byte, log
 	err = compareTwice(ctx, open, want, log, progress)
 	if id.Family == Grey { // It restarts after the read.
 		_ = pause(ctx, startPause) // The context has no end.
+	}
+	if errors.As(err, new(*UncomparedError)) {
+		return saved, err
 	}
 	if err != nil {
 		return saved, &UncertainError{Err: err}
@@ -327,16 +342,21 @@ func silent(open func() (*Remote, error)) bool {
 // read fails or differs. A read of a real remote can fail without a fault in the
 // data.
 func compareTwice(ctx context.Context, open func() (*Remote, error), want []byte, log *session.Log, progress func(s Stage, done, total int)) error {
-	err := compare(ctx, open, want, progress)
-	if err == nil {
+	first := compare(ctx, open, want, progress)
+	if first == nil {
 		return nil
 	}
-	log.Add("the first comparison failed: %v", err)
+	log.Add("the first comparison failed: %v", first)
 	if err := pause(ctx, startPause); err != nil {
 		return err
 	}
-	if err = compare(ctx, open, want, progress); err != nil {
+	err := compare(ctx, open, want, progress)
+	if err != nil {
 		log.Add("the second comparison failed: %v", err)
+	}
+	// A read that gave other data counts more than one that did not start.
+	if errors.As(err, new(*UncomparedError)) && !errors.As(first, new(*UncomparedError)) {
+		return first
 	}
 	return err
 }
@@ -358,6 +378,10 @@ func compare(ctx context.Context, open func() (*Remote, error), want []byte, pro
 		return err
 	}
 	data, err := drivers[id.Family].read(r, ctx, len(want), func(done int) { progress(Comparing, done, len(want)) })
+	// Only a colour remote checks the sum of the write. It rounds an odd size up.
+	if errors.Is(err, ErrNoAnswer) && id.Family == Colour && id.Size == int64((len(want)+1)&^1) {
+		return &UncomparedError{err}
+	}
 	if err != nil {
 		return err
 	}

@@ -213,6 +213,8 @@ Prontosaurus refuses a file for another model, so a file for the RU980 never goe
 
 The work is complete only when Prontosaurus read the new configuration back and it is the same as the data that it sent. When the window says "Nothing was written", it also gives the reason. The configuration in the remote is then as it was before this try.
 
+Sometimes a colour remote takes the new configuration, but does not let Prontosaurus read it back. The window then says "The remote accepted the configuration, but Prontosaurus could not compare it." Try the remote. When it works, you do not need to write again.
+
 The backup from step 3 goes to the folder `Prontosaurus Backups`, as with [a Classic remote](#when-to-back-up-first), and it never replaces a file. Prontosaurus saves no `written` copy for a Pronto NG.
 
 For a `.pcf` file, the window also tells you when the file lacks pages that the remote needs at its start. Without a page in the home device, the remote starts with a blank screen. Without system pages, it shows no status bar and no menus, and on an RU960 a touch on the screen can do nothing. A new file from **File › New** has no system pages.
