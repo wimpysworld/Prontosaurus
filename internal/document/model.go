@@ -58,19 +58,19 @@ var models = []model{
 	{"RU930", "002", 0, false},
 	{"RC3200", "001", 0, false},
 	{"TSU501", "006", 0, false},
+	{"TSi6400", "004", 0, false},
 	// A version 4.1 file has a type such as "9400" too, so the kind is the name.
 	{"TSU9300", "TSU9300", 0, false},
 	{"TSU9400", "TSU9400", 0, false},
 	{"TSU9600", "TSU9600", 0, false},
 	{"TSU9800", "TSU9800", 0, false},
 	{"TSW9500", "TSW9500", 0, false},
+	{"RC9001", "RC9001", 0, false},
 }
 
 // otherModels holds the remotes whose files only open.
 var otherModels = []model{
-	{"TSi6400", "004", 0, false},
 	{"TSU9200", projectMCF, 0, false},
-	{"RC9001", "RC9001", 0, false},
 }
 
 // Models returns the names of the remotes that New makes a file for.
@@ -91,9 +91,11 @@ func ModelFacts(i int) (family, screen string) {
 		return "Pronto, colour screen", "240 × 220"
 	case "000", "001", "002", "006":
 		return "ProntoNEO", "100 × 129"
+	case "004":
+		return "iPronto", "582 × 468"
 	case "TSU9300", "TSU9400":
 		return "Pronto Professional", "240 × 320"
-	case "TSU9600", "TSU9800":
+	case "TSU9600", "TSU9800", "RC9001":
 		return "Pronto Professional", "640 × 480"
 	case "TSW9500":
 		return "Pronto Professional", "320 × 240"

@@ -270,8 +270,13 @@ func (d *Document) FileName() string {
 	case *professional:
 		return "untitled.xcf"
 	case *ng:
-		if f.neo() {
+		switch {
+		case f.ipronto():
+			return "untitled.icf"
+		case f.neo():
 			return "untitled.ncf"
+		case f.pro41():
+			return "untitled.xcf"
 		}
 		return "untitled.pcf"
 	}

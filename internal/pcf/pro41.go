@@ -188,3 +188,117 @@ func (f *File) pro41Parts(items string) string {
 	b.WriteString("</Parts>")
 	return strings.ReplaceAll(b.String(), "\n", f.lines)
 }
+
+// rc9001Settings has the most common value of each setting in the files of version
+// 4.1, without a name, a network or a key, and the user area of an RC9001 file.
+const rc9001Settings = `<ControlPanelSettings>
+<ProjectName></ProjectName><TimeFormat>AM/PM</TimeFormat>
+<TimeZone>13</TimeZone>
+<DayLightSavingTime>On</DayLightSavingTime>
+<WiFi-Settings>
+<TimeOut>120</TimeOut>
+<SSID></SSID>
+<Channel>1</Channel>
+<Mode>AdHoc</Mode>
+<Encryption>Off</Encryption>
+<HexKey></HexKey>
+<IPConfiguration>
+<DHCP/>
+</IPConfiguration>
+</WiFi-Settings>
+<Language>English</Language>
+<PickUpSensor>true</PickUpSensor>
+<AnimationMode>None</AnimationMode>
+<GeneralVolume>level1</GeneralVolume>
+<ButtonVolume>level1</ButtonVolume>
+<LCDTimeOut>20</LCDTimeOut>
+<LCDBacklightBrightness>level3</LCDBacklightBrightness>
+<KeyBacklightTimeOut>15</KeyBacklightTimeOut>
+<FirmKeysBehaviour>TurnDisplayOnOnly</FirmKeysBehaviour>
+<CursorKeysBehaviour>SendIROnly</CursorKeysBehaviour>
+<UserAreaTop>0 59</UserAreaTop>
+<UserAreaBottom>639 459</UserAreaBottom>
+</ControlPanelSettings>`
+
+// newRC9001 returns a configuration with a system device, a home device and one
+// more device.
+func newRC9001() ([]byte, error) {
+	var actions, lists, texts, keys, module strings.Builder
+	texts.WriteString("<STRING id=\"1\">\n<Value>System</Value>\n</STRING>\n")
+	jumps := map[int]string{2: "Page Up", 3: "Page Down", 25: "Home"}
+	for n, number := range []int{1, 2, 3, 4, 5, 6, 7, 30, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 25, 31, 32, 33, 34, 35} {
+		id, kind, label, action := n+1, KeyHard, "", ""
+		if number >= 4 && number <= 7 || number == 30 {
+			kind, label = KeyFirm, fmt.Sprintf("<Label id=\"%d\"/>\n", id+1)
+			fmt.Fprintf(&texts, "<STRING id=\"%d\">\n<Value></Value>\n</STRING>\n", id+1)
+		}
+		if jump := jumps[number]; jump != "" {
+			fmt.Fprintf(&actions, "<ACTION id=\"%d\" >\n<SPECIALACTION>%s</SPECIALACTION>\n</ACTION>\n", id, jump)
+			action = fmt.Sprintf("<Action id=\"%d\" />\n", id)
+		}
+		fmt.Fprintf(&lists, "<ACTIONLIST id=\"%d\">\n%s</ACTIONLIST>\n", id, action)
+		fmt.Fprintf(&keys, "<KEY id=\"%d\">\n<%s>\n%s<KeyActionList id=\"%[1]d\"/>\n</%[2]s>\n<KeyID>%[4]d</KeyID>\n</KEY>\n", id, kind, label, number)
+		fmt.Fprintf(&module, "<Key id=\"%d\"/>\n", id)
+	}
+	text := `<?xml version="1.0" encoding="UTF-8"?>
+<ConfigurationFile Version = "4.1">
+<Bitmaps>
+</Bitmaps>
+<Actions>
+` + actions.String() + `</Actions>
+<ActionLists>
+` + lists.String() + `</ActionLists>
+<Strings xml:space="preserve">
+` + texts.String() + `</Strings>
+<Items>
+</Items>
+<Keys>
+` + keys.String() + `</Keys>
+<Pages>
+<PAGE id="1">
+<Name id="1"/>
+<ExecuteOnce/>
+<Hidden>false</Hidden>
+</PAGE>
+</Pages>
+<Modules>
+<MODULE id="1">
+<Type>
+<Normal/>
+</Type>
+<Brand></Brand>
+<Device></Device>
+<Model></Model>
+<Hidden>false</Hidden>
+<Name id="1"/>
+<FirstPage id="1"/>
+` + module.String() + `</MODULE>
+</Modules>
+<Extenders>
+</Extenders>
+<Roots>
+<ROOT>
+<OEMID>MARANTZ</OEMID>
+<ProductID></ProductID>
+` + rc9001Settings + `
+<UserCF>
+<SystemModule id="1"/>
+<Home id="0"/>
+<Device id="0"/>
+<UserComments></UserComments>
+</UserCF>
+</ROOT>
+</Roots>
+</ConfigurationFile>
+`
+	f, err := decodeNew("/ConfigEdit.xml", text, "Type:9001\nVersion:004.001\n")
+	if err != nil {
+		return nil, err
+	}
+	home, _ := f.AddDevice([]byte("Home"))
+	device, _ := f.AddDevice([]byte("New device"))
+	home.FirstPage.Target.Name.Target = newText([]byte("Home"))
+	home.Next = Ref[Device]{} // It is in no chain.
+	f.Home.Target, f.FirstDevice.Target = home, device
+	return f.Encode()
+}

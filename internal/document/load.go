@@ -67,7 +67,7 @@ func New(model int) (Configuration, error) {
 	} else if strings.HasPrefix(kind, "TS") {
 		data, err = xcf.New(strings.TrimPrefix(kind, "TSU"))
 	} else {
-		data, err = pcf.New(kind)
+		data, err = pcf.New(strings.TrimPrefix(kind, "RC"))
 	}
 	if err != nil {
 		return Configuration{}, fmt.Errorf("%w: %w", errStart, err)
