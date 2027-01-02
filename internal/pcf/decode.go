@@ -444,7 +444,7 @@ func (d *decoder) action(a *Action) {
 			a.Code = value(d, e, "Code", parseText)
 			a.Name = ref(d, e, "Name", d.strings)
 			if a.Name.Element == nil {
-				a.Name = ref(d, e, "Label", d.strings) // Version 001.000.
+				a.Name = ref(d, e, "Label", d.strings) // Before version 3.
 			}
 		case ActionDatabaseCode:
 			a.FunctionID = value(d, e, "UDP_FunctionID", parseText)

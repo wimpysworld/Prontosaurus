@@ -45,8 +45,12 @@ func parseComment(comment string) (Variant, error) {
 		if slices.Contains(types, v.Type) {
 			return v, nil
 		}
+	case "002.000":
+		if v.Type == "003" {
+			return v, nil
+		}
 	case "001.000":
-		if v.Type == "005" {
+		if v.Type == "003" || v.Type == "005" {
 			return v, nil
 		}
 	}

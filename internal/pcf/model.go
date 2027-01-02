@@ -76,6 +76,10 @@ type Variant struct {
 // older reports whether the file has the element forms of version 001.000.
 func (v Variant) older() bool { return v.Version == "001.000" && v.Family() == NG }
 
+// beforeVersion3 reports whether the file has the element forms that the versions
+// 001.000 and 002.000 share.
+func (v Variant) beforeVersion3() bool { return v.older() || v.Version == "002.000" }
+
 // File is a decoded configuration.
 type File struct {
 	Variant Variant

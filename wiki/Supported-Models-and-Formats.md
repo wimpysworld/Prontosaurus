@@ -88,7 +88,7 @@ You can also:
 
 ### Pronto NG files (`.pcf`)
 
-Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
+Prontosaurus opens versions `001.000`, `002.000`, `003.000` and `003.001`. Version `002.000` is known only for the TSU3000, and version `001.000` only for the TSU3000 and the RU950. You can also:
 
 - hide devices and pages, and align text
 - add, change and delete one timer
@@ -103,12 +103,12 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 <summary>Limits of Pronto NG files</summary>
 
 - A second timer is not possible: "Prontosaurus can write only one timer in a Pronto NG file."
-- A file of version `001.000` cannot get a new timer.
+- A file of version `001.000` or `002.000` cannot get a new timer.
 - A code from the code database of the remote cannot change, and a CSV export leaves it out.
 - You cannot add macro groups or change write protection.
 - A name cannot have letters outside the character set of the file, such as Japanese letters.
 - A `.ccf` file can go only into version `003.000` or `003.001`.
-- Version `001.000` merges only with version `001.000`.
+- Version `001.000` merges only with version `001.000` for the same model, and version `002.000` only with version `002.000`.
 - Version `003.001` cannot go into version `003.000`.
 - A grey file and a colour file cannot merge.
 - A raw backup (`.bin`) cannot merge. Open it, save it as a `.pcf` file, then merge that file.

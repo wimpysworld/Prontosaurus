@@ -4,8 +4,9 @@ The files in the parent directory are test data for a Pronto NG (PCF) configurat
 
 - `ng-example.pcf`: a configuration with the comment `Type:007`, `Version:003.001`.
 - `ng-example.expected.txt`: its devices, controls, actions and images, in the order of the pages.
+- `ng-version2-example.pcf`: the same content with the comment `Type:003`, `Version:002.000`, and with other images.
 
-`build.py` writes both files from one description. The expected text comes from that description, and never from the Go reader. The script needs only the Python standard library:
+`build.py` writes these files from one description. The expected text comes from that description, and never from the Go reader. The script needs only the Python standard library:
 
 ```
 python3 -I build.py ..
@@ -33,6 +34,23 @@ No vendor specification of the format is public. Each structure below follows re
 The bytes in the example `Code` are invented and are not a valid signal. The example has fewer keys for each device than the 17 that a real file has.
 
 No action and no action list of the example has two users. ProntoProEdit NG writes a shared record once for each user, all with the same id, and its converter then stops with an access violation. Real files can have shared records, and Prontosaurus keeps them, but an edit must not make new ones.
+
+## Versions before 3
+
+The forms come from real files: four of version `001.000`, and one of version `002.000` with 47 devices and 191 pages. ProntoProEdit NG 2.1.8 has a separate reader for each of the versions 1, 2 and 3 in `XmlParser.dll`, and the last column of the table gives what its version 2 reader looks for.
+
+| Topic | `001.000` (types `003` and `005`) | `002.000` (type `003`) | `003.000` | Version 2 reader |
+| --- | --- | --- | --- | --- |
+| `Version` of the root | Absent | `2` | `3` | `2` |
+| Position, size, colour, font and alignment | In one more element, such as `PosXPosY` | Direct text | Direct text | Direct text |
+| Name of an infrared code | `Label` | `Label` | `Name` | `Name`. We write `Label`, as the real file has it |
+| Image without transparency | No element | No element | `NoTransparency` | Only `TransparentColorIndex` |
+| Link to a hard key | `KeyRef` with the `KeyID` | In no real file | `KeyId` | `KeyId` |
+| `ChannelID` and `ExtenderID` | In no real file | In no real file | After `UDP_RCSBrandID` | The same as in version 3. The version 1 reader has them too |
+| Timer | None | None | `USERTIMER` | None, so we refuse a new one |
+| Firm key 7 | Not in a type `003` file | In each device | In each device | |
+
+In `ng-version2-example.pcf`, the key link, `ChannelID` and `ExtenderID` therefore follow only the reader of the editor. Its images have 24 bits for each pixel, and a real grey file has fewer.
 
 # ProntoNEO reference example
 
