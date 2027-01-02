@@ -568,11 +568,14 @@ func (f *File) addNEODevice(name []byte) (*Device, []func()) {
 	return d, undo
 }
 
-// neoKeys are the keys of a new file, with the comments of the vendor editor.
-var neoKeys = []struct {
+type neoKeyKind struct {
 	kind int
 	name string
-}{
+}
+
+// neoKeys are the keys that a new file has for each remote, with the comments of
+// the vendor editor.
+var neoKeys = []neoKeyKind{
 	{0x3505, "Hard button midleft"},
 	{0x3506, "Hard button midright"},
 	{0x3908, "Volume +"},
@@ -585,13 +588,26 @@ var neoKeys = []struct {
 	{0x390f, "Right"},
 	{0x3910, "OK"},
 	{0x3911, "Mute"},
-	{0x3912, "f-key"},
+}
+
+// neoVariants holds what differs in a new file between the types: the last keys,
+// and the numbers that the vendor editor writes at the end of the file.
+var neoVariants = map[string]struct {
+	keys           []neoKeyKind
+	minor          int
+	oem, productID string
+}{
+	"000": {[]neoKeyKind{{0x3912, "f-key"}}, 7, "89ab", "12ef"},
+	"001": {[]neoKeyKind{{0x3913, "Exit"}, {0x3914, "Menu"}, {0x3915, "Status"}}, 7, "B10B", "12ef"},
+	"002": {[]neoKeyKind{{0x3912, "f-key"}}, 7, "89ab", "12ef"},
+	"006": {[]neoKeyKind{{0x391c, "TVSource"}, {0x391a, "Power"}, {0x391b, "TVPower"}}, 8, "B0AC", "14EF"},
 }
 
 // newNEO returns a configuration with a start device, which has the page Home,
 // and one more device.
 func newNEO(typ string) ([]byte, error) {
-	if typ != "000" && typ != "002" {
+	variant, ok := neoVariants[typ]
+	if !ok {
 		return nil, fmt.Errorf("pcf: a new file of type %q is not supported", typ)
 	}
 	var b strings.Builder
@@ -606,7 +622,7 @@ func newNEO(typ string) ([]byte, error) {
 	label(2, "Home") // The device.
 	section("Pages", "<page id=\"1\">\n\t\t\t\t<type>4101</type>\n\t\t\t\t<name id=\"1\"/>\n\t\t\t</page>")
 	refs := ""
-	for n, k := range neoKeys {
+	for n, k := range slices.Concat(neoKeys, variant.keys) {
 		id, firm := n+1, n < 2
 		if firm {
 			label(id+2, "")
@@ -658,9 +674,9 @@ func newNEO(typ string) ([]byte, error) {
 		<CFRoots>
 			<cfroot id="0">
 				<version_major>1</version_major>
-				<version_minor>7</version_minor>
-				<oemid>89ab</oemid>
-				<productid>12ef</productid>
+				<version_minor>` + fmt.Sprint(variant.minor) + `</version_minor>
+				<oemid>` + variant.oem + `</oemid>
+				<productid>` + variant.productID + `</productid>
 				<segheader id="0"/>
 				<settings id="0"/>
 				<homemodule id="1"/>

@@ -36,6 +36,7 @@ var neoKeyNames = map[int]string{
 	1: "Backlight", 2: "Page up", 3: "Page down", 4: "Mode", 5: "Middle left", 6: "Middle right", 7: "Device",
 	8: "Volume up", 9: "Volume down", 10: "Channel up", 11: "Channel down",
 	12: "Cursor up", 13: "Cursor down", 14: "Cursor left", 15: "Cursor right", 16: "OK", 17: "Mute", 18: "f key",
+	26: "Power", 27: "TV power", 28: "TV source", // Only the TSU501 has these three.
 }
 
 // rc3200KeyNames holds the names that differ on the RC3200.

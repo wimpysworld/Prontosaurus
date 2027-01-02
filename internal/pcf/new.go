@@ -54,8 +54,7 @@ var systemKeys = []struct{ key, function int }{{12, 403}, {13, 404}, {14, 416}, 
 
 // New returns a configuration with a system device, a home device with a page,
 // and one device with a page. The type is that of the archive comment, such as
-// "007". The types "000" and "002" give a ProntoNEO file, which has no system
-// device.
+// "007". A type of neoTypes gives a ProntoNEO file, which has no system device.
 func New(typ string) ([]byte, error) {
 	if (Variant{Type: typ, Version: "001.000"}).Family() == NEO {
 		return newNEO(typ)

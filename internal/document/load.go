@@ -64,8 +64,8 @@ func New(model int) (Configuration, error) {
 	kind := models[model].kind
 	if capability, ok := capabilities[kind]; ok {
 		data, err = ccf.New(capability)
-	} else if typ, ok := strings.CutPrefix(kind, "TSU"); ok {
-		data, err = xcf.New(typ)
+	} else if strings.HasPrefix(kind, "TS") {
+		data, err = xcf.New(strings.TrimPrefix(kind, "TSU"))
 	} else {
 		data, err = pcf.New(kind)
 	}

@@ -65,12 +65,14 @@ const newSettings = `<System>
 </System>`
 
 // New returns a configuration of version 6.1 with a system activity and a home
-// activity. The type is "9400", "9600" or "9800".
+// activity. The type is "9300", "9400", "9600", "9800" or "TSW9500".
 func New(typ string) ([]byte, error) {
 	top, bottom := "0 60", "639 459"
 	switch typ {
-	case "9400":
+	case "9300", "9400":
 		top, bottom = "0 23", "239 308"
+	case "TSW9500":
+		top, bottom = "0 21", "319 239"
 	case "9600", "9800":
 	default:
 		return nil, fmt.Errorf("%w: a new file for the type %s", ccf.ErrUnsupported, typ)
