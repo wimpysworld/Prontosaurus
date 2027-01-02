@@ -86,7 +86,7 @@ func Encode(archive []byte, now time.Time) (data []byte, notes []string, err err
 	if err != nil {
 		return nil, nil, err
 	}
-	if f.Variant.Family() != pcf.NG || f.Variant.Version == "001.000" {
+	if f.Variant.Family() != pcf.NG || f.Variant.Version < "003.000" {
 		return nil, nil, Unsupported("the file is for another kind of remote, or comes from an old editor. Prontosaurus cannot convert it yet")
 	}
 	e := &encoder{

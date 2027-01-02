@@ -165,7 +165,7 @@ func (w *writer) newImage(b *Bitmap, id int) (int, string) {
 	switch {
 	case b.Transparency == "TransparentColorIndex":
 		mode = fmt.Sprintf("<%s>%d</%[1]s>", b.Transparency, b.TransparentColorIndex.Value)
-	case b.Transparency == "NoTransparency" && w.file.Variant.older():
+	case b.Transparency == "NoTransparency" && w.file.Variant.beforeVersion3():
 		mode = ""
 	case w.eol == "\r\n": // Real files with these line ends have this form.
 		mode = fmt.Sprintf("<%s></%[1]s>", b.Transparency)

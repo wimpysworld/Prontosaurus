@@ -1,5 +1,6 @@
-"""Write ng-example.pcf and ng-example.expected.txt to the given directory."""
+"""Write ng-example.pcf, ng-example.expected.txt and ng-version2-example.pcf to the given directory."""
 import pathlib
+import re
 import struct
 import sys
 import zipfile
@@ -199,10 +200,24 @@ def member(name):
     return info
 
 
+def version2(text):
+    """Return the text with the forms of version 002.000."""
+    text = text.replace('Version = "3"', 'Version = "2"').replace("<SystemObject></SystemObject>\n", "").replace(".png", ".bmp")
+    text = re.sub("<(Alpha|No)Transparency/>\n", "", text)
+    return re.sub(r'<Name (id="\d+"/>\n</BASICIRCODE>)', r"<Label \1", text)
+
+
+def write_archive(path, folder, text, bitmaps, comment):
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(member(folder + "ConfigEdit.xml"), text)
+        for number, (extension, width, height, pixel, _, write) in bitmaps.items():
+            archive.writestr(member(f"{folder}Bitmaps/Bitmap_id{number}.{extension}"), write(width, height, pixel))
+        archive.comment = comment
+
+
 out = pathlib.Path(sys.argv[1])
-with zipfile.ZipFile(out / "ng-example.pcf", "w") as archive:
-    archive.writestr(member("/ConfigEdit.xml"), config())
-    for number, (extension, width, height, pixel, _, write) in BITMAPS.items():
-        archive.writestr(member(f"/Bitmaps/Bitmap_id{number}.{extension}"), write(width, height, pixel))
-    archive.comment = b"Type:007\nVersion:003.001\n"
+write_archive(out / "ng-example.pcf", "/", config(), BITMAPS, b"Type:007\nVersion:003.001\n")
+write_archive(out / "ng-version2-example.pcf", "", version2(config()),
+              {number: ("bmp", width, height, pixel[:3], None, bmp) for number, (_, width, height, pixel, _, _) in BITMAPS.items()},
+              b"Type:003\nVersion:002.000\n")
 (out / "ng-example.expected.txt").write_text(expected(), encoding="ascii")

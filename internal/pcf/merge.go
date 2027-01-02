@@ -200,7 +200,7 @@ func (m *merger) image(where []any, what string, r *Ref[Bitmap]) {
 			}
 			if m.to.neo() {
 				n.from = old.Element
-			} else if n.Transparency == "" { // Only in version 001.000, and there newImage writes no element.
+			} else if n.Transparency == "" { // Only before version 3, and there newImage writes no element.
 				n.Transparency = "NoTransparency"
 			}
 			m.bitmaps = append(m.bitmaps, n)

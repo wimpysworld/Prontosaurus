@@ -171,7 +171,7 @@ func channelNote(place string, open, other int) LeftBehind {
 var (
 	errMergeColour = errors.New("one of the files is for a grey remote, and the other one is for a colour remote. Choose a file for the same kind of remote")
 	errMergeNG     = errors.New("a Pronto NG file cannot go into a Classic file. Choose a Classic file")
-	errMergeOld    = errors.New("a Pronto NG file of version 001.000 merges only with another one of that version")
+	errMergeOld    = errors.New("a Pronto NG file of version 001.000 or 002.000 merges only with another one of the same version")
 	errMergeNew    = errors.New("a Pronto NG file of version 003.001 cannot go into one of version 003.000")
 	errMergeFamily = errors.New("the two files are for different kinds of remote. Choose a file for the same kind of remote")
 	errMergeKeys   = errors.New("the two files are for remotes with different hard keys. Choose a file for the same remote")

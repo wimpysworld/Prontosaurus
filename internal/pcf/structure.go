@@ -65,8 +65,11 @@ func (f *File) addParts() error {
 	}
 	// Every device of version 3 has these keys, and the first four are firm keys.
 	keys, list, codes := []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 22, 23, 24, 25}, "", "3"
-	if f.Variant.older() {
+	if f.Variant.beforeVersion3() {
 		keys = []int{5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 17, 22, 25, 23}
+		if f.Variant.older() && f.Variant.Type == "003" { // No real TSU3000 file of this version has the key 7.
+			keys = slices.Delete(keys, 2, 3)
+		}
 		codes = "e" // As the learned devices of a real file have.
 		list = "<KeyActionList id=\"0\"/>\n"
 	}
@@ -238,8 +241,8 @@ func (f *File) CannotAddTimer() string {
 	switch {
 	case f.neo(), f.pro41():
 		return "This kind of file has no timers."
-	case f.Variant.older():
-		return "A Pronto NG file of version 001.000 cannot hold a new timer."
+	case f.Variant.beforeVersion3():
+		return "A Pronto NG file of version " + f.Variant.Version + " cannot hold a new timer."
 	case len(f.Timers) > 0:
 		return "Prontosaurus can write only one timer in a Pronto NG file."
 	}

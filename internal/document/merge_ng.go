@@ -29,7 +29,7 @@ func (f *ng) cannotMerge(from format) error {
 	case f.neo():
 		return f.cannotMergeNEO(other)
 	}
-	const oldest, version3, newest = "001.000", "003.000", "003.001"
+	const version3, newest = "003.000", "003.001"
 	to := f.file.Variant
 	if old {
 		if to.Version != version3 && to.Version != newest {
@@ -41,8 +41,10 @@ func (f *ng) cannotMerge(from format) error {
 	switch {
 	case to.Grey() != source.Grey():
 		return errMergeColour
-	case (to.Version == oldest) != (source.Version == oldest):
+	case to.Version != source.Version && min(to.Version, source.Version) < version3:
 		return errMergeOld
+	case to.Version < version3 && to.Type != source.Type:
+		return errMergeKeys
 	case source.Version == newest && to.Version != newest:
 		return errMergeNew
 	}

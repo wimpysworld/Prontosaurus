@@ -587,7 +587,7 @@ func (w *writer) actionContent(a *Action) string {
 
 // codeName returns the element for the name of an IR code.
 func (f *File) codeName() string {
-	if f.Variant.older() {
+	if f.Variant.beforeVersion3() {
 		return "Label"
 	}
 	return "Name"
