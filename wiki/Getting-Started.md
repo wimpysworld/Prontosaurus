@@ -20,7 +20,7 @@ The keys are for Linux. For macOS, see [Keyboard Shortcuts](Keyboard-Shortcuts).
 7. Press <kbd>Ctrl</kbd>+<kbd>Z</kbd> until the file is as before. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> to get your changes back.
 8. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> and save a copy with the extension `.ccf`.
 
-![The preview of a Pronto NG example, with the list of steps for one button press](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/preview.png)
+![The preview of a layout for an RU980, with the list of steps for one button press](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/preview.png)
 
 ## Edit your own file
 
