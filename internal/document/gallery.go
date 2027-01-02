@@ -61,7 +61,7 @@ func itemOf(f format, control ID) (gallery.Item, error) {
 	if f.image(control, false).IsZero() {
 		return gallery.Item{}, errors.New("the control has no image. Use Copy or Duplicate for it")
 	}
-	name := strings.Join(strings.Fields(f.name(control)), " ")
+	name := strings.Join(strings.Fields(f.title(control)), " ")
 	i := gallery.Item{
 		Screen: f.screen(), Category: ownItems, Name: cmp.Or(name, Capital(f.kindWord(control))),
 		Button: !f.button(control).IsZero(), Looks: looksOf(f, control),

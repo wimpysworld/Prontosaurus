@@ -232,7 +232,7 @@ func (r *GalleryImport) addLayout(category string, f format) error {
 			done[p] = true
 			i, err := itemOf(f, control)
 			if err != nil {
-				r.refuse(&r.images, cmp.Or(f.name(control), "a "+f.kindWord(control)), err)
+				r.refuse(&r.images, cmp.Or(f.title(control), "a "+f.kindWord(control)), err)
 				continue
 			}
 			i.Category = category

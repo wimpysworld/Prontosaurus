@@ -102,7 +102,7 @@ func (f *professional) slots(p Part) (slots []Slot, names []string) {
 		for _, i := range *list {
 			if i != r && i.Kind != "" {
 				at, _ := f.bounds(idOf(i))
-				add(Part{p.Device, p.Panel, idOf(i)}, "Behind %s at %d, %d", label(f.name(idOf(i))), at.X, at.Y)
+				add(Part{p.Device, p.Panel, idOf(i)}, "Behind %s at %d, %d", label(f.title(idOf(i))), at.X, at.Y)
 			}
 		}
 		end("In front of all")
@@ -238,7 +238,7 @@ func (f *professional) ownerText(owner any) string {
 		for _, p := range a.Pages {
 			for _, c := range f.place(idOf(p)) {
 				if r := recordOf(c); r.record == owner {
-					return text + " › " + label(p.Name.Value) + " › " + label(f.name(r))
+					return text + " › " + label(p.Name.Value) + " › " + label(f.title(r))
 				}
 			}
 		}

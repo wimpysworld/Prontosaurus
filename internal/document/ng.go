@@ -94,6 +94,8 @@ func (f *ng) name(record ID) string {
 	return ""
 }
 
+func (f *ng) title(record ID) string { return words(f.name(record)) }
+
 func (f *ng) button(control ID) ID {
 	if i, ok := control.record.(*pcf.Item); ok && i.Kind == pcf.ItemButton {
 		return control
@@ -310,9 +312,9 @@ func pageRows(f *pcf.File) []Row {
 	var out []Row
 	seen := map[*pcf.Device]bool{nil: true}
 	add := func(kind NodeKind, d *pcf.Device) {
-		out = append(out, Row{Kind: kind, Text: label(labelOf(d.Name)), Device: idOf(d), Hidden: d.Hidden.Value})
+		out = append(out, Row{Kind: kind, Text: spell(labelOf(d.Name)), Device: idOf(d), Hidden: d.Hidden.Value})
 		for p := d.FirstPage.Target; p != nil && len(out) < maxRows; p = p.Next.Target {
-			out = append(out, Row{Kind: NodePanel, Text: label(labelOf(p.Name)), Device: idOf(d), Panel: idOf(p), Hidden: p.Hidden.Value})
+			out = append(out, Row{Kind: NodePanel, Text: spell(labelOf(p.Name)), Device: idOf(d), Panel: idOf(p), Hidden: p.Hidden.Value})
 		}
 	}
 	section := func(title string, kind NodeKind, devices ...*pcf.Device) {
@@ -362,7 +364,7 @@ var keyNames = map[int]string{
 func (f *ng) hardKey(k *pcf.Key) HardKey {
 	id := k.KeyID.Value
 	return HardKey{
-		ID: id, Name: cmp.Or(f.keyName(id), fmt.Sprintf("Hard key %d", id)), Label: labelOf(k.Label),
+		ID: id, Name: cmp.Or(f.keyName(id), fmt.Sprintf("Hard key %d", id)), Label: words(labelOf(k.Label)), stored: labelOf(k.Label),
 		Nameable: k.Kind == pcf.KeyFirm,
 	}
 }
@@ -442,13 +444,13 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 	}
 	device := ""
 	if a.Device.Target != nil {
-		device = label(labelOf(a.Device.Target.Name))
+		device = spell(labelOf(a.Device.Target.Name))
 	}
 	switch a.Kind {
 	case pcf.ActionIRCode:
 		missing := a.Code.Value == ""
 		if name := labelOf(a.Name); name != "" {
-			return StepText{Icon: "signal", Verb: "Send IR code", Name: label(name), Broken: missing}
+			return StepText{Icon: "signal", Verb: "Send IR code", Name: spell(name), Broken: missing}
 		}
 		if f.neo() { // No code there has a name.
 			return StepText{Icon: "signal", Verb: "Send a learned IR code", Broken: missing}
@@ -463,17 +465,17 @@ func (f *ng) pageActionText(a *pcf.Action) StepText {
 			return textFor("link", "Press a missing button of", device)
 		}
 		if name := labelOf(a.Button.Target.Label); name != "" {
-			return textOn("link", "Press", device, label(name))
+			return textOn("link", "Press", device, spell(name))
 		}
 		if p, ok := f.placeOf(idOf(a.Button.Target), idOf(a.Device.Target)); ok {
-			return textOn("link", fmt.Sprintf("Press the button at %d, %d on", p.at.X, p.at.Y), device, label(f.name(p.panel)))
+			return textOn("link", fmt.Sprintf("Press the button at %d, %d on", p.at.X, p.at.Y), device, label(f.title(p.panel)))
 		}
 		return textFor("link", "Press a button without a name of", device)
 	case pcf.ActionJump:
 		if a.Page.Target == nil {
 			return textFor("jump", "Go to a missing page of", device)
 		}
-		return textOn("jump", "Go to page", device, label(labelOf(a.Page.Target.Name)))
+		return textOn("jump", "Go to page", device, spell(labelOf(a.Page.Target.Name)))
 	case pcf.ActionKeyAlias:
 		if a.Key() == nil {
 			return textFor("link", "Press a missing key of", device)

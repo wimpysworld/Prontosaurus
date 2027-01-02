@@ -171,12 +171,12 @@ func (d *Document) CanRename() bool {
 // label of a hard key, and empty for the file and for several controls.
 func (d *Document) SelectionName() string {
 	if key, ok := d.Key(); ok {
-		return key.Label
+		return key.stored
 	}
 	if d.format == nil || len(d.Others) > 0 {
 		return ""
 	}
-	return d.Name(d.Part().Record())
+	return d.format.name(d.Part().Record())
 }
 
 // RenameSelection changes the name of the selection. For a hard key, Part names
@@ -189,7 +189,7 @@ func (d *Document) RenameSelection(name string) error {
 	if !ok {
 		return d.Rename(d.Part().Record(), name)
 	}
-	if name == key.Label {
+	if name == key.stored {
 		return nil
 	}
 	undo, err := d.format.renameKey(d.Device, key.List, name)
@@ -197,10 +197,7 @@ func (d *Document) RenameSelection(name string) error {
 		return err
 	}
 	d.edited(d.Selection, d.Selection, undo)
-	key.Label = label(name)
-	if name == "" {
-		key.Label = ""
-	}
+	key, _ = d.Key()
 	d.Message = "Renamed " + key.Text()
 	return nil
 }

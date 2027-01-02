@@ -41,7 +41,7 @@ func (f *classic) rows() []Row {
 	var out []Row
 	panels := func(device ID, p *ccf.Panel) {
 		for ; p != nil && len(out) < maxRows; p = p.Next {
-			out = append(out, Row{Kind: NodePanel, Text: label(textOf(p.Name)), Device: device, Panel: idOf(p), Hidden: p.Hidden})
+			out = append(out, Row{Kind: NodePanel, Text: spell(textOf(p.Name)), Device: device, Panel: idOf(p), Hidden: p.Hidden})
 		}
 	}
 	section := func(title string, kind NodeKind, d *ccf.Device) {
@@ -49,7 +49,7 @@ func (f *classic) rows() []Row {
 			out = append(out, Row{Kind: NodeHeading, Text: title})
 		}
 		for ; d != nil && len(out) < maxRows; d = d.Next {
-			out = append(out, Row{Kind: kind, Text: label(textOf(d.Name)), Device: idOf(d)})
+			out = append(out, Row{Kind: kind, Text: spell(textOf(d.Name)), Device: idOf(d)})
 			panels(idOf(d), d.FirstPanel)
 		}
 	}
@@ -230,6 +230,8 @@ func (f *classic) name(record ID) string {
 	}
 	return ""
 }
+
+func (f *classic) title(record ID) string { return words(f.name(record)) }
 
 func (f *classic) button(control ID) ID {
 	if c, ok := control.record.(*ccf.Child); ok {
@@ -414,7 +416,8 @@ func (f *classic) hardKeys(device ID) []HardKey {
 	for i, name := range f.file.KeyNames() {
 		k := HardKey{ID: i, List: i + 1, Name: Capital(name), Actions: len(actionsIn(f.list(device, i+1)))}
 		if own := keyName(d, i); own != nil {
-			k.Label, k.Nameable = textOf(*own), true
+			k.stored, k.Nameable = textOf(*own), true
+			k.Label = words(k.stored)
 		}
 		keys = append(keys, k)
 	}
@@ -725,7 +728,7 @@ func (f *classic) icon(icon *ccf.Icon) string {
 func (f *classic) actionText(a *ccf.Action) StepText {
 	device := ""
 	if a.Device != nil {
-		device = label(textOf(a.Device.Name))
+		device = spell(textOf(a.Device.Name))
 	}
 	switch a.Type {
 	case ccf.ActionIRCode:
@@ -735,16 +738,16 @@ func (f *classic) actionText(a *ccf.Action) StepText {
 		case textOf(a.IRCode.Name) == "":
 			return StepText{Icon: "signal", Verb: "Send an IR code without a name"}
 		}
-		return StepText{Icon: "signal", Verb: "Send IR code", Name: label(textOf(a.IRCode.Name))}
+		return StepText{Icon: "signal", Verb: "Send IR code", Name: spell(textOf(a.IRCode.Name))}
 	case ccf.ActionButtonAlias:
 		if a.Button == nil {
 			return textFor("link", "Press a missing button of", device)
 		}
 		if name := textOf(a.Button.Name); name != "" {
-			return textOn("link", "Press", device, label(name))
+			return textOn("link", "Press", device, spell(name))
 		}
 		if p, ok := f.placeOf(idOf(a.Button), idOf(a.Device)); ok {
-			return textOn("link", fmt.Sprintf("Press the button at %d, %d on", p.at.X, p.at.Y), device, label(f.name(p.panel)))
+			return textOn("link", fmt.Sprintf("Press the button at %d, %d on", p.at.X, p.at.Y), device, label(f.title(p.panel)))
 		}
 		return textFor("link", "Press a button without a name of", device)
 	case ccf.ActionJump, ccf.ActionMarantzJump:
@@ -757,7 +760,7 @@ func (f *classic) actionText(a *ccf.Action) StepText {
 		if a.Panel == nil {
 			return textFor("jump", "Go to a missing panel of", device)
 		}
-		return textOn("jump", "Go to panel", device, label(textOf(a.Panel.Name)))
+		return textOn("jump", "Go to panel", device, spell(textOf(a.Panel.Name)))
 	case ccf.ActionDelay:
 		return waitText(int64(a.P2))
 	case ccf.ActionKeyAlias:
