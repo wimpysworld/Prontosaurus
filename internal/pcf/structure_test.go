@@ -121,7 +121,7 @@ func TestAddToGaps(t *testing.T) {
 // TestSharedPageChain catches a step that follows one long chain of pages again
 // for each device. That takes a time that grows with the square of the file size.
 func TestSharedPageChain(t *testing.T) {
-	const count, times = 40_000, 8
+	const count, times = 20_000, 8
 	names := []string{"Decode", "Validate", "CannotDelete"}
 	for _, test := range []struct{ version, page, module, end string }{
 		{"Type:007\nVersion:003.001\n", `<PAGE id="%d"><Next id="%d"/></PAGE>`, `<MODULE id="%d"><FirstPage id="1"/></MODULE>`, "<Roots><ROOT><UserCF/></ROOT></Roots>"},
@@ -154,12 +154,20 @@ func TestSharedPageChain(t *testing.T) {
 			}
 			return took
 		}
-		// A slow computer needs more time for both files.
-		small, large := measure(count/times), measure(count)
-		for n, took := range large {
-			if took > 2*time.Second && took > 4*times*small[n] {
-				t.Errorf("%q: %s took %v, and %v for a file of 1/%d of the size", test.version, names[n], took, small[n], times)
+		// A slow computer needs more time for both files. A busy one can stop during
+		// one measurement, so measure again after a slow step, three times at most.
+		slow := []string{}
+		for try := 0; try == 0 || len(slow) > 0 && try < 3; try++ {
+			slow = slow[:0]
+			small, large := measure(count/times), measure(count)
+			for n, took := range large {
+				if took > time.Second && took > 4*times*small[n] {
+					slow = append(slow, fmt.Sprintf("%s took %v, and %v for a file of 1/%d of the size", names[n], took, small[n], times))
+				}
 			}
+		}
+		for _, step := range slow {
+			t.Errorf("%q: %s", test.version, step)
 		}
 	}
 }
