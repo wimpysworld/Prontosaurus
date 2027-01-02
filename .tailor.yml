@@ -192,7 +192,8 @@ social:
     output: pages/og.png
     include_preview: false
   readme:
-    header: true
+    # The README uses the animated Button Wrangler banner in pages/.
+    header: false
     preferred_links:
       - bluesky
       - mastodon

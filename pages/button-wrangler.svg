@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="210" viewBox="0 0 840 210" role="img" aria-labelledby="title description">
+<title id="title">Prontosaurus: The button wrangler</title>
+<desc id="description">The dinosaur nudges a playback button into line with its neighbours. The finished row appears on a Pronto remote.</desc>
+<defs>
+<linearGradient id="shell" x1="0" x2="0" y1="0" y2="1"><stop offset="0.00" stop-color="#74647d"/><stop offset="0.50" stop-color="#4e3c5e"/><stop offset="1.00" stop-color="#35263e"/></linearGradient>
+<linearGradient id="key" x1="0" x2="0" y1="0" y2="1"><stop offset="0.00" stop-color="#fffae9"/><stop offset="0.50" stop-color="#ffeac8"/><stop offset="1.00" stop-color="#efb48e"/></linearGradient>
+<linearGradient id="lcd" x1="0" x2="0" y1="0" y2="1"><stop offset="0.00" stop-color="#b7a8b0"/><stop offset="1.00" stop-color="#d1bcc1"/></linearGradient>
+<clipPath id="tile"><rect width="840" height="210" rx="15"/></clipPath>
+<linearGradient id="board" x1="0" y1="0" x2="1" y2="0"><stop offset="0.00" stop-color="#25152e"/><stop offset="0.50" stop-color="#331a36"/><stop offset="1.00" stop-color="#582143"/></linearGradient>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse" x="3" y="0"><circle cx="8" cy="8" r="1.05" fill="#fcb59b" opacity=".44"/></pattern>
+<linearGradient id="gridFade" x1="0" x2="1" y1="0" y2="0"><stop offset="0.00" stop-color="#25152e"/><stop offset="0.50" stop-color="#25152e"/><stop offset="1.00" stop-opacity="0" stop-color="#25152e"/></linearGradient>
+<linearGradient id="face" x1="0" x2="0" y1="0" y2="1"><stop offset="0.00" stop-color="#ffb47c"/><stop offset="0.50" stop-color="#f0826a"/><stop offset="1.00" stop-color="#d94b67"/></linearGradient>
+<linearGradient id="veil" x1="0" y1="0" x2="1" y2="0"><stop offset="0.00" stop-color="#25152e"/><stop offset="1.00" stop-opacity="0" stop-color="#25152e"/></linearGradient>
+<g id="button0"><rect x="-26" y="-21" width="52" height="45" rx="9" fill="#1a1026" /><rect x="-25" y="-21" width="50" height="43" rx="8" fill="#c48c83" /><rect x="-25" y="-21" width="50" height="38" rx="8" fill="url(#key)" /><path d="M-18 -19H18" fill="none" stroke="#fff2be" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M8 -10L-5 0L8 10ZM-10 -10H-6V10H-10Z" fill="#26152f" /></g>
+<g id="button1"><rect x="-26" y="-21" width="52" height="45" rx="9" fill="#1a1026" /><rect x="-25" y="-21" width="50" height="43" rx="8" fill="#a83259" /><rect x="-25" y="-21" width="50" height="38" rx="8" fill="url(#face)" /><path d="M-18 -19H18" fill="none" stroke="#fff2be" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M-7 -12L12 0L-7 12Z" fill="#26152f" /></g>
+<g id="button2"><rect x="-26" y="-21" width="52" height="45" rx="9" fill="#1a1026" /><rect x="-25" y="-21" width="50" height="43" rx="8" fill="#c48c83" /><rect x="-25" y="-21" width="50" height="38" rx="8" fill="url(#key)" /><path d="M-18 -19H18" fill="none" stroke="#fff2be" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M-8 -10L5 0L-8 10ZM6 -10H10V10H6Z" fill="#26152f" /></g>
+</defs>
+<style>
+text{font-family:"Work Sans",system-ui,sans-serif}
+@keyframes blink{0%,9%,12%,78%,81%,100%{transform:scaleY(1)}10.5%,79.5%{transform:scaleY(.08)}}
+.blink{animation:blink 7.2s ease-in-out infinite;transform-origin:440px 58px}
+@keyframes nudge{0%,9%,50%,100%{transform:rotate(0deg)}17%,20%{transform:rotate(7deg)}32%,35%{transform:rotate(22deg)}}
+.nudge{animation:nudge 7.2s cubic-bezier(.45,0,.26,1) infinite;transform-origin:375px 175px}
+@keyframes drag{0%,20%,98%,100%{transform:translate(-18px,-29px)}32%,89%{transform:translate(0,0)}}
+.drag{animation:drag 7.2s cubic-bezier(.45,0,.26,1) infinite;}
+@keyframes middle{0%,32%,98%,100%{transform:translate(-5px,19px)}40%,89%{transform:translate(0,0)}}
+.middle{animation:middle 7.2s cubic-bezier(.4,0,.17,1) infinite;}
+@keyframes right{0%,39%,98%,100%{transform:translate(6px,-13px)}47%,89%{transform:translate(0,0)}}
+.right{animation:right 7.2s cubic-bezier(.4,0,.17,1) infinite;}
+@keyframes guides{0%,17%,61%,100%{opacity:0}23%,56%{opacity:1}}
+.guides{animation:guides 7.2s ease-in-out infinite;}
+@keyframes select{0%,46%,98%,100%{opacity:1}49%,90%{opacity:0}}
+.select{animation:select 7.2s ease-in-out infinite;}
+@keyframes align{0%,46%,64%,100%{opacity:0}50%,59%{opacity:1}}
+.align{animation:align 7.2s ease-in-out infinite;}
+@keyframes copy{0%,56%{transform:translate(593px,108px) scale(1);opacity:0}57%{opacity:.94}71%{transform:translate(756.5px,98px) scale(.40);opacity:.94}73%,100%{transform:translate(756.5px,98px) scale(.40);opacity:0}}
+.copy{animation:copy 7.2s ease-in-out infinite;}
+@keyframes appear{0%,70%,91%,100%{opacity:0}72%,89%{opacity:1}}
+.appear{animation:appear 7.2s ease-in-out infinite;}
+@keyframes ghost{0%,68%,94%,100%{opacity:1}71%,91%{opacity:0}}
+.ghost{animation:ghost 7.2s ease-in-out infinite;}
+@keyframes click{0%,73%,80%,100%{transform:translateY(0)}75%,78%{transform:translateY(2px)}}
+.click{animation:click 7.2s ease-in-out infinite;}
+@keyframes done{0%,73%,86%,100%{opacity:0}77%,82%{opacity:1}}
+.done{animation:done 7.2s ease-in-out infinite;}
+@keyframes draw{0%,46%,84%,100%{opacity:0}50%,77%{opacity:1}}
+.draw{animation:draw 7.2s ease-in-out infinite;}
+.copy,.ghost,.select{opacity:0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<g clip-path="url(#tile)">
+<rect x="0" y="0" width="840" height="210" rx="0" fill="url(#board)" /><rect x="0" y="0" width="840" height="210" rx="0" fill="url(#dots)" /><rect x="0" y="0" width="395" height="210" rx="0" fill="url(#gridFade)" /><circle cx="396" cy="102" r="111" fill="#8a3364" /><circle cx="396" cy="102" r="87" fill="#c94f6d" /><circle cx="396" cy="102" r="62" fill="#f0826a" /><circle cx="396" cy="102" r="39" fill="#f9e2af" /><rect x="244" y="0" width="118" height="210" rx="0" fill="url(#veil)" /><path d="M0 217C100 209 139 186 238 199C336 212 375 171 456 188Q534 205 642 186T851 182V214H0Z" fill="#5e2a50" /><path d="M0 195C159 242 247 156 331 154Q367 151 389 163Q424 185 438 219H0Z" fill="#1a1026" /><g fill="#26152f"><path d="M0 188C175 254 241 155 336 153C374 151 416 171 421 211H0Z" fill="#26152f" /><g class="nudge">
+<path d="M344 163C388 149 391 136 398 105C406 70 407 46 438 46C454 46 477 54 477 66C477 78 456 74 448 75C425 76 454 139 397 193H345Z" fill="#26152f" /><g class="blink">
+<circle cx="440" cy="58" r="4.3" fill="#f9e2af" />
+</g>
+
+</g>
+</g><g transform="translate(512 23)">
+<rect x="0" y="0" width="163" height="27" rx="8" fill="#24142f" stroke="#7a3d6a"/><path d="M40 4V23M81 4V23M122 4V23" fill="none" stroke="#5a3351" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /><path d="M13 6V21M16 9H29M16 14H25M16 19H30M52 13.5H69M56 8H65M56 19H65M93 9H111M93 14H107M93 19H110M102 5V23M135 8H151V19H135Z M140 8V19M146 8V19" fill="none" stroke="#d8a9ad" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><g class="draw">
+<rect x="44" y="3" width="33" height="21" rx="5" fill="#f0826a" /><path d="M52 13.5H69M56 8H65M56 19H65" fill="none" stroke="#26152f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+
+</g>
+<g class="guides">
+<path d="M476 84H700M476 132H700M503 30V180M683 30V180" fill="none" stroke="#ffd490" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/><path d="M455 108H700" fill="none" stroke="#ffc0ac" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 4"/>
+</g>
+<g transform="translate(529 108)">
+<g class="drag">
+<use href="#button0" x="0" y="0" /><g class="select">
+<rect x="-30" y="-27" width="60" height="54" rx="1" fill="none" stroke="#ffc89a" stroke-width="1.5"/><rect x="-33.2" y="-30.2" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/><rect x="-33.2" y="23.8" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/><rect x="26.8" y="-30.2" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/><rect x="26.8" y="23.8" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/>
+</g>
+
+</g>
+
+</g>
+<g transform="translate(593 108)">
+<g class="middle">
+<use href="#button1" x="0" y="0" />
+</g>
+
+</g>
+<g transform="translate(657 108)">
+<g class="right">
+<use href="#button2" x="0" y="0" />
+</g>
+
+</g>
+<g transform="translate(593 108)">
+<g class="align">
+<rect x="-95" y="-28" width="190" height="56" rx="1" fill="none" stroke="#ffc89a" stroke-width="1.5"/><rect x="-98.2" y="-31.2" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/><rect x="-98.2" y="24.8" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/><rect x="91.8" y="-31.2" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/><rect x="91.8" y="24.8" width="6.4" height="6.4" rx="0.5" fill="#ffefd6" stroke="#e26072" stroke-width="1"/>
+</g>
+
+</g>
+<g transform="translate(698 11) scale(1)">
+
+<path d="M5 22Q5 6 22 5Q61 1 101 5Q119 6 119 23V121Q119 151 106 179Q102 188 87 189H37Q21 188 17 179Q5 151 5 121Z" fill="#140d20" stroke="#180d21" stroke-width="5"/>
+<path d="M3 18Q3 3 22 2Q61 -1 99 2Q117 3 117 18V116Q117 148 104 175Q100 184 85 185H35Q19 184 15 175Q3 148 3 116Z" fill="url(#shell)" stroke="#ac8696" stroke-width="1.4"/>
+<path d="M8 17Q10 7 24 7Q62 4 98 7Q109 8 111 17" fill="none" stroke="#ccb1ac" stroke-width="1.4"/>
+<rect x="12" y="18" width="93" height="113" rx="7" fill="#1e152b"/>
+<rect x="18" y="25" width="81" height="88" rx="3" fill="url(#lcd)"/>
+<path d="M17 117H100V120Q98 126 92 126H25Q19 126 17 120Z" fill="#44314c" stroke="#856377"/>
+<path d="M39 117V126M59 117V126M79 117V126" stroke="#1d1426" stroke-width="2"/>
+<path d="M24 121H30M46 121H51M66 121H71M86 121H91" stroke="#f9e2af" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M107 29Q114 31 114 40V100Q114 110 107 112Z" fill="#281931"/>
+<path d="M107 49H115M107 70H115M107 91H115" stroke="#79556e" stroke-width="2"/>
+<path d="M109 39L111 36L113 39M109 58L111 61L113 58M109 79H113M111 77V81M109 101H113" fill="none" stroke="#ffdeba" stroke-width="1.4"/>
+<g fill="#21152f" stroke="#92738a" stroke-width="1"><ellipse cx="60" cy="155" rx="25" ry="21"/>
+<rect x="21" y="139" width="12" height="13" rx="4"/><rect x="87" y="139" width="12" height="13" rx="4"/>
+<rect x="21" y="157" width="12" height="13" rx="4"/><rect x="87" y="157" width="12" height="13" rx="4"/></g>
+<path d="M60 140L81 155L60 171L39 155Z" fill="#51405c"/>
+<path d="M57 145H63L60 141ZM57 165H63L60 169ZM47 152V158L43 155ZM73 152V158L77 155Z" fill="#ffe0af"/>
+<circle cx="60" cy="155" r="6" fill="#97768c"/>
+<rect x="18" y="25" width="81" height="15" rx="2" fill="#76536a" /><text x="59" y="36" fill="#fff5e2" font-size="10" font-weight="680" text-anchor="middle">Player</text><rect x="22" y="44" width="73" height="36" rx="4" fill="#26152f" /><circle cx="59" cy="65" r="15" fill="#8a3364" /><circle cx="59" cy="65" r="12" fill="#c94f6d" /><circle cx="59" cy="65" r="8" fill="#f9e2af" /><path d="M22 66L39 52L62 75L77 62L95 74V79H22Z" fill="#d56570" /><path d="M22 72L46 61L59 71L71 59L95 70V79H22Z" fill="#51254d" /><rect x="22" y="78" width="73" height="2" rx="0" fill="#51254d" /><rect x="23" y="83" width="71" height="2" rx="1" fill="#6a4a62" /><rect x="23" y="83" width="22" height="2" rx="1" fill="#c94f6d" /><rect x="44" y="82" width="5" height="4" rx="1" fill="#f9e2af" /><g class="ghost">
+<rect x="22" y="89" width="73" height="18" rx="3" fill="none" stroke="#81556f" stroke-width="1.5" stroke-dasharray="3 3"/>
+</g>
+<g class="appear">
+<g transform="translate(58.5 98)">
+<g transform="scale(.4)">
+<use href="#button0" x="-64" y="0" /><use href="#button2" x="64" y="0" /><g class="click">
+<use href="#button1" x="0" y="0" />
+</g>
+
+</g>
+
+</g>
+
+</g>
+
+</g>
+<g class="copy">
+<use href="#button0" x="-64" y="0" /><use href="#button1" x="0" y="0" /><use href="#button2" x="64" y="0" />
+</g>
+<g class="done">
+<path d="M0 -6 Q.6 -.6 5 0 Q.6 .6 0 6 Q-.6 .6 -5 0 Q-.6 -.6 0 -6Z" fill="#f9e2af" transform="translate(690 45) scale(1.35)"/><path d="M0 -6 Q.6 -.6 5 0 Q.6 .6 0 6 Q-.6 .6 -5 0 Q-.6 -.6 0 -6Z" fill="#f9e2af" transform="translate(676 60) scale(0.72)"/><path d="M0 -6 Q.6 -.6 5 0 Q.6 .6 0 6 Q-.6 .6 -5 0 Q-.6 -.6 0 -6Z" fill="#f9e2af" transform="translate(816 25) scale(0.72)"/>
+</g>
+<g class="draw">
+<path d="M0 -6 Q.6 -.6 5 0 Q.6 .6 0 6 Q-.6 .6 -5 0 Q-.6 -.6 0 -6Z" fill="#f9e2af" transform="translate(578 65) scale(0.69)"/><path d="M0 -6 Q.6 -.6 5 0 Q.6 .6 0 6 Q-.6 .6 -5 0 Q-.6 -.6 0 -6Z" fill="#f9e2af" transform="translate(613 147) scale(1)"/><path d="M0 -6 Q.6 -.6 5 0 Q.6 .6 0 6 Q-.6 .6 -5 0 Q-.6 -.6 0 -6Z" fill="#f9e2af" transform="translate(634 153) scale(0.56)"/>
+</g>
+
+<text x="31" y="84" font-size="43" font-weight="800" letter-spacing="-1.6" fill="#fff4df">Prontosaurus</text>
+<text x="33" y="114" font-size="17" font-weight="500" fill="#f4d9ce">Edit Philips Pronto remotes</text>
+<text x="33" y="137" font-size="17" font-weight="500" fill="#f4d9ce">on Linux and macOS</text>
+</g>
+<rect x=".6" y=".6" width="838.8" height="208.8" rx="14.5" fill="none" stroke="#7a3d6a" stroke-width="1.2"/>
+</svg>

@@ -1,8 +1,6 @@
-<!-- tailor:social-header:start -->
 <p align="center">
-  <a href="https://github.com/wimpysworld/Prontosaurus"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/hero-dark.svg"><img src="https://raw.githubusercontent.com/wimpysworld/Prontosaurus/social-assets/hero-light.svg" alt="Prontosaurus"></picture></a>
+  <a href="https://github.com/wimpysworld/Prontosaurus"><img src="pages/button-wrangler.svg" alt="Prontosaurus: a dinosaur nudges playback buttons into line on a Philips Pronto layout"></a>
 </p>
-<!-- tailor:social-header:end -->
 
 <!-- tailor:social-links:start -->
 <p align="center">
