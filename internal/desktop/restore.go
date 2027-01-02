@@ -134,9 +134,11 @@ func (s *seeker) open(log *session.Log) (*ng.Remote, error) {
 	return ng.Open(d, log)
 }
 
-// sendsUSB reports whether the dialog is for Restore or Write over USB, or for
-// their way out.
-func (v *link) sendsUSB() bool { return v.send == sendRaw || v.send == sendRescue }
+// sendsUSB reports whether the dialog is for work with a USB remote only: Restore or
+// Write, their way out, or Learn.
+func (v *link) sendsUSB() bool {
+	return v.send == sendRaw || v.send == sendRescue || v.send == sendLearn
+}
 
 // askRestore opens the dialog for Restore over USB.
 func (w *window) askRestore() {

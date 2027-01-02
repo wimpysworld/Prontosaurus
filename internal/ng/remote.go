@@ -85,6 +85,11 @@ const (
 	// dlcf erases the configuration of a grey remote and starts its write mode. The
 	// same rule holds. With a wrong size in the remote, it erases other data too.
 	dlcf command = "DLCF"
+
+	// learn lets a grey remote learn an infrared code. The remote stores nothing.
+	learn command = "LEAR B"
+	// collect asks for that code. send accepts it only when a code is there.
+	collect command = "ACK"
 )
 
 // commands returns the commands that a remote of the family can get.
@@ -92,7 +97,7 @@ func (f Family) commands() []command {
 	if f == Colour {
 		return []command{dummy, gpid, gblv, gbov, gapv, gvcf, parkUp}
 	}
-	return []command{dummy, gpid, gblv, gapv, gcfi, ulcf}
+	return []command{dummy, gpid, gblv, gapv, gcfi, ulcf, learn}
 }
 
 // Remote is a connection to a remote. It is not safe for concurrent use.
@@ -102,6 +107,8 @@ type Remote struct {
 	log    *session.Log
 	write  writeMode
 	build  string // From the last frameContact.
+	// learned tells that the remote reported a learned code and waits for collect.
+	learned bool
 	// holds tells that a colour remote answered the last query only after its second
 	// send. After a restart, its firmware can read the wrong one of its two USB
 	// buffers. It then keeps each command back until the next one comes.
@@ -301,6 +308,9 @@ func (r *Remote) send(c command) error {
 	list := r.family.commands()
 	if r.write.allowed {
 		list = append(list, map[Family]command{Colour: parkDown, Grey: dlcf}[r.family])
+	}
+	if r.learned {
+		list = append(list, collect)
 	}
 	if !slices.Contains(list, c) {
 		return fmt.Errorf("ng: %q is not a permitted command for the %s family", string(c), r.family)

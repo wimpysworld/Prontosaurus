@@ -254,6 +254,7 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 	form.aim = func(at guigui.Widget) { w.focus = at }
 	steps := &form.steps
 	steps.settle, steps.aim = func() bool { return w.accept(w.commitFields()) }, form.aim
+	steps.askLearn = w.askLearn
 	steps.actions = actions{state: w.stepState, run: w.runStep}
 	steps.offer = func(items []menuItem) {
 		w.menu.back = &steps.add // It can have the focus for the first time.

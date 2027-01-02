@@ -31,6 +31,7 @@ A new button sends nothing until you give it a code. These steps are for a Class
 3. Give the button its code in one of these ways:
    - To use a code that the file already has, choose it in **Copy from**. Each line shows the name of the code, its device and its button.
    - To enter a new code, paste it in **Pronto Hex** and press <kbd>Enter</kbd>.
+   - To take a code from another remote, [learn it with a Pronto NG](Connect-a-Remote#learn-a-code-with-a-pronto-ng). This is experimental. It needs Linux and a grey Pronto NG, such as the RU960.
 
 The file has the code when the warning under the form goes away. **Name** is only for you. It does not find or fill in a code.
 

@@ -257,6 +257,23 @@ When the window says that the remote started, nothing was erased. Leave out step
 
 We have not tested these steps with a real remote. Prontosaurus does not include the updater, and it does not write firmware.
 
+## Learn a code with a Pronto NG
+
+A grey Pronto NG (RU950, RU960, TSU3000 or TSU3500) can receive the signal of another remote while it is connected over USB. Prontosaurus then puts the code in the open file. The configuration in the Pronto does not change.
+
+> [!NOTE]
+> This is 🧪, and not tested with a real remote. A colour Pronto NG cannot learn a code this way yet.
+
+1. Connect the Pronto to the computer with its USB cable, and turn it on.
+2. Open your file. It can be a Classic or a Pronto NG file, for any model.
+3. Select the button or the hard key, then choose **Add IR code** under **Actions**. To replace a code, select its action in the list.
+4. At **Learn with**, select **Pronto NG over USB…**, choose the remote, and select **Learn**.
+5. When the window tells you, point the other remote at the Pronto and press the button to learn.
+
+Prontosaurus waits for the signal for one minute. **Cancel** stops only the wait of Prontosaurus, because no command stops the remote.
+
+Some remotes alternate between two signals, one for each press. A Pronto NG file keeps both signals. A Classic file holds only one, so Prontosaurus can refuse such a code there. Learn it on the Classic remote itself.
+
 ## Access to a Pronto NG
 
 Linux needs a rule that gives you access to the remote. Without the rule, the window says "You do not have permission to use" and the path of the remote.
@@ -320,4 +337,4 @@ Try these in this order:
 
 ### Report a fault
 
-Choose **Remote › Save Log…** and attach the log to an [issue](https://github.com/wimpysworld/Prontosaurus/issues). The log holds the port, the commands, the replies, times and counts. For a USB remote, it also holds the USB description of the connection, but not the serial number. It holds nothing from your configuration except its size, its place and its date. For a backup of a Pronto NG, it also holds the firmware version and the name of the backup file. Do not attach the backup.
+Choose **Remote › Save Log…** and attach the log to an [issue](https://github.com/wimpysworld/Prontosaurus/issues). The log holds the port, the commands, the replies, times and counts. For a USB remote, it also holds the USB description of the connection, but not the serial number. It holds nothing from your configuration except its size, its place and its date. For a backup of a Pronto NG, it also holds the firmware version and the name of the backup file. After **Learn**, it also holds the learned code. Do not attach the backup.

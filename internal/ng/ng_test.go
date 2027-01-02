@@ -1,6 +1,7 @@
 package ng
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -60,7 +61,7 @@ func (s *script) close() error { return nil }
 func TestSendRefusesOtherCommands(t *testing.T) {
 	for family, want := range map[Family][]string{
 		Grey: {
-			"DUMMY\n\r\n", "GPID\r\n", "GBLV\r\n", "GAPV\r\n", "GCFI\r\n", "ULCF\r\n",
+			"DUMMY\n\r\n", "GPID\r\n", "GBLV\r\n", "GAPV\r\n", "GCFI\r\n", "ULCF\r\n", "LEAR B\r\n",
 			"\x00", "\x0b", "\x0c\x00\x00\xc0\x00\x01\x00\x00\x00", "\x0c\x00\x00\xc0\x00\xf0\xff\x00\x00",
 			"\x0d\x00\x00\x00\x00\x01\x00", "\x0d\x00\x00\x00\x00\x78\x00",
 		},
@@ -85,7 +86,7 @@ func TestSendRefusesOtherCommands(t *testing.T) {
 		for _, c := range []command{
 			"DUMMY\n", "GPID", "GBLV", "GBOV", "GAPV", "GCFI", "GVCF", "ULCF", "PARK UP",
 			"DLCF", "PARK DN", "PARK XX", "FVMS", "TNOR", "TNAN", "CBER", "CBPR", "RCAL", "BOOT", "STIM", "SDAT",
-			"TRIR", "TRDB", "STTR", "LEAR", "", "DUMMY", "gpid", "GPID\r\nBOOT",
+			"TRIR", "TRDB", "STTR", "LEAR", "LEAR A", "LEAR B", "ACK", "", "DUMMY", "gpid", "GPID\r\nBOOT",
 		} {
 			try(string(c)+"\r\n", r.send(c))
 		}
@@ -352,5 +353,43 @@ func TestOtherDescriptorsAreRefused(t *testing.T) {
 		if test.ok && err != nil || !test.ok && !errors.As(err, &other) {
 			t.Errorf("%s: the error is %v", name, err)
 		}
+	}
+}
+
+// A wrong learned code would go into the file of a person without an error. The
+// forms of the replies come from the firmware of the RU960.
+func TestLearn(t *testing.T) {
+	for name, c := range map[string]struct {
+		begin   []string
+		code    string
+		want    []byte
+		err     error
+		refused bool // Another error.
+	}{
+		"late signal":   {begin: []string{"ACK\n\r", "SUCC", "ESS 4\n\r"}, code: "\x0f\x6c\x01\x02", want: []byte{0, 0x0f, 0x6c, 1, 2}},
+		"fast signal":   {begin: []string{"ACK\n\rSUCCESS 4\n\r"}, code: "\x0f\x6c\x01\x02", want: []byte{0, 0x0f, 0x6c, 1, 2}},
+		"short code":    {begin: []string{"ACK\n\r", "SUCCESS 9\n\r"}, code: "\x0f\x6c\x01\x02", refused: true},
+		"no signal":     {begin: []string{"ACK\n\r", "FAILED 0\n\r"}, err: ErrNoSignal},
+		"no end":        {begin: []string{"ACK\n\r"}, err: ErrLearns},
+		"other command": {begin: []string{"NAK\n\r"}, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := &script{pause: 5 * time.Second, replies: map[string][]string{
+					"DUMMY\n\r\n": {"NAK\n\r"},
+					"GPID\r\n":    {"ACK\n\rRU960\n\r"},
+					"LEAR B\r\n":  c.begin,
+					"ACK\r\n":     {c.code},
+				}}
+				r := &Remote{stream: s, family: Grey, log: &session.Log{}}
+				got, err := r.Learn(t.Context(), func() {})
+				if !bytes.Equal(got, c.want) || (err != nil) != (c.refused || c.err != nil) || c.err != nil && !errors.Is(err, c.err) {
+					t.Errorf("Learn gives % x and the error %v", got, err)
+				}
+				if r.send(collect) == nil {
+					t.Error("ACK can go out after the learn")
+				}
+			})
+		})
 	}
 }

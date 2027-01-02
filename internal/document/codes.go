@@ -105,6 +105,33 @@ func (s Step) learnedHex() (string, error) {
 	return sif.ToHex(code)
 }
 
+// WithLearned returns an IR code with the code that a Pronto NG learned. A Pronto NG
+// file gets the same bytes, because Pronto Hex cannot hold each code.
+func (d *Document) WithLearned(s Step, code []byte) (Step, error) {
+	if _, err := sif.Words(code); err != nil {
+		return s, err
+	}
+	page := pcf.Action{Kind: pcf.ActionIRCode, Code: pcf.Value[string]{Value: pcf.CodeText(code)}}
+	if _, ok := d.format.(*ng); !ok {
+		as := Step{Kind: KindIRCode, page: page}
+		hex, ok := as.listHex()
+		if !ok {
+			return s, sif.ErrToggle // Words accepts the code, so nothing else can be the reason.
+		}
+		data, err := ccf.ParseProntoHex(hex)
+		if err != nil {
+			return s, err
+		}
+		s.code = &ccf.IRCode{Name: s.code.Name, Data: data}
+		return s, nil
+	}
+	if s.page.Kind == "" {
+		s.page, s.name = page, string(pageText(s.CodeName()))
+	}
+	s.page.Code = page.Code
+	return s, nil
+}
+
 // Signal returns what an action sends.
 func (s Step) Signal() Signal {
 	if s.page.Kind != "" {
