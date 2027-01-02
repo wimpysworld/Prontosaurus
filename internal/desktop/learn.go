@@ -45,16 +45,18 @@ func (w *window) startLearn() {
 		v.results <- func() {
 			var o linkOutcome
 			switch {
-			case err == nil && !v.leaving:
+			case ctx.Err() != nil: // The person stopped it, so a code that came then does not count.
+				if v.hears {
+					o.said = "Stopped. The remote can still wait for a signal."
+				}
+			case err != nil:
+				o = learnOutcome(d, err)
+			default:
 				if err = w.properties.form.steps.take(code); err != nil {
 					o = learnOutcome(d, err)
 				} else {
 					o.said = "Learned the code."
 				}
-			case ctx.Err() == nil:
-				o = learnOutcome(d, err)
-			case v.hears:
-				o.said = "Stopped. The remote can still wait for a signal."
 			}
 			w.endLink(log, o)
 		}
