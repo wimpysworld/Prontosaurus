@@ -18,12 +18,13 @@ type Stage int
 
 // The steps of Restore, in their order. From Erasing on, nothing stops the work.
 const (
-	Checking   Stage = iota // Who the remote is, and whether the data fits it.
-	BackingUp               // The remote as it is now, with two reads.
-	Erasing                 // The configuration in the remote.
-	Sending                 // The new configuration.
-	Restarting              // The remote checks it.
-	Comparing               // A read of the new configuration.
+	Checking     Stage = iota // Who the remote is, and whether the data fits it.
+	BackingUp                 // The remote as it is now, with two reads.
+	Erasing                   // The configuration in the remote.
+	Sending                   // The new configuration.
+	Restarting                // The remote checks it.
+	Comparing                 // A read of the new configuration.
+	Reconnecting              // The person must connect the USB cable again. See ErrCable.
 )
 
 // The errors of Restore. After each of these, nothing was erased.
@@ -123,6 +124,8 @@ const (
 	// editor. It is also before a second read of the new configuration, because
 	// the remote can still be busy when the first one fails.
 	startPause = 8 * time.Second
+	// cableTime is the longest wait until the person takes the cable out.
+	cableTime = 2 * time.Minute
 )
 
 // driver has the steps of Restore that depend on the family.
@@ -346,25 +349,49 @@ func silent(open func() (*Remote, error)) bool {
 
 // compareTwice reads the new configuration, and reads it again only when the first
 // read fails or differs. A read of a real remote can fail without a fault in the
-// data.
+// data. Before the second read, the person connects the cable again when the remote
+// needs that.
 func compareTwice(ctx context.Context, open func() (*Remote, error), want []byte, log *session.Log, progress func(s Stage, done, total int)) error {
 	first := compare(ctx, open, want, progress)
 	if first == nil {
 		return nil
 	}
 	log.Add("the first comparison failed: %v", first)
-	if err := pause(ctx, startPause); err != nil {
+	if errors.Is(first, ErrCable) {
+		progress(Reconnecting, 0, 0)
+		if !unplugged(ctx, open) {
+			log.Add("nobody took the cable out")
+			return first
+		}
+	} else if err := pause(ctx, startPause); err != nil {
 		return err
 	}
 	err := compare(ctx, open, want, progress)
 	if err != nil {
 		log.Add("the second comparison failed: %v", err)
 	}
+	// Without the cable, nothing new is known about the write.
+	if errors.As(first, new(*UncomparedError)) && (errors.Is(err, ErrGone) || errors.Is(err, ErrLost)) {
+		return first
+	}
 	// A read that gave other data counts more than one that did not start.
 	if errors.As(err, new(*UncomparedError)) && !errors.As(first, new(*UncomparedError)) {
 		return first
 	}
 	return err
+}
+
+// unplugged waits until the remote goes away. It sends nothing.
+func unplugged(ctx context.Context, open func() (*Remote, error)) bool {
+	r, err := open()
+	if err != nil {
+		return errors.Is(err, ErrGone)
+	}
+	defer func() { _ = r.Close() }()
+	for deadline := time.Now().Add(cableTime); err == nil && time.Until(deadline) > 0; {
+		_, err = r.receive(ctx, pollTime)
+	}
+	return errors.Is(err, ErrLost)
 }
 
 func compare(ctx context.Context, open func() (*Remote, error), want []byte, progress func(s Stage, done, total int)) error {
@@ -385,7 +412,7 @@ func compare(ctx context.Context, open func() (*Remote, error), want []byte, pro
 	}
 	data, err := drivers[id.Family].read(r, ctx, len(want), func(done int) { progress(Comparing, done, len(want)) })
 	// Only a colour remote checks the sum of the write. It rounds an odd size up.
-	if errors.Is(err, ErrNoAnswer) && id.Family == Colour && id.Size == int64((len(want)+1)&^1) {
+	if (errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrCable)) && id.Family == Colour && id.Size == int64((len(want)+1)&^1) {
 		return &UncomparedError{err}
 	}
 	if err != nil {

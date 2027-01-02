@@ -45,8 +45,9 @@ const (
 	// startTime is the longest wait for the start of the application. The emulated
 	// remote needed 4.7 s.
 	startTime = 12 * time.Second
-	// startRest is without a command after the start.
-	startRest = time.Second
+	// startRest is without a command after the start. With 1 s, a real RU980 was
+	// slow to answer the first command, and then kept each command back.
+	startRest = 5 * time.Second
 )
 
 // writeStarts are the known addresses of the configuration. The boot loader reports

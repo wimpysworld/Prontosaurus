@@ -287,8 +287,13 @@ func (r *Remote) startColour(ctx context.Context, loader uint32) error {
 	return err
 }
 
-// park sends parkUp or parkDown to a colour remote, until it is not busy.
+// park sends parkUp or parkDown to a colour remote, until it is not busy. It sends
+// nothing to a remote that keeps commands back: a later session would start the
+// read or the write mode then, and the next commands could hang the remote.
 func (r *Remote) park(ctx context.Context, c command) error {
+	if r.holds {
+		return fmt.Errorf("%s was not sent: %w", c, ErrCable)
+	}
 	for try := range parkTries {
 		if try > 0 {
 			if err := pause(ctx, busyTime); err != nil {
@@ -296,6 +301,9 @@ func (r *Remote) park(ctx context.Context, c command) error {
 			}
 		}
 		reply, err := r.request(ctx, c, parkTime)
+		if errors.Is(err, ErrNoAnswer) { // The remote can still hold the command.
+			return fmt.Errorf("%w: %w", ErrCable, err)
+		}
 		if err != nil {
 			return err
 		}

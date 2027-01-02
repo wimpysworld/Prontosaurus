@@ -213,7 +213,9 @@ Prontosaurus refuses a file for another model, so a file for the RU980 never goe
 
 The work is complete only when Prontosaurus read the new configuration back and it is the same as the data that it sent. When the window says "Nothing was written", it also gives the reason. The configuration in the remote is then as it was before this try.
 
-Sometimes a colour remote takes the new configuration, but does not let Prontosaurus read it back. The window then says "The remote accepted the configuration, but Prontosaurus could not compare it." Try the remote. When it works, you do not need to write again.
+Sometimes the USB connection of a colour remote needs a new start after the write. The window then asks you to take the USB cable out of the remote and put it in again. Leave the battery in. Prontosaurus then compares the configuration.
+
+When you do not do this in two minutes, or the read fails again, the window says "The remote accepted the configuration, but Prontosaurus could not compare it." Take the cable out, then try the remote. When it works, you do not need to write again.
 
 The backup from step 3 goes to the folder `Prontosaurus Backups`, as with [a Classic remote](#when-to-back-up-first), and it never replaces a file. Prontosaurus saves no `written` copy for a Pronto NG.
 

@@ -162,6 +162,9 @@ func usbOutcome(d ng.Device, backup bool, file string, id *ng.Identity, err erro
 	case errors.Is(err, ng.ErrGone):
 		o.title = "The remote is not connected now."
 		o.text = "Connect the remote, press Try Again, and choose it from the list."
+	case errors.Is(err, ng.ErrCable):
+		o.title = "The USB connection of the remote needs a new start."
+		o.text = "Take the USB cable out of the remote, put it in again, then try again."
 	case errors.Is(err, ng.ErrNoAnswer):
 		o.title = "The remote did not answer."
 		o.text = "Check that the remote is on. Disconnect its USB cable, connect it again, then try again."

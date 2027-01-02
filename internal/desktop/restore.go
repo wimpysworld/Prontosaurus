@@ -407,6 +407,8 @@ func (v *link) restoreTexts() (status, hint string) {
 		return "Writing the new configuration to the remote…", amount + stays
 	case stage == ng.Restarting:
 		return "The remote restarts and checks the new configuration…", stays
+	case stage == ng.Reconnecting:
+		return "Take the USB cable out of the remote, then put it in again.", "The remote accepted the new configuration, but its USB connection needs a new start. Prontosaurus then compares the configuration. Leave the battery in."
 	case stage == ng.Comparing:
 		return "Reading the new configuration back to compare it with the file…", amount + stays
 	case v.halted:
@@ -451,7 +453,7 @@ func restoreOutcome(d ng.Device, made, backup, earlier string, err error, stoppe
 		return linkOutcome{
 			level: 1, rescues: true, detail: err.Error(), facts: facts,
 			title: "The remote accepted the configuration, but Prontosaurus could not compare it.",
-			text: "The check sum of the write is correct. Try the remote, and check its clock." +
+			text: "The check sum of the write is correct. Take the USB cable out. Then try the remote, and check its clock." +
 				"\nWhen the remote works, press Close. When it does not work, press Send Again…",
 		}
 	}
@@ -498,7 +500,7 @@ func restoreOutcome(d ng.Device, made, backup, earlier string, err error, stoppe
 		}
 		return o
 	}
-	o := linkOutcome{level: 2, title: notWritten, detail: err.Error(), facts: facts, dead: d.Family == ng.Colour && errors.Is(err, ng.ErrNoAnswer)}
+	o := linkOutcome{level: 2, title: notWritten, detail: err.Error(), facts: facts, dead: d.Family == ng.Colour && errors.Is(err, ng.ErrNoAnswer) && !errors.Is(err, ng.ErrCable)}
 	var version *ng.VersionError
 	var model *modelError
 	verb := "restore only "
@@ -549,7 +551,7 @@ func restoreOutcome(d ng.Device, made, backup, earlier string, err error, stoppe
 // usbFault adds the text and the command for a failure of the connection or of
 // the read. It reports whether err is one.
 func (o *linkOutcome) usbFault(d ng.Device, err error) bool {
-	known := []error{ng.ErrPermission, ng.ErrBusy, ng.ErrGone, ng.ErrNoAnswer, ng.ErrLost, ng.ErrWorks, ng.ErrDiffer}
+	known := []error{ng.ErrPermission, ng.ErrBusy, ng.ErrGone, ng.ErrCable, ng.ErrNoAnswer, ng.ErrLost, ng.ErrWorks, ng.ErrDiffer}
 	if !errors.As(err, new(*ng.DescriptorError)) && !slices.ContainsFunc(known, func(k error) bool { return errors.Is(err, k) }) {
 		return false
 	}
