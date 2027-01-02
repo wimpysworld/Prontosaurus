@@ -113,15 +113,6 @@ func (f *ng) imageLimit() image.Point {
 	return limit
 }
 
-// CannotAddDevice says why AddPart cannot add a device to the open file, or
-// returns an empty string.
-func (d *Document) CannotAddDevice() string {
-	if f, ok := d.format.(*ng); ok {
-		return f.file.CannotAddDevice()
-	}
-	return ""
-}
-
 // neoStep changes a step so that the document only moves, copies or deletes it. It
 // does so for the infrared codes of version 4.1 too.
 // The function of a database code is in the record of its button or key.

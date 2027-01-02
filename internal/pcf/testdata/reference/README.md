@@ -63,6 +63,8 @@ Prontosaurus wrote the labels, images and layout. The network name `example-exte
 | --- | --- |
 | Elements `glow` and `hint` of the button "Power" | Invented, to test that unknown elements keep their bytes and their places |
 
+A new device gets the code settings `2328` (code set), `d` (type) and `15b` (brand). These are the initial values in the program code of iProntoEdit 2.6.3, and it writes them for the home device of a new file. In 11 real files, 80 of the 146 devices other than the home device have all three. No iPronto was available to test what the remote does with them.
+
 # Version 4.1 reference example
 
 `pro41-example.xcf` is test data for a Pronto Professional (XCF) configuration of version 4.1, with the comment `Type:9600`, `Version:004.001`. `pro41.py` writes it, and needs only the Python standard library:
