@@ -35,8 +35,11 @@ CODE = "4 0 f 6c a"
 ACTIONS = {
     1: ("ir", 14, CODE), 2: ("button", 3, 20), 3: ("delay", 200), 6: ("jump", 9, 5),
     7: ("button", 9, 24), 8: ("key", 3, 8),
+    9: ("ir", 14, CODE), 10: ("button", 3, 20), 11: ("delay", 200), 12: ("button", 9, 24), 13: ("jump", 9, 5),
 }
-LISTS = {1: [1], 2: [2, 3, 7, 6], 5: [8], 6: [1]}
+# The Philips editor cannot convert a file where two lists share an action, or two
+# controls share a list.
+LISTS = {1: [1], 2: [2, 3, 7, 6], 5: [8], 6: [9], 7: [10, 11, 12, 13]}
 # id: (kind, position, size, label, bitmaps, action list) or ("FRAME", items)
 ITEMS = {
     18: ("PANEL", (0, 0), (240, 40), 11, [5], None),
@@ -46,7 +49,7 @@ ITEMS = {
     24: ("BUTTON", (10, 60), (60, 30), 12, [], 5),
 }
 # id: (kind, KeyID, label, action list)
-KEYS = {1: ("FIRMKEY", 4, 13, 2), 3: ("HARDKEY", 8, None, 6), 4: ("HARDKEY", 9, None, None)}
+KEYS = {1: ("FIRMKEY", 4, 13, 7), 3: ("HARDKEY", 8, None, 6), 4: ("HARDKEY", 9, None, None)}
 # id: (name, items, next)
 PAGES = {2: (7, [18, 20, 21, 22], None), 5: (8, [24], None)}
 # id: (name, first page, next, settings, keys)
