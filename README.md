@@ -99,10 +99,10 @@ Choose your system. Each page gives the setup steps, and its package repository 
 </p>
 <!-- tailor:social-packages:end -->
 
-- **macOS:** nobody has checked the window on a Mac yet.
+- **macOS:** nobody has checked the window on a Mac yet. If macOS blocks the first start of a download, use **System Settings > Privacy & Security > Open Anyway**.
 - **Pronto NG over USB:** on NixOS and with the Flatpak, you also need [a rule that gives you access to the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#access-to-a-pronto-ng).
 
-You can also download a package from the [latest release](https://github.com/wimpysworld/Prontosaurus/releases/latest). On Linux with [Nix](https://nixos.org/), you can run Prontosaurus without an installation:
+You can also download a package from the [latest release](https://github.com/wimpysworld/Prontosaurus/releases/latest). The `.tar.gz` needs GTK 3, X11, GL, EGL and `glxinfo` from your distribution. On Linux with [Nix](https://nixos.org/), you can run Prontosaurus without an installation:
 
 ```sh
 nix run github:wimpysworld/Prontosaurus/latest

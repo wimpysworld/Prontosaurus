@@ -17,32 +17,23 @@ checksum:
   extra_files: &packages
     - glob: "./artifacts/prontosaurus*.{deb,rpm,zst,flatpak,gz,zip}"
 
+# List only what a user notices, without the commit hash, the type and the scope.
 changelog:
   sort: asc
+  format: '{{ trimprefix .Message (print (index (split .Message ": ") 0) ": ") }}'
+  filters:
+    include:
+      - '^(feat|fix)(\(.+\))?!?:'
+  groups:
+    - title: New
+      regexp: '^feat'
+      order: 0
+    - title: Fixed
+      order: 1
 
 release:
   name_template: "Prontosaurus {{ .Version }}"
   prerelease: auto
   extra_files: *packages
-  header: |
-    Edit Philips Pronto remote control configurations on Linux and macOS.
-
-    Prontosaurus is in early development, so keep a copy of your original file. The functions that connect to a remote are experimental. **Identify** and **Back Up** have worked with a real RU940, RU960, RU980 and TSU7000, and **Write** with a real RU940. Nobody has tested the other models. A write that fails can leave a Classic remote without a usable configuration.
-
-    ## Install
-
-    The package repositories give the setup steps and keep Prontosaurus up to date:
-
-    - Debian and Ubuntu: [apt.wimpys.world](https://apt.wimpys.world/#prontosaurus)
-    - Fedora and openSUSE: [rpm.wimpys.world](https://rpm.wimpys.world/#prontosaurus)
-    - Arch Linux: [pkg.wimpys.world](https://pkg.wimpys.world/#prontosaurus)
-    - Flatpak: [flatpak.wimpys.world](https://flatpak.wimpys.world/#prontosaurus)
-    - macOS (Homebrew): [brew.wimpys.world](https://brew.wimpys.world/#prontosaurus)
-    - Nix and NixOS: [nix.wimpys.world](https://nix.wimpys.world/#prontosaurus)
-
-    To install a download from this page instead:
-
-    - **Linux packages**: install the `.deb` (Ubuntu 24.04, Debian 13 or later), the `.rpm` (Fedora, openSUSE) or the `.pkg.tar.zst` (Arch Linux) with your package manager.
-    - **Flatpak**: run `flatpak install --user` with the `.flatpak` for your computer. Flatpak downloads the runtime from Flathub.
-    - **Other Linux distributions with glibc**: install GTK 3, X11, GL, EGL and the package that holds `glxinfo`. Extract the `.tar.gz` and run `./prontosaurus/prontosaurus`.
-    - **macOS**: unzip the `arm64` download for Apple silicon, or the `amd64` download for Intel, and drag **Prontosaurus** to Applications. The application is ad-hoc signed, not notarised. If macOS blocks the first launch, use **System Settings > Privacy & Security > Open Anyway**. Nobody has checked the window on a Mac yet.
+  footer: |
+    **Install:** [Debian and Ubuntu](https://apt.wimpys.world/#prontosaurus) | [Fedora and openSUSE](https://rpm.wimpys.world/#prontosaurus) | [Arch Linux](https://pkg.wimpys.world/#prontosaurus) | [Flatpak](https://flatpak.wimpys.world/#prontosaurus) | [macOS](https://brew.wimpys.world/#prontosaurus) | [Nix](https://nix.wimpys.world/#prontosaurus)
