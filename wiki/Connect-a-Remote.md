@@ -215,7 +215,7 @@ The work is complete only when Prontosaurus read the new configuration back and 
 
 Sometimes the USB connection of a colour remote needs a new start after the write. The window then asks you to take the USB cable out of the remote and put it in again. Leave the battery in. Prontosaurus then compares the configuration.
 
-When you do not do this in two minutes, or the read fails again, the window says "The remote accepted the configuration, but Prontosaurus could not compare it." Take the cable out, then try the remote. When it works, you do not need to write again.
+When you do not do this in two minutes, the window says "The remote accepted the configuration, but Prontosaurus could not compare it." Take the cable out, then try the remote. When it works, you do not need to write again. When the comparison fails for another reason, follow the steps in the window.
 
 The backup from step 3 goes to the folder `Prontosaurus Backups`, as with [a Classic remote](#when-to-back-up-first), and it never replaces a file. Prontosaurus saves no `written` copy for a Pronto NG.
 
