@@ -12,15 +12,15 @@ This page lists each remote that Prontosaurus knows, what you can edit in its fi
 | RU930, TSU500 | `.ncf` | ✅ | ✅ | ✅ |
 | TSU501 | `.ncf` | ✅ | ✅ | ✅ |
 | RC3200 | `.ncf` | ✅ | ✅ | ❌ NEOedit and FreedomEdit refuse this model |
-| TSi6400 | `.icf` | ❌ | ✅ | ✅ |
+| TSi6400 | `.icf` | ✅ | ✅ | ✅ |
 | TSU9600 | `.xcf` 4.1 to 6.1 | ✅ | ✅ | ✅ |
 | TSU9800 | `.xcf` 5.0 to 6.1 | ✅ | ✅ | ✅ |
 | TSU9400 | `.xcf` 4.1 to 6.1 | ✅ | ✅ | ✅ but version 4.1 is not tested |
 | TSU9300, TSW9500 | `.xcf` 5.0 to 6.1 | ✅ | ✅ | ✅ |
-| RC9001 | `.xcf` 4.1 | ❌ | ✅ | Not tested |
+| RC9001 | `.xcf` 4.1 | ✅ | ✅ | ✅ as TSU9600, and the editor saves version 6.1 |
 | TSU9200 | `.mcf`, `.mtf` | ❌ | 👁️ View only | Not tested |
 
-- **New:** a new Professional file has version 6.1. A new grey `.ccf` file never has the early form.
+- **New:** a new Professional file has version 6.1, or 4.1 for the RC9001. A new grey `.ccf` file never has the early form.
 - **Edit:** a file that you save without an edit stays identical, byte for byte. We checked the edits on real files of each kind, but not on each model.
 - **Opens in the Philips editor:** the Philips editor opened, showed and saved a file from an earlier development version of Prontosaurus. We used ProntoEdit 4.0.5, ProntoProEdit NG 2.1.8, NEOedit 2.0.7, FreedomEdit 1.0.11, iProntoEdit 2.6.3, and ProntoEdit Professional 2.4.23 and 3.0.23. We did not try each kind of edit.
 

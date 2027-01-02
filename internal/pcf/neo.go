@@ -641,16 +641,92 @@ func newNEO(typ string) ([]byte, error) {
 				<firstpage id="1"/>
 				<next id="0"/>`+refs+`
 			</module>`)
-	// These are the most common values of real files, and the timeouts of a real
-	// file with its lights on.
-	b.WriteString(`<!--  End of Module -->
+	b.WriteString("<!--  End of Module -->\n\n")
+	b.WriteString(neoEnd(5, variant.minor, variant.oem, variant.productID, "", ""))
+	f, err := decodeNew("ConfigEdit.xml", b.String(), "Type:"+typ+"\nVersion:001.000\n")
+	if err != nil {
+		return nil, err
+	}
+	f.AddDevice([]byte("New device"))
+	return f.Encode()
+}
 
-		<SegHeaders>
+// newIPronto returns the empty configuration of the vendor editor and one more
+// device, which the user can duplicate, because AddDevice cannot make one.
+func newIPronto() ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ConfigurationFile>\n\t\t<Bitmaps>\n\t\t</Bitmaps>\n\n<!--  Start of Module -->\n")
+	for n, text := range []string{"Home", "Home", "New page", "New device"} {
+		fmt.Fprintf(&b, "\t\t<Labels>\n\t\t\t<label id=\"%d\">\n\t\t\t\t<type>15</type>\n\t\t\t\t%s\n\t\t\t</label>\n\t\t</Labels>\n", n+1, neoLabelText([]byte(text)))
+	}
+	refs := ""
+	for n, k := range []neoKeyKind{{0x3908, "Volume +"}, {0x3909, "Volume -"}, {0x390a, "Channel +"}, {0x390b, "Channel -"}, {0x390c, "Mute"}} {
+		// No real file has a key without an action, and the vendor editor adds this one.
+		fmt.Fprintf(&b, `		<Actions>
+			<action id="%d">
+				<type>0A07</type>
+				<!-- Action Delay! -->
+				<duration>100</duration>
+			</action>
+		</Actions>
+		<ActionLists>
+			<actionlist id="%[1]d">
+			<action id="%[1]d"/>
+			</actionlist>
+		</ActionLists>
+		<Items>
+			%s
+		</Items>
+`, n+1, neoKeyText(n+1, k.kind, "<!-- KeyType : "+k.name+" -->", n+1, false, 0))
+		refs += fmt.Sprintf("\n\t\t\t\t<key id=\"%d\"/>", n+1)
+	}
+	for n, d := range []struct{ kind, more, end string }{
+		{"8004", "", "\n\t\t\t\t<next id=\"2\"/>" + refs},
+		{"8008", "\n\t\t\t\t<watchdevice>0</watchdevice>\n\t\t\t\t<Hidden>false</Hidden>", ""},
+	} {
+		// The settings are those of the vendor editor for a device without codes.
+		fmt.Fprintf(&b, `		<Pages>
+			<page id="%d">
+				<type>4101</type>
+				<name id="%d"/>
+			</page>
+		</Pages>
+		<ExtendedData>
+			<extdata id="%[1]d">
+				<udp_rcscodesetid>2328</udp_rcscodesetid>
+				<udp_rcsdeviceid>d</udp_rcsdeviceid>
+				<udp_rcsbrandid>15b</udp_rcsbrandid>
+			</extdata>
+		</ExtendedData>
+		<Modules>
+			<module id="%[1]d">
+				<type>%[3]s</type>
+				<position_x>0</position_x>
+				<position_y>0</position_y>
+				<dimension_width>582</dimension_width>
+				<dimension_height>468</dimension_height>
+				<name id="%[4]d"/>%[5]s
+				<firstpage id="%[1]d"/>
+				<extdata id="%[1]d"/>%[6]s
+			</module>
+		</Modules>
+`, n+1, 2*n+1, d.kind, 2*n+2, d.more, d.end)
+	}
+	b.WriteString("<!--  End of Module -->\n\n")
+	b.WriteString(neoEnd(4, 8, "89ab", "12ef", "\n\t\t\t\t<toolsenable>1</toolsenable>",
+		"\n\t\t\t\t<Optimization_type>0</Optimization_type>\n\t\t\t\t<threshold_size>4</threshold_size>"))
+	return newArchive("ConfigEdit.xml", b.String(), "Type:004\nVersion:003.100\n")
+}
+
+// neoEnd returns the text after the devices. The values are the most common ones
+// of real files. The two last texts are the elements that only an iPronto file has.
+func neoEnd(backlight, minor int, oem, productID, header, root string) string {
+	return fmt.Sprintf(`		<SegHeaders>
 			<segheader id="0">
 				<version></version>
 				<size>AAAA</size>
 				<creationdate>000;2001/01/01</creationdate>
-				<creationtime>00:00:00</creationtime>
+				<creationtime>00:00:00</creationtime>%s
 			</segheader>
 		</SegHeaders>
 		<Settings>
@@ -658,8 +734,8 @@ func newNEO(typ string) ([]byte, error) {
 				<flags>18</flags>
 				<lcdtimeout>a</lcdtimeout>
 				<settings>98</settings>
-				<buttonbacklighttimeout>5</buttonbacklighttimeout>
-				<lcdbacklighttimeout>5</lcdbacklighttimeout>
+				<buttonbacklighttimeout>%d</buttonbacklighttimeout>
+				<lcdbacklighttimeout>%[2]d</lcdbacklighttimeout>
 				<keypresssound_duration>2</keypresssound_duration>
 				<keypresssound_frequency>7000</keypresssound_frequency>
 				<keypresssound_volume>128</keypresssound_volume>
@@ -674,27 +750,17 @@ func newNEO(typ string) ([]byte, error) {
 		<CFRoots>
 			<cfroot id="0">
 				<version_major>1</version_major>
-				<version_minor>` + fmt.Sprint(variant.minor) + `</version_minor>
-				<oemid>` + variant.oem + `</oemid>
-				<productid>` + variant.productID + `</productid>
+				<version_minor>%d</version_minor>
+				<oemid>%s</oemid>
+				<productid>%s</productid>
 				<segheader id="0"/>
 				<settings id="0"/>
-				<homemodule id="1"/>
+				<homemodule id="1"/>%s
 				<devicemodule id="0"/>
 			</cfroot>
 		</CFRoots>
 </ConfigurationFile>
-`)
-	data, err := newArchive("ConfigEdit.xml", b.String(), "Type:"+typ+"\nVersion:001.000\n")
-	if err != nil {
-		return nil, err
-	}
-	f, err := Decode(data)
-	if err != nil {
-		return nil, err
-	}
-	f.AddDevice([]byte("New device"))
-	return f.Encode()
+`, header, backlight, minor, oem, productID, root)
 }
 
 // NewNEOBitmap returns an image record for SetImage on a ProntoNEO. It is a BMP

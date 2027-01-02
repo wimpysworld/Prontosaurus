@@ -54,9 +54,14 @@ var systemKeys = []struct{ key, function int }{{12, 403}, {13, 404}, {14, 416}, 
 
 // New returns a configuration with a system device, a home device with a page,
 // and one device with a page. The type is that of the archive comment, such as
-// "007". A type of neoTypes gives a ProntoNEO file, which has no system device.
+// "007". A ProntoNEO file and an iPronto file have no system device.
 func New(typ string) ([]byte, error) {
-	if (Variant{Type: typ, Version: "001.000"}).Family() == NEO {
+	switch {
+	case typ == "004":
+		return newIPronto()
+	case typ == "9001":
+		return newRC9001()
+	case (Variant{Type: typ, Version: "001.000"}).Family() == NEO:
 		return newNEO(typ)
 	}
 	data, err := Build(typ, emptyXML, nil)
@@ -98,6 +103,15 @@ func Build(typ, text string, images []*Member) ([]byte, error) {
 		return nil, err
 	}
 	return archive.Replace(data, nil, nil, images)
+}
+
+// decodeNew reads the text of a new file.
+func decodeNew(name, text, comment string) (*File, error) {
+	data, err := newArchive(name, text, comment)
+	if err != nil {
+		return nil, err
+	}
+	return Decode(data)
 }
 
 // newArchive returns an archive with only the XML file.

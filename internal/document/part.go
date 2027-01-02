@@ -326,12 +326,16 @@ func (d *Document) find(p Part) Selection {
 // firstPanel returns the panel that a file shows first, or zero. The first page of
 // a Professional file is that of the system activity, so it shows the home one.
 func firstPanel(rows []Row) (first Part) {
+	var home ID
 	for _, r := range rows {
+		if a, ok := r.Device.record.(*xcf.Activity); r.Kind == NodeHome || ok && a.Kind == "Home" {
+			home = r.Device
+		}
 		if r.Panel.IsZero() {
 			continue
 		}
 		part := Part{Device: r.Device, Panel: r.Panel}
-		if a, ok := r.Device.record.(*xcf.Activity); !ok || a.Kind == "Home" {
+		if r.Device == home {
 			return part
 		}
 		if first == (Part{}) {
