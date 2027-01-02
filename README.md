@@ -28,11 +28,13 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 ## Features
 
 - **Edit what you see:** move, resize, align and restyle buttons and frames on a picture of the remote's screen.
+- **See the letters of the remote:** labels have the Philips screen fonts, with their symbols for power, play and other functions.
 - **Use one editor for every generation:** open files from the first grey TS1000 to the Professional TSU9800.
 - **Build actions:** give each button and hard key a list of steps, then try them in the preview.
 - **Manage infrared codes:** search, change, import and export the codes in Classic and Pronto NG files.
 - **Write scripts:** edit the scripts and script libraries in Professional files.
-- **Reuse your work:** copy devices or activities from another file, and import PNG images.
+- **Start from ready-made buttons:** the gallery has a set of raised keys for each model, and the original Philips sets for Classic and Pronto NG models. You can [import your own](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats#import-into-the-gallery) from an image, a layout, a ZIP file or a folder.
+- **Reuse your work:** copy devices or activities from another file.
 - **Back up a Classic remote and write to it (experimental):** use a serial port or a USB to serial adapter with a TS1000, TSU2000, TSU6000, RU890, RU940 or RU970. Prontosaurus offers a backup before each write, and turns it on when it knows no copy of what the remote holds.
 - **Identify and back up a Pronto NG remote (experimental):** on Linux, connect it with its USB cable to see its model and the size of its configuration, and to save its raw data for safe keeping. Read [the effects on the remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#back-up-a-pronto-ng-over-usb) first.
 - **Restore a backup to an RU960, RU980 or TSU7000 (experimental):** on Linux, send a raw backup back over USB. This accepts only [some firmware versions](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#restore-a-pronto-ng-over-usb), and it has not passed a test with a real remote. A loss of power at the wrong moment can leave an RU960 unable to start. Read [the steps and the risks](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote#restore-a-pronto-ng-over-usb) first.
