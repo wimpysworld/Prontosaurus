@@ -48,6 +48,8 @@ In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets th
 
 For a Pronto NG model, each page shows the third page of the system device behind it, as the remote does. That page has the status bar and the background. Without it, the empty part of a page is white.
 
+A colour Pronto NG has one transparency for the two images of a button. An opaque image can thus get transparent parts when the pressed image has them, and the layout and the preview show this.
+
 ### Fonts and symbols
 
 The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols.

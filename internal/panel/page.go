@@ -47,7 +47,13 @@ func PlacePage(p *pcf.Page, area image.Rectangle) []Control {
 
 // Images holds the images of a page between two calls of DrawPage. A nil image
 // cannot be read.
-type Images map[*pcf.Bitmap]image.Image
+type Images map[look]image.Image
+
+// look is an image with the transparency that a control gives it.
+type look struct {
+	bitmap       *pcf.Bitmap
+	transparency string
+}
 
 // DrawPage returns the screen with the controls from PlacePage. No source says
 // how a remote draws. In real files an image has the size of its control, and
@@ -73,9 +79,16 @@ func DrawPage(controls []Control, pressed func(i int) bool, images Images, area 
 				bitmap = i.BitmapPressed.Target
 			}
 		}
+		transparency := ""
+		if bitmap != nil {
+			transparency = bitmap.Transparency
+			if i.Kind == pcf.ItemButton && greys == 0 && !deep {
+				transparency = i.Transparency()
+			}
+		}
 		clip := screen.SubImage(c.Visible).(*image.RGBA)
 		covered := image.Rectangle{Min: c.Bounds.Min, Max: c.Bounds.Min}
-		if img := images.get(bitmap, greys > 0); img != nil {
+		if img := images.get(look{bitmap, transparency}, greys > 0); img != nil {
 			covered.Max = c.Bounds.Min.Add(img.Bounds().Size())
 			draw.Draw(clip, covered, img, img.Bounds().Min, draw.Over)
 		}
@@ -122,14 +135,16 @@ func side(alignment string) int {
 	return 1
 }
 
-func (m Images) get(b *pcf.Bitmap, grey bool) image.Image {
-	if b == nil {
+func (m Images) get(l look, grey bool) image.Image {
+	if l.bitmap == nil {
 		return nil
 	}
-	img, ok := m[b]
+	img, ok := m[l]
 	if !ok {
-		img, _ = Picture(b, grey)
-		m[b] = img
+		if stored, err := l.bitmap.Image(); err == nil {
+			img = transparent(stored, l, grey)
+		}
+		m[l] = img
 	}
 	return img
 }
@@ -140,22 +155,22 @@ func Picture(b *pcf.Bitmap, grey bool) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	return transparent(img, b, grey), nil
+	return transparent(img, look{b, b.Transparency}, grey), nil
 }
 
 // transparent applies the transparency mode of an image. The names of the modes
 // are the only source for what most of them do. In the real files for a grey
 // remote, TransparentColorIndex is one of the 16 greys and not a palette index.
-func transparent(img image.Image, b *pcf.Bitmap, grey bool) image.Image {
+func transparent(img image.Image, l look, grey bool) image.Image {
 	r := img.Bounds()
 	hidden := func(int, int) bool { return false }
-	switch b.Transparency {
+	switch l.transparency {
 	case "UpperLeftTransparency":
 		corner := img.At(r.Min.X, r.Min.Y)
 		hidden = func(x, y int) bool { return img.At(x, y) == corner }
 	case "TransparentColorIndex":
 		if grey {
-			level := uint32(b.TransparentColorIndex.Value) * 17 * 0x101 //nolint:gosec // A value outside 0 to 15 is no grey.
+			level := uint32(l.bitmap.TransparentColorIndex.Value) * 17 * 0x101 //nolint:gosec // A value outside 0 to 15 is no grey.
 			hidden = func(x, y int) bool {
 				r, g, b, _ := img.At(x, y).RGBA()
 				return r == level && g == level && b == level
@@ -166,7 +181,7 @@ func transparent(img image.Image, b *pcf.Bitmap, grey bool) image.Image {
 		if !ok {
 			return img // Real files have the index on images without a palette too.
 		}
-		hidden = func(x, y int) bool { return int(p.ColorIndexAt(x, y)) == b.TransparentColorIndex.Value }
+		hidden = func(x, y int) bool { return int(p.ColorIndexAt(x, y)) == l.bitmap.TransparentColorIndex.Value }
 	case "NoTransparency":
 	default:
 		return img
@@ -176,9 +191,7 @@ func transparent(img image.Image, b *pcf.Bitmap, grey bool) image.Image {
 		for x := r.Min.X; x < r.Max.X; x++ {
 			if !hidden(x, y) {
 				c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
-				if b.Transparency == "NoTransparency" {
-					c.A = 255
-				}
+				c.A = 255 // The remote does not use the alpha values with these modes.
 				out.SetNRGBA(x, y, c)
 			}
 		}

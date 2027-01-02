@@ -214,6 +214,19 @@ func (i *Item) Bounds() image.Rectangle {
 	return image.Rectangle{Min: at, Max: at.Add(image.Pt(max(0, i.Size.Value.Width), max(0, i.Size.Value.Height)))}
 }
 
+// Transparency returns the one transparency that a colour remote has for the two
+// images of a button. The Philips editor chooses it in this way.
+func (i *Item) Transparency() string {
+	normal, pressed := i.BitmapNormal.Target, i.BitmapPressed.Target
+	switch {
+	case normal == nil:
+		return "AlphaTransparency"
+	case normal.Transparency == "NoTransparency" && pressed != nil:
+		return pressed.Transparency
+	}
+	return normal.Transparency
+}
+
 // Key kinds, which are the names of the elements.
 const (
 	KeyFirm = "FIRMKEY"
