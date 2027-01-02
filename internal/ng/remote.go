@@ -54,6 +54,9 @@ var (
 	ErrNoAnswer = errors.New("the remote did not answer")
 	// ErrLost tells that the device went away during the session.
 	ErrLost = errors.New("the connection to the remote is lost")
+	// ErrCable tells that a colour remote keeps a command back until the next one
+	// comes. Only a new connection of its USB cable ends this.
+	ErrCable = errors.New("the USB connection of the remote needs a new start")
 )
 
 // command is a text that the remote takes. The constants are the only commands
@@ -99,6 +102,10 @@ type Remote struct {
 	log    *session.Log
 	write  writeMode
 	build  string // From the last frameContact.
+	// holds tells that a colour remote answered the last query only after its second
+	// send. After a restart, its firmware can read the wrong one of its two USB
+	// buffers. It then keeps each command back until the next one comes.
+	holds bool
 }
 
 // Open checks the descriptors of a device and opens it. A grey remote gets the
@@ -251,7 +258,8 @@ func (r *Remote) wake(ctx context.Context) error {
 // command at the CR, so the LF can become a part of the next command.
 func (r *Remote) query(ctx context.Context, c command) (string, error) {
 	again := r.family == Grey
-	for range tries {
+	for try := range tries {
+		r.holds = r.family == Colour && try > 0
 		reply, err := r.ask(ctx, c)
 		if err == nil && again && string(reply) == nak {
 			again = false

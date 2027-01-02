@@ -41,6 +41,9 @@ type simRemote struct {
 	readAt  time.Time // The last frame 08.
 	dead    bool      // It answers nothing.
 	deaf    bool      // It does not answer PARK UP.
+	holds   bool      // It keeps each packet back until the next one comes.
+	held    []byte    // The packet that it keeps back.
+	pulled  time.Time // When the cable goes out.
 
 	reopen func()                   // At the second open.
 	spoil  func()                   // Before the application starts.
@@ -51,6 +54,9 @@ func (s *simRemote) open() (*Remote, error) {
 	if s.opened++; s.opened == 2 && s.reopen != nil {
 		s.reopen()
 	}
+	if !s.pulled.IsZero() && !time.Now().Before(s.pulled) { // The cable is in again, which starts both USB buffers again.
+		s.pulled, s.holds, s.held = time.Time{}, false, nil
+	}
 	return &Remote{stream: s, family: Colour, log: &session.Log{}}, nil
 }
 
@@ -59,6 +65,9 @@ func (s *simRemote) loaderMode() error { return nil }
 func (s *simRemote) close() error { return nil }
 
 func (s *simRemote) read(limit time.Duration) ([]byte, error) {
+	if !s.pulled.IsZero() && !time.Now().Before(s.pulled) {
+		return nil, ErrLost
+	}
 	if len(s.parts) == 0 && !s.restart.IsZero() && time.Until(s.restart) <= limit {
 		time.Sleep(time.Until(s.restart))
 		s.begin()
@@ -97,6 +106,13 @@ func (s *simRemote) begin() {
 func (s *simRemote) write(p []byte) error {
 	if s.dead {
 		return nil
+	}
+	if s.holds { // The older packet then replaces the newer one.
+		if s.held == nil {
+			s.held = bytes.Clone(p)
+			return nil
+		}
+		p, s.held = s.held, nil
 	}
 	if !s.restart.IsZero() && p[0] != 0x68 {
 		s.t.Errorf("the remote got %q during its restart", p)
@@ -258,8 +274,11 @@ func (s *simRemote) count(number byte) int {
 
 func (s *simRemote) restore(t *testing.T, data []byte, path string) (err error) {
 	synctest.Test(t, func(t *testing.T) {
-		_, err = Restore(t.Context(), s.open, data, &session.Log{}, func(Stage, int, int) {},
-			func(Target) (string, bool) { return path, path != "" })
+		_, err = Restore(t.Context(), s.open, data, &session.Log{}, func(now Stage, _, _ int) {
+			if now == Reconnecting && !s.deaf {
+				s.pulled = time.Now().Add(10 * time.Second)
+			}
+		}, func(Target) (string, bool) { return path, path != "" })
 	})
 	return err
 }
@@ -490,6 +509,28 @@ func TestRestoreCannotCompare(t *testing.T) {
 				t.Errorf("the write passed without a comparison: %t, with the error %v", got, err)
 			}
 		})
+	}
+}
+
+// A remote that keeps commands back after its restart took the write, so the read
+// must pass when the cable is in again. The form of the fault is from a log of a
+// real RU980.
+func TestRestoreComparesAfterNewConnection(t *testing.T) {
+	s := newSim(t, 12000)
+	s.spoil = func() { s.holds = true }
+	if err := s.restore(t, colourFile(9000, 0), filepath.Join(t.TempDir(), "old.bin")); err != nil || s.holds {
+		t.Errorf("the cable was not out: %t, and the error is %v", s.holds, err)
+	}
+}
+
+// A PARK DN that the remote keeps back starts the write mode in the next session,
+// and the commands of that session can hang the remote.
+func TestRestoreKeepsParkFromHoldingRemote(t *testing.T) {
+	s := newSim(t, 0) // Without a backup, PARK DN is the first command after the queries.
+	s.holds = true
+	err := s.restore(t, colourFile(9000, 0), filepath.Join(t.TempDir(), "old.bin"))
+	if !errors.Is(err, ErrCable) || errors.As(err, new(*UncertainError)) || bytes.HasPrefix(s.held, []byte("PARK")) {
+		t.Errorf("the remote holds %q, and the error is %v", s.held, err)
 	}
 }
 
