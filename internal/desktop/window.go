@@ -841,7 +841,7 @@ func (w *window) Tick(c *guigui.Context, _ *guigui.WidgetBounds) error {
 // focus. A menu that is open does not change this, but the list can be gone.
 func (w *window) inActions() bool {
 	steps := &w.properties.form.steps
-	in := w.back == &w.codes.rows || w.back == &steps.list || w.back == &steps.add || steps.edits(w.back)
+	in := w.back == &w.codes.rows || w.back == &steps.list || w.back == &steps.add || w.back == &steps.addCode || steps.edits(w.back)
 	for i := range steps.tools {
 		in = in || w.back == &steps.tools[i]
 	}

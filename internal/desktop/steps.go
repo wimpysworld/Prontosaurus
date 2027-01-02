@@ -29,15 +29,17 @@ type steps struct {
 	aim     func(w guigui.Widget)
 	offer   func(items []menuItem)
 
-	shown bool // The form has the list now.
-	asks  bool // The menu of add opens when the control is in view.
-	list  lines
-	add   control
-	tools [len(stepTools)]control
+	shown   bool // The form has the list now.
+	asks    bool // The menu of add opens when the control is in view.
+	list    lines
+	add     control
+	addCode control // "Add IR code", while the list is empty.
+	tools   [len(stepTools)]control
 
 	kind, device, panel, target picker
 	time, name, code            field
 
+	source   picker   // The codes that the file already has.
 	codeKind picker   // Pronto Hex, or a kind with numbers.
 	numbers  [3]field // For a kind with numbers.
 	signal   signal
@@ -129,6 +131,9 @@ func (s *steps) missing() string {
 			return "Enter the " + strings.ToLower(document.CodeKinds()[s.form-1].Fields[i].Name)
 		}
 		if !a.HasCode() {
+			if codes, _ := s.doc.CodesToCopy(); len(codes) > 0 {
+				return "Choose a code to copy, or enter the Pronto Hex"
+			}
 			return "Enter the Pronto Hex"
 		}
 	case document.KindButton, document.KindKey, document.KindDevice, document.KindPanel, document.KindFunction:
@@ -227,6 +232,13 @@ func (s *steps) canInsert() bool {
 	return len(kinds) > 0 && (n > 0 || !s.doc.HasSystemFunction())
 }
 
+// canInsertCode reports whether the selection can get an IR code.
+func (s *steps) canInsertCode() bool {
+	list := s.doc.Actions()
+	kinds, _ := s.doc.Kinds(list, len(s.doc.Steps(list)))
+	return s.canInsert() && slices.Contains(kinds, document.KindIRCode)
+}
+
 // insert puts an action after the selected one. An action that needs a target
 // goes in the file when it has one.
 func (s *steps) insert(kind document.Kind) {
@@ -276,7 +288,7 @@ func (s *steps) pickers() []*picker {
 
 // edits reports whether a widget belongs to the editor of the selected action.
 func (s *steps) edits(w guigui.Widget) bool {
-	return slices.Contains([]guigui.Widget{&s.kind, &s.device, &s.panel, &s.target, &s.time.input, &s.name.input, &s.code.input, &s.codeKind, &s.numbers[0].input, &s.numbers[1].input, &s.numbers[2].input}, w)
+	return slices.Contains([]guigui.Widget{&s.kind, &s.device, &s.panel, &s.target, &s.time.input, &s.name.input, &s.code.input, &s.source, &s.codeKind, &s.numbers[0].input, &s.numbers[1].input, &s.numbers[2].input}, w)
 }
 
 func (s *steps) build(r *rows) {
@@ -388,6 +400,13 @@ func (s *steps) buildTools(r *rows, all bool) {
 		s.asks = false
 		s.offer(s.choices())
 	}
+	code := s.idle() && s.canInsertCode()
+	if code {
+		r.a.AddWidget(&s.addCode)
+		r.stops = append(r.stops, &s.addCode)
+	}
+	s.addCode.text, s.addCode.icon, s.addCode.ring = "Add IR code", "signal", r.ring
+	s.addCode.act = func() { s.insert(document.KindIRCode) }
 	for i, t := range stepTools {
 		w, id := &s.tools[i], t.id
 		w.icon, w.flat, w.ring = t.icon, true, r.ring
@@ -406,7 +425,13 @@ func (s *steps) buildTools(r *rows, all bool) {
 	r.place(func(p *column) {
 		room, u := ringRoom(p.c), p.px(27)
 		top := p.take(u) - room
-		p.put(&s.add, image.Rectangle{Min: image.Pt(p.left-room, top), Max: image.Pt(p.left-room, top).Add(s.add.Measure(p.c, guigui.Constraints{}))})
+		at := image.Pt(p.left-room, top)
+		size := s.add.Measure(p.c, guigui.Constraints{})
+		p.put(&s.add, image.Rectangle{Min: at, Max: at.Add(size)})
+		if code {
+			at.X += size.X + p.px(6) - 2*room
+			p.put(&s.addCode, image.Rectangle{Min: at, Max: at.Add(s.addCode.Measure(p.c, guigui.Constraints{}))})
+		}
 		width := u + 2*room
 		for i := range s.tools {
 			x := p.right + room - (len(s.tools)-i)*width
@@ -506,6 +531,17 @@ func (s *steps) buildTime(r *rows) {
 }
 
 func (s *steps) buildCode(r *rows) {
+	if !s.draft.HasCode() {
+		if steps, names := s.doc.CodesToCopy(); len(steps) > 0 {
+			s.source.set(names, -1, func(i int) {
+				if s.settle() {
+					s.use(steps[i])
+					s.load()
+				}
+			})
+			r.picker("Copy from", &s.source)
+		}
+	}
 	s.name.build(r.a, "Name", s.entry, s.draft.CodeName(), func(text string) error {
 		to, err := s.draft.WithCodeName(text)
 		if err == nil {
@@ -514,6 +550,7 @@ func (s *steps) buildCode(r *rows) {
 		return err
 	})
 	r.field("Name", &s.name, 1, 1)
+	r.note("The name does not fill in the code.", theme.subtle)
 	if lock := s.draft.CodeLock(); lock != "" {
 		r.remark("lock", lock, theme.subtle, theme.subtle)
 		s.buildSignal(r)

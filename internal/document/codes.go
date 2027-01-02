@@ -182,6 +182,55 @@ func (d *Document) Codes() []Code {
 	return codes
 }
 
+// codeSource is all that decides what a code sends. A hostile file can use one long
+// code many times.
+type codeSource struct {
+	code       *ccf.IRCode
+	text, kept string
+}
+
+func (s Step) source() codeSource { return codeSource{s.code, s.page.Code.Value, s.page.Kept} }
+
+// codeChoices are the codes that an action can copy, and a label for each.
+type codeChoices struct {
+	steps  []Step
+	labels []string
+}
+
+// CodesToCopy returns the codes of the open file that an action can copy, in the
+// order of the tree. The label of each has its first place, because many learned
+// codes have the same name.
+func (d *Document) CodesToCopy() (steps []Step, labels []string) {
+	if d.format == nil {
+		return nil, nil
+	}
+	found := d.shownCodes.get(scriptPlace{edits: d.Edits}, func() (found codeChoices) {
+		type use struct {
+			name, device string
+			source       codeSource
+			function     string // Of a database code, which has no source.
+			database     *pcf.Settings
+		}
+		seen := map[use]bool{}
+		d.walk(d.Rows, func(at ActionPlace, owner string, s Step) {
+			if s.Kind != KindIRCode && s.page.Kind == "" || s.Kind == KindIRCode && !s.HasCode() || s.cannotCopy() != nil {
+				return
+			}
+			name := label(cmp.Or(s.CodeName(), owner))
+			of := use{name, at.Device, s.source(), s.page.FunctionID.Value, s.page.Settings.Target}
+			if seen[of] {
+				return
+			}
+			seen[of] = true
+			s.Device = ID{} // An IR code needs none.
+			found.steps = append(found.steps, s)
+			found.labels = append(found.labels, name+" ("+at.Device+" › "+at.Place+")")
+		})
+		return found
+	})
+	return found.steps, found.labels
+}
+
 // GoesTo returns each action that goes to a panel, in the order of the tree. An
 // action that goes home or to the next panel is not one of them.
 func (d *Document) GoesTo(p ID) []ActionPlace {
@@ -200,16 +249,10 @@ func (d *Document) GoesTo(p ID) []ActionPlace {
 
 // codesIn returns the codes of some rows, and what walk returns.
 func (d *Document) codesIn(rows []Row) (codes []Code, all bool) {
-	// The key has all that Signal reads. A hostile file can use one long code many
-	// times.
-	type source struct {
-		code       *ccf.IRCode
-		text, kept string
-	}
-	signals := map[source]Signal{}
+	signals := map[codeSource]Signal{}
 	all = d.walk(rows, func(at ActionPlace, owner string, s Step) {
 		if s.Kind == KindIRCode || s.page.Kind != "" {
-			from := source{s.code, s.page.Code.Value, s.page.Kept}
+			from := s.source()
 			signal, ok := signals[from]
 			if !ok {
 				signal = s.Signal()

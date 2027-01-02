@@ -22,8 +22,6 @@ type codesView struct {
 	guigui.DefaultWidget
 	ring bool
 	show bool // The inspector must scroll to the actions and the selected one.
-	// locks says why the codes of this kind of file do not show, or is empty.
-	locks string
 
 	search     entry
 	take, give control // Import and export.
@@ -31,6 +29,9 @@ type codesView struct {
 	view       scroller
 	rows       codeRows
 	note       bw.Text // In place of the rows.
+	add        control // Under note.
+	adds       bool    // The selection can get a code.
+	empty      string  // What note says in a file without codes.
 	reset      control
 }
 
@@ -71,7 +72,10 @@ func (v *codesView) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		v.note.SetMultiline(true)
 		v.note.SetWrapMode(bw.WrapModeNormal)
 		if len(v.rows.all) == 0 {
-			setText(&v.note, cmp.Or(v.locks, "This configuration has no infrared codes."), theme.ink, 1, true)
+			setText(&v.note, v.empty, theme.ink, 1, true)
+			if v.adds {
+				a.AddWidget(&v.add)
+			}
 		} else {
 			a.AddWidget(&v.reset)
 		}
@@ -95,6 +99,8 @@ func (v *codesView) stops() []guigui.Widget {
 		stops = append(stops, &v.rows)
 	case len(v.rows.all) > 0:
 		stops = append(stops, &v.reset)
+	case v.adds:
+		stops = append(stops, &v.add)
 	}
 	return stops
 }
@@ -162,9 +168,11 @@ func (v *codesView) Layout(c *guigui.Context, b *guigui.WidgetBounds, l *guigui.
 	note := rows.Inset(u / 2)
 	note.Max.Y = note.Min.Y + v.note.Measure(c, guigui.FixedWidthConstraints(note.Dx())).Y
 	l.LayoutWidget(&v.note, note)
-	size := v.reset.Measure(c, guigui.Constraints{})
-	at := image.Pt(note.Min.X+(note.Dx()-size.X)/2, note.Max.Y+2*u/9-room)
-	l.LayoutWidget(&v.reset, image.Rectangle{Min: at, Max: at.Add(size)})
+	for _, w := range []*control{&v.reset, &v.add} {
+		size := w.Measure(c, guigui.Constraints{})
+		at := image.Pt(note.Min.X+(note.Dx()-size.X)/2, note.Max.Y+2*u/9-room)
+		l.LayoutWidget(w, image.Rectangle{Min: at, Max: at.Add(size)})
+	}
 }
 
 func (v *codesView) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
@@ -372,12 +380,25 @@ func (v *codeRows) Draw(c *guigui.Context, b *guigui.WidgetBounds, dst *ebiten.I
 func (w *window) buildCodes(c *guigui.Context) {
 	v := &w.codes
 	v.ring, v.search.command, v.rows.scroll = w.ring, w.command, &v.view
-	v.locks = w.doc.CannotListCodes(false)
 	w.properties.codes = w.inCodes
 	if w.inCodes {
 		v.rows.update(&w.doc, v.search.Value())
 	}
 	v.rows.pick = w.pickCode
+	form := &w.properties.form
+	v.empty, v.adds = cmp.Or(w.doc.CannotListCodes(false), "This configuration has no infrared codes."), false
+	if devices, _ := w.doc.Devices(); slices.ContainsFunc(devices, w.doc.CanImportCodes) {
+		if v.adds = form.steps.doc != nil && form.steps.canInsertCode(); !v.adds {
+			v.empty += " Select a button or a key to add one."
+		}
+	}
+	v.add.text, v.add.icon, v.add.ring = "Add IR code", "signal", w.ring
+	v.add.act = func() {
+		_, actions := form.titles()
+		form.unfold(actions)
+		w.rightOff = false
+		form.steps.insert(document.KindIRCode)
+	}
 	for id, t := range map[commandID]*control{cmdImportCodes: &v.take, cmdExportCodes: &v.give} {
 		s := w.state(c, id)
 		t.off, t.act = s.off, func() { w.run(c, id) }

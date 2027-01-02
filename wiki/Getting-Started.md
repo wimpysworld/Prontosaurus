@@ -22,6 +22,20 @@ The keys are for Linux. For macOS, see [Keyboard Shortcuts](Keyboard-Shortcuts).
 
 ![The preview of a layout for an RU980, with the list of steps for one button press](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/preview.png)
 
+## Add an infrared code
+
+A new button sends nothing until you give it a code. These steps are for a Classic or a Pronto NG file. Prontosaurus cannot add a code to a ProntoNEO, iPronto or Professional file.
+
+1. Select the button or the hard key.
+2. In the properties, under **Actions**, choose **Add IR code**. If the button already has an action, choose **Add action**, then **Send an IR code**.
+3. Give the button its code in one of these ways:
+   - To use a code that the file already has, choose it in **Copy from**. Each line shows the name of the code, its device and its button.
+   - To enter a new code, paste it in **Pronto Hex** and press <kbd>Enter</kbd>.
+
+The file has the code when the warning under the form goes away. **Name** is only for you. It does not find or fill in a code.
+
+To see each code in the file, choose **View › Codes**.
+
 ## Edit your own file
 
 1. Find your remote in [Supported Models and Formats](Supported-Models-and-Formats). The page also lists the limits of each kind of file.
