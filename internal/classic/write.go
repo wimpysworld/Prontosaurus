@@ -112,7 +112,7 @@ func WriteModels(data []byte) ([]Model, error) {
 		return nil, err
 	}
 	code, limit := f.Header.Capability, 0
-	if code == ccf.CapabilityGrey && !f.HasTimers() {
+	if (code == ccf.CapabilityGrey || code == ccf.CapabilityTSU2000) && !f.HasTimers() {
 		return nil, errors.New("the file has the early header without timers, and a write does not support it")
 	}
 	var models []Model

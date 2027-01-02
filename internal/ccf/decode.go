@@ -200,7 +200,7 @@ func checkFormat(data []byte) error {
 		return unsupported(fail(36, "capability", int64(capability), "unsupported colour, Marantz or UDB model (0x%08x)", capability))
 	}
 	plain := attrPos == plainHeaderAttrPos &&
-		(capability == earlyCapability || capability == CapabilityGrey || capability == CapabilityColor)
+		(capability == earlyCapability || capability == CapabilityGrey || capability == CapabilityTSU2000 || capability == CapabilityColor)
 	if attrPos != timerHeaderAttrPos && !plain {
 		return unsupported(fail(44, "attribute position", int64(attrPos), "unsupported header without timers"))
 	}
