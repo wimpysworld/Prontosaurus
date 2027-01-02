@@ -537,8 +537,7 @@ func (s *steps) buildCode(r *rows) {
 		if steps, names := s.doc.CodesToCopy(); len(steps) > 0 {
 			s.source.set(names, -1, func(i int) {
 				if s.settle() {
-					s.use(steps[i])
-					s.load()
+					s.replace(steps[i])
 				}
 			})
 			r.picker("Copy from", &s.source)
@@ -606,10 +605,17 @@ func (s *steps) buildLearn(r *rows) {
 func (s *steps) take(code []byte) error {
 	to, err := s.doc.WithLearned(s.draft, code)
 	if err == nil {
-		s.use(to)
-		s.load()
+		s.replace(to)
 	}
 	return err
+}
+
+// replace puts another code in the document. The numbers that the person did not
+// finish are for the old one, and would stop it.
+func (s *steps) replace(a document.Step) {
+	s.digits = nil
+	s.use(a)
+	s.load()
 }
 
 // send puts a command in the document, with the name of the draft.
