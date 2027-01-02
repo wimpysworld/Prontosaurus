@@ -79,7 +79,7 @@ You can also:
 - A grey file has no radio settings.
 - A name cannot have letters outside the character set of the file, such as Japanese letters. A name can have 255 characters at most.
 - A code from the code database of the remote cannot change, and a CSV export leaves it out.
-- An early grey file, also one for the TSU2000, has no timers: "This early kind of file has no place for a timer."
+- An early grey file has no timers, and some files for the TSU2000 have this early form: "This early kind of file has no place for a timer."
 - A merge does not copy timers.
 - A grey file and a colour file cannot merge.
 - A `.pcf` file cannot go into a `.ccf` file.
