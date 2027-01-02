@@ -35,6 +35,9 @@ func TestIProntoAddDevice(t *testing.T) {
 	}
 	f := decoded(t, source)
 	d, _ := f.AddDevice([]byte("Amplifier"))
+	if s := d.Settings.Target; s == nil || s.CodeSet.Value == "" {
+		t.Error("the new device has no code settings before a save, so a paste drops its database codes")
+	}
 	p, _ := f.AddPage(d, []byte("Second"))
 	f.AddItem(p, ItemButton, []byte("Loud"))
 	saved := decoded(t, encoded(t, f))

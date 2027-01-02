@@ -170,13 +170,7 @@ func (d *decoder) neoFile(f *File, members map[string]*Member) {
 		b.Member = memberOf(members, b.FileName.Value)
 	}
 	for _, s := range f.Settings {
-		s.DeviceType = value(d, s.Element, "udp_rcsdeviceid", parseText)
-		s.CodeSet = value(d, s.Element, "udp_rcscodesetid", parseText)
-		s.Brand = value(d, s.Element, "udp_rcsbrandid", parseText)
-		// The name of a network extender stays in the XML only.
-		if e := s.Element.Child("netx_hostname"); e != nil {
-			e.Known = true
-		}
+		d.neoSetting(s)
 	}
 	for _, a := range f.Actions {
 		d.neoAction(a)
@@ -289,6 +283,16 @@ func (f *File) startDevice() *Device {
 		}
 	}
 	return nil
+}
+
+func (d *decoder) neoSetting(s *Settings) {
+	s.DeviceType = value(d, s.Element, "udp_rcsdeviceid", parseText)
+	s.CodeSet = value(d, s.Element, "udp_rcscodesetid", parseText)
+	s.Brand = value(d, s.Element, "udp_rcsbrandid", parseText)
+	// The name of a network extender stays in the XML only.
+	if e := s.Element.Child("netx_hostname"); e != nil {
+		e.Known = true
+	}
 }
 
 // isWatchDevice reports whether the programme guide of an iPronto uses a device to
@@ -570,7 +574,7 @@ func (f *File) addNEODevice(name []byte) (*Device, []func()) {
 	d.Name.Target, d.FirstPage.Target = newText(name), p
 	added := &File{Pages: []*Page{p}, Devices: []*Device{d}}
 	if e := f.parts.Child("extdata"); e != nil {
-		d.Settings.Target = fresh[Settings](e, nil)
+		d.Settings.Target = fresh(e, read.neoSetting)
 		added.Settings = []*Settings{d.Settings.Target}
 	}
 	for _, e := range f.parts.Children {
