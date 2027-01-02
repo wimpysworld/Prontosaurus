@@ -133,8 +133,14 @@ func (s *steps) missing() string {
 			return "Enter the " + strings.ToLower(document.CodeKinds()[s.form-1].Fields[i].Name)
 		}
 		if !a.HasCode() {
-			if codes, _ := s.doc.CodesToCopy(); len(codes) > 0 {
+			codes, _ := s.doc.CodesToCopy()
+			switch {
+			case len(codes) > 0 && usbHere:
+				return "Copy or learn a code, or enter the Pronto Hex"
+			case len(codes) > 0:
 				return "Choose a code to copy, or enter the Pronto Hex"
+			case usbHere:
+				return "Learn a code, or enter the Pronto Hex"
 			}
 			return "Enter the Pronto Hex"
 		}
