@@ -108,10 +108,10 @@ func (f *professional) setAlignment(control ID, i int) changes {
 	return replace(&lookIn(control).Label.Alignment.Value, professionalAlignments[i])
 }
 
-// title names a symbol, which the file keeps apart from the text. The text itself
-// has no symbols, because its letters are Unicode.
+// title names the symbol that the remote draws in place of the text. The text has
+// no symbols, because its letters are Unicode.
 func (f *professional) title(record ID) string {
-	if l := lookIn(record); l != nil && l.Label.UsesSymbol.Value && f.name(record) == "" {
+	if l := lookIn(record); l != nil && l.Label.UsesSymbol.Value {
 		symbol, _ := f.caption(record)
 		return words(symbol)
 	}
