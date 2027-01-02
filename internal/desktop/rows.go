@@ -148,15 +148,32 @@ func (r *rows) noteAt(value string, clr color.Color, left func(p *column) int) {
 }
 
 // field adds the entry of a field, and why its last commit failed. The entry
-// grows with its text up to some lines.
+// grows with its text up to some lines. A tool of the field is at its right.
 func (r *rows) field(name string, f *field, least, most int) *bw.Text {
 	r.fields = append(r.fields, f)
 	r.stops = append(r.stops, &f.input)
+	if f.tool != nil {
+		r.a.AddWidget(f.tool)
+		r.stops = append(r.stops, f.tool)
+	}
+	side := func(p *column) int { // The room for the tool and the gap before it.
+		if f.tool == nil {
+			return 0
+		}
+		return f.tool.Measure(p.c, guigui.Constraints{}).X + p.px(6) - 2*ringRoom(p.c)
+	}
 	label := r.row(name, func(p *column) int {
-		height := f.input.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.value())).Y
+		height := f.input.Measure(p.c, guigui.FixedWidthConstraints(p.right-p.value()-side(p))).Y
 		line := bw.LineHeight(p.c)
 		return min(max(height, p.px(27)+(least-1)*line), p.px(27)+(most-1)*line)
-	}, func(p *column, box image.Rectangle) { p.put(&f.input, box) })
+	}, func(p *column, box image.Rectangle) {
+		tool := image.Rect(box.Max.X-side(p)+p.px(6)-ringRoom(p.c), box.Min.Y-ringRoom(p.c), box.Max.X+ringRoom(p.c), box.Min.Y+p.px(27)+ringRoom(p.c))
+		box.Max.X -= side(p)
+		p.put(&f.input, box)
+		if f.tool != nil {
+			p.put(f.tool, tool)
+		}
+	})
 	r.failure(f)
 	return label
 }

@@ -51,7 +51,10 @@ In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets th
 The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols.
 
 - Lists and messages show the name of a symbol, such as “Power”. A symbol that touches a letter keeps its letter code.
-- The **Label** field shows the letter that the file has for the symbol. A Professional file keeps a symbol apart from the text, so the field does not show it.
+- To put a symbol in a label, choose the power button next to the **Label** field, then choose the symbol. It goes at the cursor of the label. The list shows the symbols of the font, and you can type a part of a name to filter it.
+- The **Label** field shows the letter that the file has for the symbol.
+- Some fonts have no symbols, such as **8 points** on a Pronto NG, ProntoNEO or iPronto remote. Choose a larger font first.
+- A Professional file keeps a symbol apart from the text, so the **Label** field does not show it, and has no list of symbols.
 - A Professional file can name another font. Its text has the Philips font here, so its place and width on the remote can differ.
 
 ### Classic files (`.ccf`)
@@ -123,7 +126,7 @@ Choose a set at the top of the **Gallery** pane. A search looks in all sets, for
 | Philips Default, Fancy, Chrome, Candy, Wood and Leather, Mercury, Pyro, Pearl and Fuzzy, Icons, Wallpapers | Pronto NG with a colour screen, and a Professional remote with a page of 240 × 320 pixels |
 | My items | The items that you add or import |
 
-The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. A ProntoNEO page holds only buttons, so its set has no group boxes, dividers, title bar or captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them.
+The Prontosaurus set has raised keys for power, sources, volume, channels, navigation, numbers, playback, text, picture, lighting and devices, and group boxes, dividers, a title bar and captions. A ProntoNEO page holds only buttons, so its set has no group boxes, dividers, title bar or captions. Its design comes from the gallery that Dale Crawford shared with owners in 1999. The symbols on the keys are letters of the label, so you can change them. The gallery shows each key with its label.
 
 The Philips sets hold the artwork of the Philips editors. A button from **Clear buttons** in Philips Wallpapers shows only its label, so you can put it on a picture.
 

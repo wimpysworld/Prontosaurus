@@ -15,6 +15,7 @@ import (
 	"github.com/guigui-gui/guigui"
 	bw "github.com/guigui-gui/guigui/basicwidget"
 	"github.com/guigui-gui/guigui/basicwidget/basicwidgetdraw"
+	"github.com/guigui-gui/guigui/textwidget"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -26,14 +27,15 @@ import (
 // and when it loses the focus.
 type field struct {
 	input   entry
-	problem *remark // Shows failure, or nil.
-	name    string  // For the message about a wrong entry.
-	owner   any     // What the entry belongs to.
-	value   string  // The value in the document when the entry last agreed with it.
-	failure string  // Why the last commit changed nothing.
-	stale   bool    // The next build loads the kept value.
-	dropped bool    // Esc dropped a refused script, and Undo can bring it back.
-	caret   int     // Where the caret was in the dropped script.
+	tool    *control // At the right of the entry, or nil.
+	problem *remark  // Shows failure, or nil.
+	name    string   // For the message about a wrong entry.
+	owner   any      // What the entry belongs to.
+	value   string   // The value in the document when the entry last agreed with it.
+	failure string   // Why the last commit changed nothing.
+	stale   bool     // The next build loads the kept value.
+	dropped bool     // Esc dropped a refused script, and Undo can bring it back.
+	caret   int      // Where the caret was in the dropped script.
 	turn    func(again bool)
 	leave   func()                    // Runs when Esc has nothing to restore.
 	nudge   func(text string, by int) // Counts a number up or down, or nil.
@@ -174,6 +176,8 @@ type form struct {
 	aim    func(w guigui.Widget) // Gives a widget the focus at the next tick.
 	scroll *scroller             // The view that contains the form.
 
+	offer func(at *control, items []menuItem) // Opens a menu with a filter.
+
 	importImage, exportImage func(control document.ID, pressed bool)
 
 	script    *scriptView // Not nil in the Script view, which has its own groups.
@@ -193,6 +197,7 @@ type form struct {
 	channel  picker
 
 	name           field
+	symbol         control // Puts a symbol in the label.
 	numbers        [len(axes)]field
 	move, extender picker
 	hidden         check
@@ -466,7 +471,16 @@ func (v *form) buildName(part document.Part) {
 		part document.Part
 		list int
 	}
-	v.name.build(v.a, label, owner{part, d.List}, name, d.RenameSelection)
+	old, of := v.name.owner, owner{part, d.List}
+	v.name.build(v.a, label, of, name, d.RenameSelection)
+	if old != of { // Before the person moves the caret, a symbol goes to the end.
+		v.name.input.view.text.SetSelectionWithSide(len(name), len(name), textwidget.SelectionSideNone, false)
+	}
+	v.name.tool = nil
+	if symbols, ok := d.Symbols(); ok {
+		v.name.tool = &v.symbol
+		v.buildSymbol(symbols)
+	}
 	v.field(label, &v.name, 1, 4)
 	if control && !d.Traits().OneLine {
 		v.note(keySigns(v.c, "Shift+Enter")+" starts a second line.", theme.subtle)
@@ -474,6 +488,33 @@ func (v *form) buildName(part document.Part) {
 	if !hasGlyphs(name) {
 		v.note("The tree and the preview cannot show some of these letters. The file keeps them.", theme.subtle)
 	}
+}
+
+// buildSymbol shows the button that opens the symbols of the font.
+func (v *form) buildSymbol(symbols []document.Symbol) {
+	w := &v.symbol
+	w.icon, w.opens, w.ring = "power", true, v.ring
+	w.off, w.hint = len(symbols) == 0, "Add a symbol"
+	if w.off {
+		w.hint = "This font has no symbols. Choose another font first."
+	}
+	w.act = func() {
+		items := make([]menuItem, len(symbols))
+		for i, s := range symbols {
+			items[i] = menuItem{text: s.Name, picture: ebiten.NewImageFromImage(s.Picture), act: func() { v.addSymbol(s.Letter) }}
+		}
+		v.offer(w, items)
+	}
+}
+
+// addSymbol puts a letter at the caret of the label. A selection stays, because Tab
+// selects the whole label.
+func (v *form) addSymbol(letter string) {
+	text := &v.name.input.view.text
+	_, at := text.Selection()
+	text.SetSelection(at, at)
+	text.ReplaceValueAtSelection(letter)
+	text.CommitWithCurrentInputValue()
 }
 
 // hasGlyphs reports whether the font of the window has each letter of a text.
