@@ -7,13 +7,13 @@ Back up your remote, and write a changed configuration to it. A Classic model us
 
 | Remote | Identify and Back Up | Write | Restore |
 | --- | :-: | :-: | :-: |
-| **Classic:** RU940 | ✅ | ✅ | With Write |
-| **Classic:** RU890, RU970, TS1000, TSU2000, TSU6000 | 🧪 | 🧪 | With Write |
+| **Classic:** RU890, RU940, TS1000, TSU2000 | ✅ | ✅ | With Write |
+| **Classic:** RU970, TSU6000 | 🧪 | 🧪 | With Write |
 | **Pronto NG:** RU980, TSU7000 | ✅ | ✅ | 🧪 |
 | **Pronto NG:** RU960 | ✅ | 🧪 | 🧪 |
 | **Pronto NG:** RU950, RU990, TSU3000, TSU3500, TSU7500 | 🧪 | ❌ | ❌ |
 
-- ✅ worked with a real remote. The write to a Pronto NG was to an RU980, and the TSU7000 is the same device.
+- ✅ worked with a real remote, or with one that has the same hardware. The Classic test was with an RU940, and the RU890, TS1000 and TSU2000 differ from it mostly in memory. The write to a Pronto NG was to an RU980, and the TSU7000 is the same device.
 - 🧪 is experimental, and not tested with a real remote.
 - ❌ is not possible.
 

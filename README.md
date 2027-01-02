@@ -49,8 +49,8 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 
 | Remote | File | New | Edit | Back up | Write |
 | --- | --- | :-: | :-: | :-: | :-: |
-| **Classic:** RU940 | `.ccf` | ✅ | ✅ | ✅ | ✅ |
-| **Classic:** RU890, RU970, TS1000, TSU2000, TSU6000 | `.ccf` | ✅ | ✅ | 🧪 | 🧪 |
+| **Classic:** RU890, RU940, TS1000, TSU2000 | `.ccf` | ✅ | ✅ | ✅ | ✅ |
+| **Classic:** RU970, TSU6000 | `.ccf` | ✅ | ✅ | 🧪 | 🧪 |
 | **Pronto NG:** RU980, TSU7000 | `.pcf` | ✅ | ✅ | ✅ 🐧 | ✅ 🐧 |
 | **Pronto NG:** RU960 | `.pcf` | ✅ | ✅ | ✅ 🐧 | 🧪 🐧 |
 | **Pronto NG:** RU950, RU990, TSU3000, TSU3500, TSU7500 | `.pcf` | ✅ | ✅ | 🧪 🐧 | ❌ |

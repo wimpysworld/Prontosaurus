@@ -428,7 +428,7 @@ func (v *link) buildSend(a *guigui.ChildAdder, text linkText) {
 	const untested = "It is experimental, and nobody has tested it with a real remote yet."
 	switch v.send {
 	case sendFile:
-		v.tell(a, 1, "This replaces the whole configuration in the remote with "+v.name+".", "It is experimental, and an RU940 is the only real Classic remote that has passed a test. A write that fails can leave the remote without a usable configuration. You can back up the remote in the next step.")
+		v.tell(a, 1, "This replaces the whole configuration in the remote with "+v.name+".", "It has worked with a real RU940, and the TS1000, RU890 and TSU2000 have the same hardware. Nobody has tested it with a real RU970 or TSU6000 yet. A write that fails can leave the remote without a usable configuration. You can back up the remote in the next step.")
 	case sendAgain:
 		v.tell(a, 1, "This sends "+v.name+" again, and replaces what the remote holds now.", untested)
 	default:
