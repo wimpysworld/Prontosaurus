@@ -71,13 +71,8 @@ func (e *encoder) item(i *pcf.Item) spot {
 		r[l.function] = byte(e.number(content, "UDP_FunctionID", 16, 8)) //nolint:gosec // The number of bits limits it.
 		links[l.label] = e.text(i.Label)
 		normal, pressed := e.clearing(i.BitmapNormal), e.clearing(i.BitmapPressed)
-		if !e.grey { // The colour editor has one transparency for the two images.
-			if i.BitmapNormal.Target == nil {
-				normal.mode = "AlphaTransparency"
-			}
-			if normal.mode == "NoTransparency" && i.BitmapPressed.Target != nil {
-				normal = pressed
-			}
+		if !e.grey {
+			normal = clearing{mode: i.Transparency()}
 			pressed = normal
 		}
 		images = []any{e.picture(i.BitmapNormal, normal), e.picture(i.BitmapPressed, pressed)}
