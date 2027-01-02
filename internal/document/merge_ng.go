@@ -83,7 +83,7 @@ func (f *ng) merge(from format, chosen []ID) (first Part, summary MergeSummary, 
 			if k, ok := r.(*pcf.Key); ok {
 				names[n] = other.hardKey(k).Text()
 			} else {
-				names[n] = label(other.name(ID{r}))
+				names[n] = label(other.title(ID{r}))
 			}
 		}
 		place := strings.Join(names, " › ")
@@ -117,13 +117,13 @@ func (f *ng) merge(from format, chosen []ID) (first Part, summary MergeSummary, 
 		add(d.ActionList)
 		s := d.Settings.Target
 		if s != nil && s.HasNetX() { // Never show the address itself.
-			summary.Left = append(summary.Left, LeftBehind{Place: label(labelOf(d.Name)), Reason: "This device comes across with the network address of its extender."})
+			summary.Left = append(summary.Left, LeftBehind{Place: spell(labelOf(d.Name)), Reason: "This device comes across with the network address of its extender."})
 		}
 		if channel < 0 || !usesRadio(s) {
 			continue
 		}
 		if theirs := hexIndex(s.Channel.Value, channelCount); theirs != channel {
-			summary.Left = append(summary.Left, channelNote(label(labelOf(d.Name)), channel, theirs))
+			summary.Left = append(summary.Left, channelNote(spell(labelOf(d.Name)), channel, theirs))
 			s.Channel.Value = strconv.Itoa(channel) // The settings are new, so no undo needs the old value.
 		}
 	}

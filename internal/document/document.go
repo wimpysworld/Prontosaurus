@@ -50,7 +50,8 @@ type format interface {
 
 	// Labels, position and size.
 	name(record ID) string
-	button(control ID) ID // Zero when the control is not a button.
+	title(record ID) string // The name with words in place of the symbols of the remote.
+	button(control ID) ID   // Zero when the control is not a button.
 	bounds(control ID) (at, size image.Point)
 	placeOf(button, device ID) (place, bool)
 	rename(record ID, name string) (changes, error)
@@ -179,7 +180,8 @@ type HardKey struct {
 	ID      int    // The number that an action uses. It also finds the key in Outline.
 	List    int    // Its value for Selection.List. Always more than 0.
 	Name    string // For example "Volume up" or "Firm key 1".
-	Label   string // The name that the person gave it, or empty.
+	Label   string // The name that the person gave it, with words for symbols, or empty.
+	stored  string // The same name as the file has it.
 	Actions int
 	// Nameable tells that the remote shows a name for this key.
 	Nameable bool
@@ -453,8 +455,9 @@ func (d *Document) Movable() bool { return d.Rights().Place }
 // controls can use the same record. An edit that changes nothing leaves the
 // document unmarked.
 
-// Name returns the name of a control, a device or a panel.
-func (d *Document) Name(record ID) string { return d.format.name(record) }
+// Name returns the name of a control, a device or a panel, with words in place of
+// the symbols of the remote.
+func (d *Document) Name(record ID) string { return d.format.title(record) }
 
 // Bounds returns the stored position and size of a control.
 func (d *Document) Bounds(control ID) (at, size image.Point) { return d.format.bounds(control) }
@@ -473,7 +476,7 @@ func (d *Document) SizeNote(control ID) string {
 
 // Rename changes the name of a control, a device or a panel.
 func (d *Document) Rename(record ID, name string) error {
-	if name == d.Name(record) {
+	if name == d.format.name(record) {
 		return nil
 	}
 	undo, err := d.format.rename(record, name)

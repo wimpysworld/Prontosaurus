@@ -203,6 +203,8 @@ func (f *project) name(record ID) string {
 	return ""
 }
 
+func (f *project) title(record ID) string { return f.name(record) }
+
 // list returns the key, because a key without actions has no macro.
 func (f *project) list(owner ID, index int) ID {
 	a, _ := owner.record.(*mcf.Activity)

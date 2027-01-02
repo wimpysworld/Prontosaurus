@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/wimpysworld/Prontosaurus/internal/gallery"
@@ -100,7 +99,7 @@ func (f *professional) screen() gallery.Screen { return professionalScreen(f.are
 func (f *professional) dress(control ID, normal, pressed image.Image) (changes, error) {
 	var undo changes
 	l := &lookIn(control).Label
-	if r, size := utf8.DecodeRuneInString(l.Text.Value); size > 0 && size == len(l.Text.Value) && strings.ContainsRune(pictures, r) {
+	if r, size := utf8.DecodeRuneInString(l.Text.Value); size > 0 && size == len(l.Text.Value) && symbols[r] != "" {
 		undo = append(undo, keep(&l.Text), keep(&l.Symbol), keep(&l.UsesSymbol))
 		l.Text.Value, l.Symbol.Value, l.UsesSymbol.Value = "", string(symbolPage+r), true
 	}

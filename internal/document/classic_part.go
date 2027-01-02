@@ -108,7 +108,7 @@ func (f *classic) slots(p Part) (slots []Slot, names []string) {
 	add := func(at Part, inside bool, format string, args ...any) {
 		slots, names = append(slots, Slot{at, inside}), append(names, fmt.Sprintf(format, args...))
 	}
-	text := func(id ID) string { return label(f.name(id)) }
+	text := func(id ID) string { return label(f.title(id)) }
 	switch {
 	case !p.Control.IsZero():
 		f.controlSlots(p, add, text)
@@ -676,11 +676,11 @@ func (f *classic) ownerText(o ownedList) string {
 	}
 	text := "Macro editor"
 	if o.device != nil {
-		text = label(textOf(o.device.Name))
+		text = spell(textOf(o.device.Name))
 	}
 	switch {
 	case o.button != nil:
-		return text + " › " + label(textOf(o.panel.Name)) + " › " + label(textOf(o.button.Name))
+		return text + " › " + spell(textOf(o.panel.Name)) + " › " + spell(textOf(o.button.Name))
 	case o.key != "":
 		return text + " › " + Capital(o.key) + " key"
 	}

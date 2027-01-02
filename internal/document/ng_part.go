@@ -130,7 +130,7 @@ func (f *ng) slots(p Part) (slots []Slot, names []string) {
 		for _, i := range itemsOn(p.Panel.record.(*pcf.Page)) {
 			if i != nil && i != r && i.Kind != pcf.ItemFrame && i.Kind != "" {
 				at := i.Position.Value
-				add(Part{p.Device, p.Panel, idOf(i)}, "Behind %s at %d, %d", label(labelOf(i.Label)), at.X, at.Y)
+				add(Part{p.Device, p.Panel, idOf(i)}, "Behind %s at %d, %d", spell(labelOf(i.Label)), at.X, at.Y)
 			}
 		}
 		end("In front of all")
@@ -138,14 +138,14 @@ func (f *ng) slots(p Part) (slots []Slot, names []string) {
 		d := p.Device.record.(*pcf.Device)
 		for _, x := range d.PageChain() {
 			if x != r {
-				add(Part{Device: p.Device, Panel: idOf(x)}, "Before %s", label(labelOf(x.Name)))
+				add(Part{Device: p.Device, Panel: idOf(x)}, "Before %s", spell(labelOf(x.Name)))
 			}
 		}
-		end("End of " + label(labelOf(d.Name)))
+		end("End of " + spell(labelOf(d.Name)))
 	case *pcf.Device:
 		for _, x := range f.file.DeviceChain(r) {
 			if x != r {
-				add(Part{Device: idOf(x)}, "Before %s", label(labelOf(x.Name)))
+				add(Part{Device: idOf(x)}, "Before %s", spell(labelOf(x.Name)))
 			}
 		}
 		end("End of the list")

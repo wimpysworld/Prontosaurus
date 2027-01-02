@@ -91,7 +91,7 @@ func (f *classic) merge(from format, chosen []ID) (first Part, summary MergeSumm
 	for _, start := range []*ccf.Device{to.FirstDevice, to.FirstMacro} {
 		for d := start; d != nil; d = d.Next {
 			if d.RFExtender != 0 && open != theirs {
-				summary.Left = append(summary.Left, channelNote(label(textOf(d.Name)), int(open)-1, int(theirs)-1))
+				summary.Left = append(summary.Left, channelNote(spell(textOf(d.Name)), int(open)-1, int(theirs)-1))
 			}
 		}
 	}

@@ -50,7 +50,7 @@ func (f *professional) merge(from format, chosen []ID) (first Part, summary Merg
 			if k, ok := r.(*xcf.Key); ok {
 				names[n] = professionalKeyName(k)
 			} else {
-				names[n] = label(other.name(ID{r}))
+				names[n] = label(other.title(ID{r}))
 			}
 		}
 		place := strings.Join(names, " › ")

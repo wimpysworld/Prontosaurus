@@ -321,7 +321,8 @@ func (f *professional) hardKeys(device ID) []HardKey {
 			Name: professionalKeyName(k),
 		}
 		if firm := firmKey(device.record.(*xcf.Activity), number); firm != nil {
-			key.Label, key.Nameable = firm.Label.Text.Value, true
+			key.stored, key.Nameable = firm.Label.Text.Value, true
+			key.Label = f.title(idOf(firm))
 		}
 		keys = append(keys, key)
 	}

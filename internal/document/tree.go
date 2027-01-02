@@ -107,7 +107,7 @@ func (b *treeBuilder) addKeys(device ID, keys []HardKey) {
 func (d *Document) addControls(b *treeBuilder, p Part, controls []panel.Control) {
 	for i, c := range controls {
 		p.Control = recordOf(c)
-		n := Node{Kind: NodeFrame, Text: label(d.format.name(p.Control)), Depth: 3 + c.Depth, Part: p, Fold: p, Index: i}
+		n := Node{Kind: NodeFrame, Text: label(d.Name(p.Control)), Depth: 3 + c.Depth, Part: p, Fold: p, Index: i}
 		if c.Child != nil && c.Child.Frame != nil {
 			n.Fold.Control = idOf(c.Child.Frame)
 		}
