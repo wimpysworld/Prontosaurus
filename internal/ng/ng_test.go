@@ -382,7 +382,11 @@ func TestLearn(t *testing.T) {
 					"ACK\r\n":     {c.code},
 				}}
 				r := &Remote{stream: s, family: Grey, log: &session.Log{}}
-				got, err := r.Learn(t.Context(), func() {})
+				waits := 0
+				got, err := r.Learn(t.Context(), func() { waits++ })
+				if want := c.begin[0] == "ACK\n\r"; waits > 1 || (waits == 1) != want {
+					t.Errorf("Learn told %d times that the remote waits, and it must tell it once: %t", waits, want)
+				}
 				if !bytes.Equal(got, c.want) || (err != nil) != (c.refused || c.err != nil) || c.err != nil && !errors.Is(err, c.err) {
 					t.Errorf("Learn gives % x and the error %v", got, err)
 				}
