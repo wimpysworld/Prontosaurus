@@ -259,7 +259,7 @@ func (v *form) WriteStateKey(_ *guigui.Context, k *guigui.StateKeyWriter) {
 // pickers returns every picker, also those that the selection does not show.
 func (v *form) pickers() []*picker {
 	s := &v.steps
-	all := []*picker{&v.move, &v.extender, &v.channel, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target, &s.codeKind}
+	all := []*picker{&v.move, &v.extender, &v.channel, &v.font, &v.state, &v.colours[0], &v.colours[1], &v.alignment, &s.kind, &s.device, &s.panel, &s.target, &s.source, &s.codeKind}
 	for _, w := range v.settings {
 		all = append(all, &w.choice)
 	}
@@ -381,6 +381,16 @@ func (v *form) buildGroups(part document.Part, several bool) {
 	if fields := d.SystemFields(); part == (document.Part{}) && len(fields) > 0 {
 		v.group("System", "", func() { v.buildSettings(part, fields) })
 	}
+	if list := d.ShownActions(); !list.IsZero() && (!button.IsZero() || !device.IsZero()) {
+		n, ends := len(d.Steps(list)), d.TimerActions()
+		if len(ends) > 0 {
+			n = ends[0] + ends[1]
+		}
+		v.group(actions, strconv.Itoa(n), func() {
+			v.buildEnds(ends)
+			v.steps.build(&v.rows)
+		})
+	}
 	if several && d.Rights().Place || !part.Control.IsZero() {
 		v.group("Position and size", "", func() { v.buildPlace(part, several) })
 	}
@@ -399,16 +409,6 @@ func (v *form) buildGroups(part document.Part, several bool) {
 		v.group("Sending", "", func() { v.buildSending(device, radio) })
 	case fixed: // A remote without a radio.
 		v.group("Sending", "", func() { v.factsOf(d, document.InSending) })
-	}
-	if list := d.ShownActions(); !list.IsZero() && (!button.IsZero() || !device.IsZero()) {
-		n, ends := len(d.Steps(list)), d.TimerActions()
-		if len(ends) > 0 {
-			n = ends[0] + ends[1]
-		}
-		v.group(actions, strconv.Itoa(n), func() {
-			v.buildEnds(ends)
-			v.steps.build(&v.rows)
-		})
 	}
 	if !part.Panel.IsZero() && part.Control.IsZero() && !several {
 		places := d.GoesTo(part.Panel)

@@ -241,6 +241,7 @@ type Document struct {
 	noCodes        kept[string]
 	shownLibraries kept[[]Library]
 	shownJumps     kept[[]ActionPlace]
+	shownCodes     kept[codeChoices]
 }
 
 // Open replaces the document and shows its first panel.
