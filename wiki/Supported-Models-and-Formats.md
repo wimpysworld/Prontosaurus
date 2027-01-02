@@ -67,7 +67,7 @@ In each kind of file, except a TSU9200 project, you can:
 
 In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets the size of its button or frame on the screen.
 
-A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols. Lists and messages use a name for each symbol, such as “Power”. The **Label** field keeps the letter that the file has for it. A Professional file can name another font. Its text then has the Philips font here, so its place and width on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
+A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols. Lists and messages use a name for a symbol, such as “Power”, unless it touches a letter. The **Label** field shows the letter that the file has for the symbol. A Professional file keeps a symbol apart from the text, so the field does not show it. A Professional file can name another font. Its text then has the Philips font here, so its place and width on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
 
 ![The gallery beside a layout for an RU940, in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
 
