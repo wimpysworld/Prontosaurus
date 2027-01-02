@@ -1,12 +1,10 @@
 package desktop
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"image"
-	"image/png"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -179,9 +177,12 @@ type tiles struct {
 	sections []section
 	shown    []*gallery.Item // Those of all sections.
 	chosen   *gallery.Item   // It can be one that does not show.
+	// The label of an item has the letters of the remote.
+	draw     func(i *gallery.Item) (image.Image, error)
 	pictures map[*gallery.Item]*ebiten.Image
-	over     int   // The index of the tile at the pointer, or -1.
-	until    int64 // A press up to this tick is a double-click.
+	file     document.ID // The file that pictures is for.
+	over     int         // The index of the tile at the pointer, or -1.
+	until    int64       // A press up to this tick is a double-click.
 
 	// From the corner of the list, in the order of sections and of shown.
 	heads  []image.Rectangle
@@ -227,12 +228,16 @@ func (v *tiles) setOwn(own []gallery.Item) {
 			v.chosen = &own[n]
 		}
 	}
+	v.dropPictures()
+	v.own = own
+	v.turn++
+}
+
+func (v *tiles) dropPictures() {
 	for item, picture := range v.pictures {
 		picture.Deallocate()
 		delete(v.pictures, item)
 	}
-	v.own = own
-	v.turn++
 }
 
 // isOwn reports whether the person made the chosen item.
@@ -529,11 +534,11 @@ func (v *tiles) next(by image.Point) int {
 	return best
 }
 
-// picture returns the normal image of an item.
+// picture returns the normal image of an item, with its label.
 func (v *tiles) picture(i *gallery.Item) *ebiten.Image {
 	picture := v.pictures[i]
 	if picture == nil {
-		img, err := png.Decode(bytes.NewReader(i.Normal))
+		img, err := v.draw(i)
 		if err != nil { // The gallery checks each image, so this does not happen.
 			img = image.NewGray(image.Rect(0, 0, 1, 1))
 		}
@@ -644,6 +649,11 @@ func (w *window) buildGallery(c *guigui.Context) {
 	v.ring, v.search.command = w.ring, w.command
 	list, screen := &v.list, &w.canvas.screen
 	list.scroll, list.held = &v.view, &screen.held
+	list.draw = w.doc.ItemPicture
+	if file := w.doc.File(); list.file != file {
+		list.file = file
+		list.dropPictures()
+	}
 	list.update(w.doc.GalleryScreen(), w.forClassic(), v.search.Value())
 	insert := w.insertState()
 	list.off = insert.off

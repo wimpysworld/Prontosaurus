@@ -1,8 +1,13 @@
 package document
 
 import (
+	"image"
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/wimpysworld/Prontosaurus/internal/panel"
 )
 
 // symbols names each code of the Philips screen font with a symbol. The font draws
@@ -31,6 +36,42 @@ var symbols = map[rune]string{
 }
 
 const symbolPage = 0xf000
+
+// loneSymbol returns the code of a text that is one symbol, or 0.
+func loneSymbol(text string) rune {
+	if r, size := utf8.DecodeRuneInString(text); size == len(text) && symbols[r] != "" {
+		return r
+	}
+	return 0
+}
+
+// A Symbol is a letter of a label that the remote draws as a picture.
+type Symbol struct {
+	Letter, Name string
+	Picture      *image.Alpha // In native pixels. Do not modify it.
+}
+
+// Symbols returns the symbols that the font of the selected control has, by name.
+// ok is false when a label of this file has no letters for symbols.
+func (d *Document) Symbols() (all []Symbol, ok bool) {
+	control := d.Selected()
+	if len(d.States(control)) == 0 || ofProfessional(d.format) {
+		return nil, false
+	}
+	_, points := d.format.caption(control)
+	letters := d.format.letters()
+	for code, name := range symbols {
+		if letters == panel.ClassicLetters && code >= 0xfe {
+			continue // Its font has other pictures than those of Dolby and DTS.
+		}
+		if letters.Symbol(code, points) != nil {
+			// The pictures have one size that is easy to see.
+			all = append(all, Symbol{string(code), name, letters.Symbol(code, 14)})
+		}
+	}
+	slices.SortFunc(all, func(a, b Symbol) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return all, true
+}
 
 // words puts the name of each symbol in its place, for example "Power" for "¥". A
 // code that touches a letter stays, because a person meant the ã of "Gravação". A

@@ -260,6 +260,10 @@ func (w *window) Build(c *guigui.Context, a *guigui.ChildAdder) error {
 		w.menu.back = &steps.add // It can have the focus for the first time.
 		w.menu.show(items, form.bounds[&steps.add].Add(form.corner).Inset(ringRoom(c)))
 	}
+	form.offer = func(at *control, items []menuItem) {
+		w.menu.back = at // As above.
+		w.menu.showFiltered(items, form.bounds[at].Add(form.corner).Inset(ringRoom(c)))
+	}
 	form.command, w.structure.filter.command = w.command, w.command
 	w.canvas.screen.ring, form.ring = w.ring, w.ring
 	w.canvas.strip.actions, w.canvas.strip.ring = &w.actions, w.ring

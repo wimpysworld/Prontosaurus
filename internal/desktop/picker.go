@@ -28,6 +28,7 @@ type picker struct {
 	other   string      // The value when current is -1. Empty when there is none.
 	mark    color.Color // A square before the value, or nil.
 	pick    func(i int)
+	filters bool // The list can be long, so it has a filter.
 	ring    bool
 	over    bool
 }
@@ -96,7 +97,11 @@ func (v *picker) open(c *guigui.Context, b *guigui.WidgetBounds) {
 			}
 		}}
 	}
-	v.menu.show(items, v.anchor(c, b))
+	show := v.menu.show
+	if v.filters {
+		show = v.menu.showFiltered
+	}
+	show(items, v.anchor(c, b))
 	v.menu.at, v.menu.follow = max(0, v.current), true
 }
 
