@@ -23,7 +23,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 ![Prontosaurus with a selected button, its properties and its actions](packaging/screenshots/main-mocha.png)
 
 > [!IMPORTANT]
-> Prontosaurus is in early development, so keep a copy of your original file. A write that fails can leave a remote without a usable configuration.
+> Prontosaurus is in early development, so keep a copy of your original file. A write or a restore that fails can leave a remote without a usable configuration.
 
 ## Features
 
@@ -67,7 +67,7 @@ Prontosaurus is an open source editor for Philips Pronto remote controls. The Ph
 - 👁️ view only
 - ❌ not possible
 
-Where **Write** is not possible, you need other software to load your file into the remote. Before you write to a remote, read [Connect a Remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote), because a loss of power at the wrong moment can leave an RU960 unable to start. [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats) has what you can edit in each kind of file, and the limits.
+**Write** sends your edited file. To send a raw backup back to an RU960, RU980 or TSU7000 is a separate function, **Restore**, and it is still 🧪. Where **Write** is not possible, you need other software to load your file into the remote. Before you write to a remote, read [Connect a Remote](https://github.com/wimpysworld/Prontosaurus/wiki/Connect-a-Remote), because a loss of power at the wrong moment can leave an RU960 unable to start. [Supported Models and Formats](https://github.com/wimpysworld/Prontosaurus/wiki/Supported-Models-and-Formats) has what you can edit in each kind of file, and the limits.
 
 ## Install
 
