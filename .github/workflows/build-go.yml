@@ -81,10 +81,9 @@ jobs:
           - ubuntu-24.04-arm
           - macos-15-intel
           - macos-15
-    # GitHub often has no free Apple silicon runner, and a release needs one twice.
-    # So a release tag and a manual run use Blacksmith. Other runs stay on GitHub,
-    # because the free minutes of Blacksmith are few.
-    runs-on: ${{ matrix.runner == 'macos-15' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && 'blacksmith-6vcpu-macos-15' || matrix.runner }}
+    # GitHub often has no free Apple silicon runner, so those jobs use Blacksmith. The
+    # matrix keeps the name of the GitHub runner, because it is in the name of the check.
+    runs-on: ${{ matrix.runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || matrix.runner }}
     permissions:
       contents: read
     steps:
@@ -201,7 +200,7 @@ jobs:
             arch: arm64
             runner: macos-15
     # See the runner of the test job.
-    runs-on: ${{ matrix.runner == 'macos-15' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && 'blacksmith-6vcpu-macos-15' || matrix.runner }}
+    runs-on: ${{ matrix.runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || matrix.runner }}
     permissions:
       contents: read
     steps:
