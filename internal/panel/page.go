@@ -6,8 +6,6 @@ import (
 	"image/draw"
 	"strings"
 
-	"golang.org/x/image/font"
-
 	"github.com/wimpysworld/Prontosaurus/internal/pcf"
 )
 
@@ -59,7 +57,7 @@ type Images map[*pcf.Bitmap]image.Image
 func DrawPage(controls []Control, pressed func(i int) bool, images Images, area image.Rectangle, greys int, deep bool) *image.RGBA {
 	screen := image.NewRGBA(area)
 	draw.Draw(screen, area, image.White, image.Point{}, draw.Src)
-	text := labels{philips: pageFaces(), faces: map[int]font.Face{}}
+	text := PageLetters.labels()
 	for n, c := range controls {
 		if c.Visible.Empty() {
 			continue

@@ -13,7 +13,6 @@ import (
 
 	"golang.org/x/image/bmp"
 	scale "golang.org/x/image/draw"
-	"golang.org/x/image/font"
 
 	"github.com/wimpysworld/Prontosaurus/internal/xcf"
 )
@@ -123,7 +122,7 @@ func DrawProfessional(a *xcf.Activity, controls []Control, pressed func(i int) b
 			stretch(screen, place, img)
 		}
 	}
-	text := labels{faces: map[int]font.Face{}, pixels: true}
+	text := ProfessionalLetters.labels()
 	for n, c := range controls {
 		if c.Visible.Empty() || c.Part != nil && c.Part.Kind == xcf.ItemGroup {
 			continue

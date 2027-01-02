@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"unicode/utf8"
 
 	"github.com/wimpysworld/Prontosaurus/internal/gallery"
 	"github.com/wimpysworld/Prontosaurus/internal/panel"
@@ -95,11 +94,13 @@ func (f *professional) setImage(control ID, pressed bool, img ID) (changes, erro
 
 func (f *professional) screen() gallery.Screen { return professionalScreen(f.area(nil).Dx()) }
 
+func (f *professional) letters() panel.Letters { return panel.ProfessionalLetters }
+
 // dress also turns a label with one symbol into the form of the vendor editor.
 func (f *professional) dress(control ID, normal, pressed image.Image) (changes, error) {
 	var undo changes
 	l := &lookIn(control).Label
-	if r, size := utf8.DecodeRuneInString(l.Text.Value); size > 0 && size == len(l.Text.Value) && symbols[r] != "" {
+	if r := loneSymbol(l.Text.Value); r != 0 {
 		undo = append(undo, keep(&l.Text), keep(&l.Symbol), keep(&l.UsesSymbol))
 		l.Text.Value, l.Symbol.Value, l.UsesSymbol.Value = "", string(symbolPage+r), true
 	}

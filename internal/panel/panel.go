@@ -113,7 +113,7 @@ func Points(font uint8) int {
 func Draw(controls []Control, pressed func(i int) bool, inColor bool) *image.Paletted {
 	d := drawer{
 		screen: image.NewPaletted(Bounds, Palette(inColor)), inColor: inColor,
-		pixels: map[*ccf.Icon][]uint8{}, labels: labels{philips: classicFaces()}, nearest: nearest{},
+		pixels: map[*ccf.Icon][]uint8{}, labels: ClassicLetters.labels(), nearest: nearest{},
 	}
 	const white = 3
 	if inColor {

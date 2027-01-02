@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"math"
 	"path/filepath"
@@ -26,6 +27,7 @@ type galleryFormat interface {
 	// caption returns a label with the codes of the Philips screen font, and its
 	// size in points, or 0 when it is hidden.
 	caption(control ID) (label string, points int)
+	letters() panel.Letters
 	// dress gives a new control its images, in the colours of the remote. It needs
 	// the colours of the control first. The pressed image can be nil.
 	dress(control ID, normal, pressed image.Image) (changes, error)
@@ -216,7 +218,8 @@ func (d *Document) InsertItem(i gallery.Item, at *image.Point) error {
 		if err != nil {
 			return part, undo, err
 		}
-		undo = append(undo, d.format.setFont(control, nearestFont(fonts, i.Points))...)
+		font, _ := nearestFont(fonts, i.Points)
+		undo = append(undo, d.format.setFont(control, font)...)
 		palette := d.format.palette()
 		// A Professional button has one ink, and it is that of the normal state.
 		for state := range slices.Backward(d.format.states(control)) {
@@ -238,25 +241,46 @@ func (d *Document) InsertItem(i gallery.Item, at *image.Point) error {
 	return err
 }
 
-// nearestFont returns an index in the names from format.fonts. The name "None"
-// hides the label.
-func nearestFont(names []string, points int) int {
+// ItemPicture returns the normal image of an item with its label, as InsertItem
+// puts it on a page of the open file.
+func (d *Document) ItemPicture(i *gallery.Item) (image.Image, error) {
+	img, err := png.Decode(bytes.NewReader(i.Normal))
+	if err != nil || i.Points <= 0 {
+		return img, err
+	}
+	look, text := i.Looks[0].Ink, i.Label
+	palette := d.format.palette()
+	ink := palette[palette.Index(color.RGBA{look[0], look[1], look[2], 255})]
+	if symbol := loneSymbol(text); symbol != 0 && d.format.letters() == panel.ProfessionalLetters {
+		text = string(symbolPage + symbol)
+	}
+	_, size := nearestFont(d.format.fonts(), i.Points)
+	out := image.NewRGBA(img.Bounds())
+	draw.Draw(out, out.Rect, img, out.Rect.Min, draw.Src)
+	d.format.letters().Draw(out, text, size, ink)
+	return out, nil
+}
+
+// nearestFont returns an index in the names from format.fonts, and the size in that
+// name. The name "None" hides the label.
+func nearestFont(names []string, points int) (index, size int) {
 	if points <= 0 {
-		return 0
+		return 0, 0
 	}
-	best, least := 0, math.Inf(1)
+	least := math.Inf(1)
 	for i, name := range names {
-		var size float64
+		var stored int
 		var unit string
-		_, _ = fmt.Sscan(name, &size, &unit) // Each name starts with its size.
+		_, _ = fmt.Sscan(name, &stored, &unit) // Each name starts with its size.
+		inPoints := float64(stored)
 		if unit == "pixels" {
-			size *= 72. / 96
+			inPoints *= 72. / 96
 		}
-		if off := math.Abs(size - float64(points)); size > 0 && off < least {
-			best, least = i, off
+		if off := math.Abs(inPoints - float64(points)); stored > 0 && off < least {
+			index, size, least = i, stored, off
 		}
 	}
-	return best
+	return index, size
 }
 
 func (f *classic) screen() gallery.Screen {
@@ -269,6 +293,8 @@ func (f *classic) screen() gallery.Screen {
 func (f *classic) caption(control ID) (string, int) {
 	return f.name(control), panel.Points(*fontOf(control))
 }
+
+func (f *classic) letters() panel.Letters { return panel.ClassicLetters }
 
 // dress sets the states with and without actions. The images would otherwise go
 // away when the button gets its first action.
@@ -318,6 +344,8 @@ func (f *ng) screen() gallery.Screen {
 func (f *ng) caption(control ID) (string, int) {
 	return f.name(control), control.record.(*pcf.Item).Font.Value.Size
 }
+
+func (f *ng) letters() panel.Letters { return panel.PageLetters }
 
 func (f *ng) dress(control ID, normal, pressed image.Image) (changes, error) {
 	var undo changes

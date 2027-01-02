@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"bytes"
 	_ "embed"
 	"image"
 	"image/color"
@@ -62,6 +63,46 @@ func (l labels) face(size int) font.Face {
 		l.faces[size] = face
 	}
 	return l.faces[size]
+}
+
+// Letters is the way that a kind of remote draws its labels.
+type Letters int
+
+// The kinds of letters.
+const (
+	ClassicLetters Letters = iota
+	PageLetters
+	ProfessionalLetters // Their size is in pixels and not in points.
+)
+
+func (l Letters) labels() labels {
+	faces := map[int]font.Face{}
+	switch l {
+	case ClassicLetters:
+		return labels{philips: classicFaces(), faces: faces}
+	case PageLetters:
+		return labels{philips: pageFaces(), faces: faces}
+	}
+	return labels{faces: faces, pixels: true}
+}
+
+// Draw puts a label in the middle of an image.
+func (l Letters) Draw(dst draw.Image, label string, size int, ink color.Color) {
+	l.labels().draw(dst, dst.Bounds(), label, size, ink, 1, 1)
+}
+
+// Symbol returns the picture of a code in the Philips screen font, or nil when the
+// font does not have the code or the size. Do not modify it.
+func (l Letters) Symbol(code rune, size int) *image.Alpha {
+	b, ok := l.labels().philips[size].(*bitmap)
+	if !ok {
+		return nil
+	}
+	glyph := b.glyph(code)
+	if bytes.Equal(glyph.Pix, b.glyph(boxGlyph).Pix) || !bytes.Contains(glyph.Pix, []byte{0xff}) {
+		return nil
+	}
+	return glyph
 }
 
 // draw places each line. The part of the free space before the text is in
