@@ -269,8 +269,14 @@ func (id *Identity) empty() bool {
 
 // replace finds the remote again, and writes only when it is still as id tells.
 func replace(ctx context.Context, open func() (*Remote, error), id *Identity, data []byte, progress func(s Stage, done, total int)) ([]byte, error) {
-	if id.Family == Grey && !id.empty() { // It restarts after the backup.
-		if err := pause(ctx, startPause); err != nil {
+	if !id.empty() {
+		// A colour remote leaves the read mode two seconds after the backup. When the
+		// write mode starts before that, the remote restarts in the middle of it.
+		wait := restTime
+		if id.Family == Grey { // It restarts after the backup.
+			wait = startPause
+		}
+		if err := pause(ctx, wait); err != nil {
 			return nil, err
 		}
 	}

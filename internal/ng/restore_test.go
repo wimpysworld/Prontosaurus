@@ -38,6 +38,7 @@ type simRemote struct {
 	frames  [][]byte
 	parts   []string
 	restart time.Time // When it reports its start.
+	readAt  time.Time // The last frame 08.
 	dead    bool      // It answers nothing.
 
 	reopen func()                   // At the second open.
@@ -106,6 +107,9 @@ func (s *simRemote) write(p []byte) error {
 	location := uint32(simStart)
 	if s.size == 0 {
 		location = 0x1000000 // An empty remote reports this one after its first start.
+	}
+	if string(p) == "PARK DN\r\n" && time.Since(s.readAt) <= 2*time.Second {
+		s.t.Error("the write starts in the read mode, and the remote restarts at the end of that mode")
 	}
 	reply, known := map[string]string{
 		"DUMMY\n\r\n": "NAK\n\r",
@@ -183,6 +187,7 @@ func (s *simRemote) frame(p []byte) {
 		s.flash[0x37] &= 0xfd
 		s.parts = []string{"\x90"}
 	case 0x08:
+		s.readAt = time.Now()
 		count := int(binary.LittleEndian.Uint16(request[4:]))
 		s.parts = []string{simFrame(8, "\x00"+string(request)+string(s.flash[at:at+count]))}
 	default:
