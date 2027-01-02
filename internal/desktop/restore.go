@@ -447,6 +447,14 @@ func restoreOutcome(d ng.Device, made, backup, earlier string, err error, stoppe
 		}
 		return o
 	}
+	if errors.As(err, new(*ng.UncomparedError)) {
+		return linkOutcome{
+			level: 1, rescues: true, detail: err.Error(), facts: facts,
+			title: "The remote accepted the configuration, but Prontosaurus could not compare it.",
+			text: "The check sum of the write is correct. Try the remote, and check its clock." +
+				"\nWhen the remote works, press Close. When it does not work, press Send Again…",
+		}
+	}
 	var uncertain *ng.UncertainError
 	if errors.As(err, &uncertain) {
 		o := linkOutcome{

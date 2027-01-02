@@ -40,6 +40,7 @@ type simRemote struct {
 	restart time.Time // When it reports its start.
 	readAt  time.Time // The last frame 08.
 	dead    bool      // It answers nothing.
+	deaf    bool      // It does not answer PARK UP.
 
 	reopen func()                   // At the second open.
 	spoil  func()                   // Before the application starts.
@@ -125,6 +126,9 @@ func (s *simRemote) write(p []byte) error {
 		s.t.Errorf("the remote got the command %q", p)
 	}
 	s.parts = []string{reply}
+	if s.deaf && string(p) == "PARK UP\r\n" {
+		s.parts = nil
+	}
 	return nil
 }
 
@@ -459,6 +463,31 @@ func TestRestoreFailsAfterErase(t *testing.T) {
 			slices.Sort(writes)
 			if n := len(writes); n != len(slices.Compact(writes)) {
 				t.Errorf("one of %d frames went out again", n)
+			}
+		})
+	}
+}
+
+// A good write that nobody can read back is not a failed one, because a new write
+// erases a configuration that works. A read that gave other data stays a failure.
+func TestRestoreCannotCompare(t *testing.T) {
+	data := colourFile(9000, 0)
+	for name, damaged := range map[string]bool{"good write": false, "first read is another": true} {
+		t.Run(name, func(t *testing.T) {
+			s := newSim(t, 12000)
+			s.spoil = func() {
+				s.deaf = !damaged
+				if damaged {
+					s.flash[5000] ^= 1
+					s.fault = func(number byte) string { s.deaf = number == 0x08; return "" }
+				}
+			}
+			err := s.restore(t, data, filepath.Join(t.TempDir(), "old.bin"))
+			if got := errors.As(err, new(*UncertainError)); got != damaged {
+				t.Errorf("the write failed: %t, with the error %v", got, err)
+			}
+			if got := errors.As(err, new(*UncomparedError)); got == damaged {
+				t.Errorf("the write passed without a comparison: %t, with the error %v", got, err)
 			}
 		})
 	}
