@@ -69,7 +69,7 @@ In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets th
 
 A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols. A Professional file can name another font. Its text then has the Philips font here, so its place and width on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
 
-![The same button in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
+![The gallery beside a layout for an RU940, in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
 
 ### Classic files (`.ccf`)
 

@@ -123,7 +123,7 @@ To build it yourself, see [Development](#development).
 3. Change its **Label**, then press <kbd>Enter</kbd>.
 4. Press <kbd>Ctrl</kbd>+<kbd>4</kbd> for the preview, and click the button to see what it does.
 
-![The preview of a Pronto NG example, with the list of steps for one button press](packaging/screenshots/preview.png)
+![The preview of a layout for an RU980, with the list of steps for one button press](packaging/screenshots/preview.png)
 
 [Getting Started](https://github.com/wimpysworld/Prontosaurus/wiki/Getting-Started) continues from here, and shows how to edit a file of your own.
 
