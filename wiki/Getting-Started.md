@@ -29,7 +29,7 @@ A new button sends nothing until you give it a code. These steps are for a Class
 1. Select the button or the hard key.
 2. In the properties, under **Actions**, choose **Add IR code**. If the button already has an action, choose **Add action**, then **Send an IR code**.
 3. Give the button its code in one of these ways:
-   - To use a code that the file already has, choose it in **Copy from**. Each line shows the name of the code, its device and its button.
+   - To use a code that the file already has, choose it in **Copy from**. Each line shows the name of the code, its device and its button. Type a part of one of these names to filter the list, then press <kbd>Enter</kbd>.
    - To enter a new code, paste it in **Pronto Hex** and press <kbd>Enter</kbd>.
    - To take a code from another remote, [learn it with a Pronto NG](Connect-a-Remote#learn-a-code-with-a-pronto-ng). This is experimental. It needs Linux and a grey Pronto NG, such as the RU960.
 

@@ -546,6 +546,7 @@ func (s *steps) buildCode(r *rows) {
 					s.replace(steps[i])
 				}
 			})
+			s.source.filters = true
 			r.picker("Copy from", &s.source)
 		}
 	}
