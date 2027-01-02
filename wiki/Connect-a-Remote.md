@@ -1,27 +1,41 @@
-Back up a Classic Pronto over a serial port or a USB to serial adapter, and write a changed configuration to it. On Linux, you can also identify a Pronto NG over USB, back up its raw data, and send such a backup or an edited `.pcf` file to an RU960, RU980 or TSU7000.
+Back up your remote, and write a changed configuration to it. A Classic model uses a serial port or a USB to serial adapter. A Pronto NG model uses its USB cable, and needs Linux.
 
 > [!IMPORTANT]
-> These functions are experimental, and only [some models](#which-remotes-have-passed-a-test) have passed a test. **Identify** only reads. **Back Up** only reads too, but on a Pronto NG the read has [effects that you must know](#what-the-backup-does-to-the-remote). **Write** and **Restore** replace the whole configuration, and a write that fails can leave the remote without a usable one.
+> **Write** and **Restore** replace the whole configuration. When one of them fails, the remote can be without a usable configuration. **Back Up** only reads, but on a Pronto NG the read has [effects that you must know](#what-the-backup-does-to-the-remote).
 
-## Which remotes it is made for
+## Which remotes it works with
 
-**Identify**, **Back Up** and **Write** over a serial cable are made for the six Classic models: TS1000, TSU2000, TSU6000, RU890, RU940 and RU970. The published description of their protocol comes from one RU890.
+| Remote | Identify and Back Up | Write | Restore |
+| --- | :-: | :-: | :-: |
+| **Classic:** RU940 | ✅ | ✅ | With Write |
+| **Classic:** RU890, RU970, TS1000, TSU2000, TSU6000 | 🧪 | 🧪 | With Write |
+| **Pronto NG:** RU980, TSU7000 | ✅ | ✅ | 🧪 |
+| **Pronto NG:** RU960 | ✅ | 🧪 | 🧪 |
+| **Pronto NG:** RU950, RU990, TSU3000, TSU3500, TSU7500 | 🧪 | ❌ | ❌ |
 
-On Linux, **Identify** and **Back Up** are also made for the eight Pronto NG models with USB: TSU3000, TSU3500, TSU7000, TSU7500, RU950, RU960, RU980 and RU990. **Restore** and **Write** over USB are made only for an RU960, an RU980 and a TSU7000 with some firmware versions, and they have not passed a test with a real remote. See [Identify a Pronto NG over USB](#identify-a-pronto-ng-over-usb), [Back up a Pronto NG over USB](#back-up-a-pronto-ng-over-usb), [Restore a Pronto NG over USB](#restore-a-pronto-ng-over-usb) and [Write to a Pronto NG over USB](#write-to-a-pronto-ng-over-usb).
+- ✅ worked with a real remote. The write to a Pronto NG was to an RU980, and the TSU7000 is the same device.
+- 🧪 is experimental, and not tested with a real remote.
+- ❌ is not possible.
 
-The other models do not work:
+Nobody has used **Send Again…**, **Restore the Backup…** or **Clear Configuration** with a real remote.
 
-- ProntoNEO models have a serial cable too, but their protocol is not known.
-- Professional models connect with USB, and iPronto models connect with Wi-Fi. A USB to serial adapter cannot reach them.
+ProntoNEO, iPronto and Professional models do not work. The protocol of the ProntoNEO is not known. A Professional model connects with USB and an iPronto with Wi-Fi, so a USB to serial adapter cannot reach them.
 
-### Which remotes have passed a test
+### Firmware versions
 
-| Real remote | What worked |
-| --- | --- |
-| RU940 | **Identify**, **Back Up**, and **Write**, first with a built-in example and then with the backup |
-| RU960, RU980, TSU7000 | **Identify** and **Back Up** |
+Over USB, Prontosaurus accepts only the firmware that we analysed. **Identify** shows the version, and Prontosaurus checks it again before each backup and each write.
 
-Nobody has tested the other models with a real remote. Nobody has written an edited file to a remote, or used **Send Again…** or **Restore the Backup…** with one. Nobody has used **Restore…**, **Write…** or **Clear Configuration** with a real Pronto NG.
+| Remote | Back Up | Write and Restore |
+| --- | --- | --- |
+| RU960 | `App. 3.6.7`, `3.9.8`, `3.9.12` | `App. 3.9.8` |
+| RU980 | `App. 3.8.11`, `3.8.14`, `3.8.16`, `3.8.17` | `App. 3.8.17` |
+| TSU7000 | `App. 3.8.11`, `3.8.14`, `3.8.16`, `3.8.17` | `App. 3.8.11`, `3.8.14`, `3.8.16`, `3.8.17` |
+| RU950, TSU3000, TSU3500 | `App. 3.6.7`, `3.9.8`, `3.9.12` | None |
+| RU990, TSU7500 | `App. 3.8.11`, `3.8.14`, `3.8.16`, `3.8.17` | None |
+
+`App. 3.8.17` needs `Boot V4.31`. The other `App. 3.8` versions need `Boot V4.30`. With `App. 3.6.7`, a TSU3500 can name itself TSU3000, and an RU960 can name itself RU950.
+
+Prontosaurus refuses older firmware, because no Philips updater holds its read program and we cannot check it. It also refuses `App. 3.4.16` and `App. 3.7.7` on a colour model. When a part of the memory is worn out, a backup can make such a remote lose the next change that it stores.
 
 ## Before you start with a Classic remote
 
@@ -97,11 +111,11 @@ This needs Linux and the USB cable of the remote. It only asks questions, and it
 
 The window also tells you whether **Back Up** accepts the remote, or why it does not.
 
-An RU960, an RU980 and a TSU7000 gave correct answers. For each other model, please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
+For a model with 🧪 in the [first table](#which-remotes-it-works-with), please choose **Remote › Save Log…** and [send the log](#report-a-fault), also when the function works.
 
 ## Back up a Pronto NG over USB
 
-This needs Linux and the USB cable of the remote. It has worked with a real RU960, RU980 and TSU7000.
+This needs Linux, the USB cable of the remote, and one of the [firmware versions](#firmware-versions) that Prontosaurus accepts.
 
 ### What the backup does to the remote
 
@@ -115,20 +129,6 @@ The read uses only commands that erase nothing. It still has an effect that depe
 So charge the battery first, and do not take it out during the backup. Prontosaurus needs battery level 2 or more of 6.
 
 ### Make the backup
-
-**Back Up** works only with the firmware that we analysed. **Identify** shows the version, and Prontosaurus checks it before the read starts.
-
-| Models | Firmware |
-| --- | --- |
-| TSU3000, TSU3500, RU950, RU960 (grey) | `App. 3.6.7`, `App. 3.9.8` or `App. 3.9.12` |
-| TSU7000, TSU7500, RU980, RU990 (colour) | `App. 3.8.11`, `App. 3.8.14` or `App. 3.8.16` with `Boot V4.30` |
-| | `App. 3.8.17` with `Boot V4.31` |
-
-With `App. 3.6.7`, a TSU3500 can name itself TSU3000, and an RU960 can name itself RU950.
-
-Older firmware has another program for the read, and no Philips updater holds it. We cannot check it, so Prontosaurus refuses it.
-
-Prontosaurus also refuses `App. 3.4.16` and `App. 3.7.7` on a colour model. When a part of the memory is worn out, a backup can make the remote lose the next change that it stores.
 
 1. [Identify the remote](#identify-a-pronto-ng-over-usb), and check that **Back Up** accepts it.
 2. Do not let the computer go to sleep.
@@ -177,39 +177,47 @@ When you select **Cancel** or the read fails, no backup is saved, and a file tha
 
 If Prontosaurus does not know the firmware of the remote, the read does not start, and the window shows the version. Please [send the log](#report-a-fault).
 
-## Restore a Pronto NG over USB
+## Write or restore over USB
 
 > [!WARNING]
-> **Restore** replaces the whole configuration in the remote. It is experimental, and no real Pronto NG has passed a test. A restore that fails can leave the remote without a usable configuration.
->
 > On an RU960, a loss of power during the erase, which takes about one second, can leave the remote unable to start. Continue only with a well charged battery, and read [what to do then](#the-ru960-does-not-start) first.
 
-This needs Linux, the USB cable of the remote, and a `.bin` file from [**Back Up**](#back-up-a-pronto-ng-over-usb). It accepts only the remotes in this table. **Identify** shows the versions. Prontosaurus refuses each other model and firmware before it writes.
+**Write** sends a `.pcf` file, and **Restore** sends a `.bin` file from [**Back Up**](#back-up-a-pronto-ng-over-usb). Both work in the same way, and both need Linux and one of the [firmware versions](#firmware-versions) that Prontosaurus accepts. As your first write, restore a backup of your own remote.
 
-| Model | Firmware |
-| --- | --- |
-| RU960 (grey) | `App. 3.9.8` |
-| RU980 (colour) | `App. 3.8.17` with `Boot V4.31` |
-| TSU7000 (colour) | `App. 3.8.17` with `Boot V4.31` |
-| TSU7000 (colour) | `App. 3.8.11`, `App. 3.8.14` or `App. 3.8.16` with `Boot V4.30` |
+Before you start:
 
 1. Charge the battery, and leave it in until the end. Do not let the computer go to sleep.
 2. Turn the remote on and connect its USB cable. Disconnect each other Pronto NG.
-3. Choose **Remote › Restore…**. You do not need an open file.
-4. Choose the remote. Select **Choose File…** and choose the backup.
-5. Select **Continue…**. Prontosaurus checks the remote and the file, and changes nothing.
-6. Check the model, the firmware, the battery and both sizes. Check that the file is from this remote, because the file does not name its model.
-7. Select **Restore**. Prontosaurus first backs up the remote with two reads, and you cannot turn this off. It stops before the erase when this backup could not go back to the remote. A remote without a configuration has no backup.
-8. Wait for the result. You can cancel until the erase starts. After that, nothing can stop the work, and the window stays open. Do not touch the battery, the cable, the remote or the computer.
-9. When the restore is complete, check the clock of the remote.
 
-An RU960 restarts after the backup and after the write, so its clock can lose the time.
+### Write to a Pronto NG over USB
 
-The backup from step 7 goes to the folder `Prontosaurus Backups`, as with [Write](#when-to-back-up-first), and it never replaces a file. The restore is complete only when Prontosaurus read the new configuration back and it is the same as the file.
+1. Open the `.pcf` file and save your changes. **Remote › Write…** is off while the file has changes, and for a model that Prontosaurus cannot write to.
+2. Choose **Remote › Write…**. Prontosaurus converts the file to the raw data of the remote. When it cannot convert a part, it names the reason and sends nothing.
+3. Choose the remote, then continue with [Check and send](#check-and-send).
 
-When the window says "Nothing was written", it also gives the reason. The configuration in the remote is then as it was before this try.
+Prontosaurus refuses a file for another model, so a file for the RU980 never goes to a TSU7000, or the reverse.
 
-### The result of the restore is not known
+### Restore a Pronto NG over USB
+
+1. Choose **Remote › Restore…**. You do not need an open file.
+2. Choose the remote. Select **Choose File…** and choose the backup.
+3. Continue with [Check and send](#check-and-send).
+
+### Check and send
+
+1. Select **Continue…**. Prontosaurus checks the remote and the file, and changes nothing.
+2. Check the model, the firmware, the battery and both sizes. For a backup, check that the file is from this remote, because the file does not name its model. For a `.pcf` file, select **Show detail** to read what the conversion changes. For example, an RU960 shows images in 16 greys.
+3. Select **Write** or **Restore**. Prontosaurus first backs up the remote with two reads, and you cannot turn this off. It stops before the erase when this backup could not go back to the remote. A remote without a configuration has no backup.
+4. Wait for the result. You can cancel until the erase starts. After that, nothing can stop the work, and the window stays open. Do not touch the battery, the cable, the remote or the computer.
+5. When the work is complete, check the clock of the remote. An RU960 restarts after the backup and after the write, so its clock can lose the time.
+
+The work is complete only when Prontosaurus read the new configuration back and it is the same as the data that it sent. When the window says "Nothing was written", it also gives the reason. The configuration in the remote is then as it was before this try.
+
+The backup from step 3 goes to the folder `Prontosaurus Backups`, as with [a Classic remote](#when-to-back-up-first), and it never replaces a file. Prontosaurus saves no `written` copy for a Pronto NG.
+
+For a `.pcf` file, the window also tells you when the file lacks pages that the remote needs at its start. Without a page in the home device, the remote starts with a blank screen. Without system pages, it shows no status bar and no menus, and on an RU960 a touch on the screen can do nothing. A new file from **File › New** has no system pages.
+
+### The result over USB is not known
 
 When the work fails after the erase started, the remote can be without a usable configuration. Prontosaurus does not try again by itself. The window shows where the backup is.
 
@@ -217,7 +225,9 @@ When the work fails after the erase started, the remote can be without a usable 
 2. Wait one minute. An RU960 can erase a part of its memory again in that time.
 3. Select **Send Again…**. This starts the same work with the same file, and asks all the questions again.
 
-If you closed the window, choose **Remote › Restore…** and the same file again.
+If you closed the window, choose **Remote › Write…** or **Remote › Restore…** and the same file again.
+
+After a write, you can also send the backup from before the write. Select **Close**, choose **Remote › Restore…**, and choose the backup that the window named.
 
 ### The colour remote does not start
 
@@ -242,33 +252,6 @@ When the window says that the remote started, nothing was erased. Leave out step
 3. When the remote starts again, restore your backup with Prontosaurus.
 
 We have not tested these steps with a real remote. Prontosaurus does not include the updater, and it does not write firmware.
-
-## Write to a Pronto NG over USB
-
-> [!WARNING]
-> **Write** replaces the whole configuration in the remote. It is experimental, and nobody has written an edited file to a real Pronto NG. A write that fails can leave the remote without a usable configuration.
->
-> On an RU960, a loss of power during the erase, which takes about one second, can leave the remote unable to start. Continue only with a well charged battery, and read [what to do then](#the-ru960-does-not-start) first.
-
-As your first write, [restore](#restore-a-pronto-ng-over-usb) a backup of your own remote. When that works, try an edited file.
-
-This needs Linux, the USB cable of the remote, and a `.pcf` file for the RU960, RU980 or TSU7000. It accepts [the same remotes as **Restore**](#restore-a-pronto-ng-over-usb). For a file for another Pronto NG model, **Remote › Write…** is off.
-
-1. Open the file and save your changes. **Remote › Write…** is off while the file has changes.
-2. Charge the battery, and leave it in until the end. Do not let the computer go to sleep.
-3. Turn the remote on and connect its USB cable. Disconnect each other Pronto NG.
-4. Choose **Remote › Write…**. Prontosaurus converts the file to the raw data of the remote. When it cannot convert a part, it names the reason and sends nothing.
-5. Choose the remote and select **Continue…**. Prontosaurus checks the remote, and changes nothing. It refuses a file for another model, so a file for the RU980 never goes to a TSU7000, or the reverse.
-6. Check the model, the firmware, the battery and both sizes. When the conversion changes something, select **Show detail** to read what. For example, an RU960 shows images in 16 greys.
-7. Select **Write**. Prontosaurus first backs up the remote with two reads, and you cannot turn this off. A remote without a configuration has no backup.
-8. Wait for the result. You can cancel until the erase starts. After that, do not touch the battery, the cable, the remote or the computer.
-9. When the write is complete, check the clock of the remote. An RU960 restarts after the backup and after the write.
-
-The question also tells you when the file lacks pages that the remote needs at its start. Without a page in the home device, the remote starts with a blank screen. Without system pages, it shows no status bar and no menus, and on an RU960 a touch on the screen can do nothing. A new file from **File › New** has no system pages.
-
-The backup goes to the folder `Prontosaurus Backups`. Prontosaurus saves no `written` copy for a Pronto NG.
-
-When the result is not known, follow [the steps for a restore](#the-result-of-the-restore-is-not-known). **Send Again…** then sends the file. To send the backup from before the write instead, select **Close**, choose **Remote › Restore…**, and choose the backup that the window named.
 
 ## Access to a Pronto NG
 

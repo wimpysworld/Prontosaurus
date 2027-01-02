@@ -1,56 +1,29 @@
-This page lists each remote that Prontosaurus knows, what you can edit in its files, and the limits. The [README](https://github.com/wimpysworld/Prontosaurus#what-is-not-possible) lists what Prontosaurus cannot do with any file.
+This page lists each remote that Prontosaurus knows, what you can edit in its files, and the limits. It is about files. For a backup or a write, see [Connect a Remote](Connect-a-Remote).
 
 ## Models
 
-Find your remote in this table. A file does not always name its model, so some models share a row.
+| Models | File | New | Edit | Opens in the Philips editor |
+| --- | --- | :-: | :-: | --- |
+| RU890, RU940, TS1000, TSU2000 (grey) | `.ccf` | ✅ | ✅ | ✅ |
+| RU970, TSU6000 (colour) | `.ccf` | ✅ | ✅ | ✅ |
+| RU980, RU990, TSU7000, TSU7500 | `.pcf` | ✅ | ✅ | ✅ |
+| RU950, RU960 | `.pcf` | ✅ | ✅ | ✅ as RU980 |
+| TSU3000, TSU3500 | `.pcf` | ✅ | ✅ | ✅ as TSU7000 |
+| RU930, TSU500 | `.ncf` | ✅ | ✅ | ✅ |
+| RC3200, TSU501 | `.ncf` | ❌ | ✅ | Not tested |
+| TSi6400 | `.icf` | ❌ | ✅ | ✅ |
+| TSU9600 | `.xcf` 4.1 to 6.1 | ✅ | ✅ | ✅ |
+| TSU9800 | `.xcf` 5.0 to 6.1 | ✅ | ✅ | ✅ |
+| TSU9400 | `.xcf` 4.1 to 6.1 | ✅ | ✅ | ✅ but version 4.1 is not tested |
+| TSU9300, TSW9500 | `.xcf` 5.0 to 6.1 | ❌ | ✅ | Not tested |
+| RC9001 | `.xcf` 4.1 | ❌ | ✅ | Not tested |
+| TSU9200 | `.mcf`, `.mtf` | ❌ | 👁️ View only | Not tested |
 
-| Model | File | New | Open | Edit | Save | Checked with |
-| --- | --- | --- | --- | --- | --- | --- |
-| TS1000, RU890 or RU940 | `.ccf` grey | Yes | Yes | Yes | Yes | Tonto. ProntoEdit 4.0.5: pass, real and authored |
-| TS1000, RU890, TSU2000 or RU940 (early files) | `.ccf` grey | Yes | Yes | Yes | Yes | Tonto. ProntoEdit 4.0.5: pass, real early RU890 file |
-| TSU2000 | `.ccf` grey | Yes | Yes | Yes | Yes | Tonto. ProntoEdit 4.0.5: pass, real |
-| TSU6000 or RU970 | `.ccf` colour | Yes | Yes | Yes | Yes | Tonto. ProntoEdit 4.0.5: pass, real and authored |
-| RU950 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass as RU980, after its conversion |
-| RU960 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass as RU980, new file only |
-| RU980 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass, real and new file |
-| RU990 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass, new file only |
-| TSU3000 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass as TSU7000, new file only |
-| TSU3500 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass as TSU7000, new file only |
-| TSU7000 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass, real, authored and new file |
-| TSU7500 | `.pcf` | Yes | Yes | Yes | Yes | Our scripts. ProntoProEdit NG 2.1.8: pass, new file only |
-| RC3200 | `.ncf` | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
-| RU930 | `.ncf` | Yes | Yes | Yes | Yes | Our scripts. NEOedit 2.0.7: pass, authored |
-| TSU500 | `.ncf` | Yes | Yes | Yes | Yes | Our scripts. NEOedit 2.0.7: pass, new file only |
-| TSU501 | `.ncf` | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
-| TSi6400 | `.icf` | No | Yes | Yes | Yes | Our scripts. iProntoEdit 2.6.3: pass, real and authored, also merged |
-| RC9001 | `.xcf` 4.1 | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
-| TSU9400 | `.xcf` 4.1 | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
-| TSU9600 | `.xcf` 4.1 | No | Yes | Yes | Yes | Our scripts. ProntoEdit Professional 2.4.23 and 3.0.23: pass, converted to 6.1, real and authored, also merged |
-| TSU9300 | `.xcf` 5.0 to 6.1 | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
-| TSU9400 | `.xcf` 5.0 to 6.1 | Yes | Yes | Yes | Yes | Our scripts. ProntoEdit Professional 2.4.23 and 3.0.23: pass, real 5.0 and new file |
-| TSU9600 | `.xcf` 5.0 to 6.1 | Yes | Yes | Yes | Yes | Our scripts. ProntoEdit Professional 2.4.23 and 3.0.23: pass, real 5.0 to 6.1, authored and new file, also merged |
-| TSU9800 | `.xcf` 5.0 to 6.1 | Yes | Yes | Yes | Yes | Our scripts. ProntoEdit Professional 2.4.23 and 3.0.23: pass, new file only |
-| TSW9500 | `.xcf` 5.0 to 6.1 | No | Yes | Yes | Yes | Our scripts. Not tested with the Philips editor |
-| TSU9200 | `.mcf`, `.mtf` | No | View only | No | No | Our scripts. Not tested with the Philips editor |
+- **New:** a new Professional file has version 6.1. A new grey `.ccf` file never has the early form.
+- **Edit:** a file that you save without an edit stays identical, byte for byte. We checked the edits on real files of each kind, but not on each model.
+- **Opens in the Philips editor:** the Philips editor opened, showed and saved a file from an earlier development version of Prontosaurus. We used ProntoEdit 4.0.5, ProntoProEdit NG 2.1.8, NEOedit 2.0.7, iProntoEdit 2.6.3, and ProntoEdit Professional 2.4.23 and 3.0.23. We did not try each kind of edit.
 
-What the cells mean:
-
-- **Yes** under "New": Prontosaurus makes a new file for this model. A new file for a TSU9400 or a TSU9600 has version 6.1. A new grey `.ccf` file never has the early form.
-- **Yes** under "Open": Prontosaurus opened at least one file that we did not make.
-- **Yes** under "Edit": you can change the file. We checked the edits on one example file and, for each edit, one real file of each kind of file, not on each model.
-- **Yes** under "Save": a file that you save without an edit stays identical, byte for byte.
-- **Example only**: only a file that Prontosaurus made was tried. No model has this result now.
-- **View only**: Prontosaurus shows the file, but cannot change it.
-
-How we checked the saved files:
-
-- [Tonto](https://github.com/stewartoallen/tonto) is a `.ccf` editor from another author. "Our scripts" are test programs that share no code with Prontosaurus.
-- "pass" means that the Philips editor opened, showed and saved the file. The copy that the Philips editor saves can differ.
-- The table is about files. For the models that Prontosaurus can connect to, see [Connect a Remote](Connect-a-Remote).
-- "real" is a file that we did not make, "authored" is one of our examples, "new file" is a file that Prontosaurus made, and "merged" is a file that got parts of another file.
-- The Philips editors opened files from an earlier development version, and did not try each kind of edit.
-
-For the TSU9200, the window says "Prontosaurus can show a TSU9200 project, but no real project was available to test a save". Nobody has confirmed that Prontosaurus reads this form correctly. We tried an empty template of the Philips editor and an example of our own. **Save As** writes an equal copy, and Prontosaurus does not show the infrared codes. To open a `.mtf` file, choose **All files** in the file chooser.
+For a TSU9200, **Save As** writes an equal copy, and Prontosaurus does not show the infrared codes. We had no real project to test, so the picture can be wrong. To open a `.mtf` file, choose **All files** in the file chooser.
 
 ## What you can edit
 
@@ -65,9 +38,20 @@ In each kind of file, except a TSU9200 project, you can:
 - import items into the gallery with **File › Import Gallery…** and **File › Import Gallery Folder…**. See [Import into the gallery](#import-into-the-gallery)
 - undo each edit
 
+With each kind of file, these limits apply:
+
+- You cannot change a file for one model into a file for another model.
+- You cannot merge files for different kinds of remote. The exception is a `.ccf` file into a `.pcf` file.
+
 In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets the size of its button or frame on the screen.
 
-A preview shows what each button and hard key does, step by step. When a save fails, the last good file stays in place. The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols. Lists and messages use a name for a symbol, such as “Power”, unless it touches a letter. The **Label** field shows the letter that the file has for the symbol. A Professional file keeps a symbol apart from the text, so the field does not show it. A Professional file can name another font. Its text then has the Philips font here, so its place and width on the remote can differ. The **View** menu has a dark theme, **Mocha**, and a light theme, **Latte**.
+### Fonts and symbols
+
+The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols.
+
+- Lists and messages show the name of a symbol, such as “Power”. A symbol that touches a letter keeps its letter code.
+- The **Label** field shows the letter that the file has for the symbol. A Professional file keeps a symbol apart from the text, so the field does not show it.
+- A Professional file can name another font. Its text has the Philips font here, so its place and width on the remote can differ.
 
 ![The gallery beside a layout for an RU940, in the light theme](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/main-latte.png)
 
@@ -105,7 +89,7 @@ Prontosaurus opens versions `001.000`, `003.000` and `003.001`. You can also:
 - choose infrared or an RF extender for each device, and change the RF channel
 - copy devices from a `.ccf` file
 - open a raw backup (`.bin`) of a Pronto NG remote as a new `.pcf` configuration, with [some limits](Connect-a-Remote#open-the-backup)
-- on Linux, [write a file for the RU960, RU980 or TSU7000](Connect-a-Remote#write-to-a-pronto-ng-over-usb) to the remote over USB. This is experimental, and nobody has tried it with a real remote
+- on Linux, [write a file for the RU960, RU980 or TSU7000](Connect-a-Remote#write-to-a-pronto-ng-over-usb) to the remote over USB
 
 <details>
 <summary>Limits of Pronto NG files</summary>
@@ -180,6 +164,7 @@ You can also list, search and export infrared codes.
 <summary>Limits of ProntoNEO files</summary>
 
 - You cannot import or change infrared codes.
+- There are no timers.
 - An action with a learned code cannot change. You can move it or remove it.
 - There are no frames and no macro groups.
 - You cannot hide devices or pages, align text or change radio settings.
@@ -202,6 +187,7 @@ You can also hide devices. To add a device, duplicate one that is in the file.
 - You cannot add macro groups, hide pages or align text.
 - A label has one line of 100 characters at most.
 - No action can press a hard key.
+- You cannot add new infrared codes or timers.
 - Files with different page widths cannot merge.
 - Version `003.100` cannot go into version `003.000`.
 
@@ -221,6 +207,7 @@ Prontosaurus saves these files as version 4.1. You can also hide devices and pag
 
 - It merges only with another file of version 4.1 for the same model.
 - It has no script libraries.
+- You cannot add new infrared codes or timers.
 - A script cannot hold `]]>`.
 - No action can press a hard key.
 
@@ -235,7 +222,7 @@ You edit activities, pages, panels, buttons, hard keys and firm keys, and the na
 - change the script of an activity, a page, a button or a hard key
 - read, add, replace, export and remove the script libraries of an activity
 
-Prontosaurus saves a script exactly as you type it.
+Prontosaurus saves a script exactly as you type it. It never runs or checks a script.
 
 ![The script of a button in a Professional file, with its script library](https://raw.githubusercontent.com/wimpysworld/Prontosaurus/main/packaging/screenshots/script.png)
 
@@ -256,6 +243,7 @@ Buttons, devices and actions:
 - You cannot copy or delete a status field or a firm key: "it has a system function".
 - You cannot add a group, or move an item into or out of a group.
 - You cannot add, copy, delete or hide a device.
+- You cannot add new infrared codes or timers.
 - You cannot change the actions of a button with a link to a key. A file with such a button also locks the actions of its hard keys.
 - A hard key that uses the actions of `System` cannot change until you clear its check box.
 - No action can press a button or a key, and there is no RF channel setting.
