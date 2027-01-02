@@ -46,7 +46,7 @@ With each kind of file, these limits apply:
 
 In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets the size of its button or frame on the screen.
 
-For a Pronto NG model, each page shows the third page of the system device behind it, as the remote does. That page has the status bar and the background. Without it, the empty part of a page is white.
+In a file for a Pronto NG model, the third page of the system device has the status bar and the background. Each page of the other devices shows it behind its own content, as the remote does. When the file has no such page, the empty part of a page is white.
 
 A colour Pronto NG has one transparency for the two images of a button. An opaque image can thus get transparent parts when the pressed image has them, and the layout and the preview show this.
 
