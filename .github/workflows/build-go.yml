@@ -281,7 +281,8 @@ jobs:
             docker run --rm -v "$PWD/artifacts:/packages:ro" "$1" sh -ec "$2 && prontosaurus --version"
           }
           check debian:trixie "apt-get update && apt-get install -y /packages/*_amd64.deb"
-          check fedora:latest "dnf install -y /packages/*.x86_64.rpm"
+          # The Cisco server of this repository can time out, and Prontosaurus needs no codec.
+          check fedora:latest "dnf install -y --disablerepo=fedora-cisco-openh264 /packages/*.x86_64.rpm"
           check opensuse/tumbleweed "zypper --non-interactive --no-gpg-checks install /packages/*.x86_64.rpm"
           check archlinux:latest "pacman -Syu --noconfirm && pacman -U --noconfirm /packages/*-x86_64.pkg.tar.zst"
 
