@@ -41,6 +41,10 @@ func TestWriteModels(t *testing.T) {
 	sized := func(data []byte, size int) []byte { return extend(bytes.Clone(data), size-len(data)) }
 	noTimers := bytes.Clone(grey)
 	noTimers[39], noTimers[37] = 1, 0
+	// The header without timers has no word at 60, so the next two words move there.
+	short := newFile(t, ccf.CapabilityTSU2000, 0)
+	copy(short[60:], short[64:72])
+	short[47] = 60
 	for _, test := range []struct {
 		name string
 		data []byte
@@ -53,6 +57,7 @@ func TestWriteModels(t *testing.T) {
 		{"0x60001 above 940 KiB", newFile(t, ccf.CapabilityTSU2000, 940*1024), nil},
 		{"0x60301", sized(color, 5667*1024), []Model{RU970, TSU6000}},
 		{"0x60301 above 5667 KiB", sized(color, 5667*1024+1), []Model{TSU6000}},
+		{"0x60001 without timers", extend(short, 0), nil},
 		{"0x1", withoutFirstPosition(noTimers), nil},
 	} {
 		got, err := WriteModels(test.data)

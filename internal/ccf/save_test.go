@@ -99,7 +99,7 @@ func TestSaveMixedRoutes(t *testing.T) {
 }
 
 // TestSaveOtherGreyForms catches a header of the wrong size after an edit of an
-// early file, and a lost or doubled prefix, which damages every infrared code of
+// file without timers, and a lost or doubled prefix, which damages every infrared code of
 // a TSU2000 file.
 func TestSaveOtherGreyForms(t *testing.T) {
 	const label = "Play the disc from the start"
@@ -115,6 +115,11 @@ func TestSaveOtherGreyForms(t *testing.T) {
 			f.Header.Capability, f.Header.attrPos, f.Header.ReservedTail = earlyCapability, plainHeaderAttrPos, make([]byte, 2)
 		}, func(dump string) string {
 			return strings.NewReplacer("capability=0x00020001 attrPos=64", "capability=0x00000001 attrPos=60", "timers=true", "timers=false").Replace(dump)
+		}},
+		{"UDB without timers", 70, func(f *File) {
+			f.Header.Capability, f.Header.attrPos, f.Header.ReservedTail = CapabilityTSU2000, plainHeaderAttrPos, make([]byte, 2)
+		}, func(dump string) string {
+			return strings.NewReplacer("capability=0x00020001 attrPos=64", "capability=0x00060001 attrPos=60", "udb=false", "udb=true", "bytes=152 code=", "bytes=158 code=0000 0000 0000 ").Replace(dump)
 		}},
 		{"UDB", 76, func(f *File) {
 			f.Header.Capability = CapabilityTSU2000

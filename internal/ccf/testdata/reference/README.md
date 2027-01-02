@@ -24,7 +24,7 @@ Prontosaurus wrote the labels, bitmaps, layout and infrared codes. Clause 6 of T
 | Topic | Schema | Java source | Use in Go |
 | --- | --- | --- | --- |
 | Length of the grey header with timers | `reserved4` is N2 at 72, so 74 bytes | `CCFHeader.gray_timers` has N4, so 76 bytes | 74. Real file: the first icon starts at 74. Accept 76 because Tonto writes it. |
-| Grey header without timers, after `attributes` | `reserved4`, then `macroPanel` | `CCFHeader` has `macroPanel`, then `_reserve_4`. `CCFHeaderAttr`, which is unused, agrees with the schema. | Unresolved. The real file does not have this header. |
+| Grey header without timers, after `attributes` | `reserved4`, then `macroPanel` | `CCFHeader` has `macroPanel`, then `_reserve_4`. `CCFHeaderAttr`, which is unused, agrees with the schema. | `macroPanel` at 64, then 2 bytes, so 70 bytes. Files of ProntoEdit with the codes `0x00000001` and `0x00060001` (TSU2000) have it, and their first record starts at 70. |
 | Header selection | Prose says `version1` and `version2`, which are not fields | `preDecode` reads `capability` at 36 and `attrPos` at 44. 64 selects the timer header. Any other value selects the header without timers. | Use `attrPos` |
 | RU940 header | Listed under both grey headers | The writer always sets `attrPos` to 64 | Write 64 |
 | Capability bits | "bit 1 timers, bit 2 UDB, bit 16 always set, bit 24 colour, bit 25, bit 27" | Timers `1<<17`, UDB `1<<18`, always set `1<<0`, colour `1<<8`, `1<<9`, Marantz `1<<11` | Java values. The schema counts with the two 16-bit halves swapped. |
@@ -175,5 +175,4 @@ Nine real files for the TSU6000 and the RU970, which are not in this repository,
 - No physical remote and no Philips editor has opened the examples.
 - The sources disagree about the extender ID and the RF channel that each stored value selects.
 - The palette comes only from Tonto. No Philips source confirms the indexes from 216.
-- "Real file" above "Colour files" means one RU940 configuration from the Remote Central archive. It has no licence, so it is not in this repository.
-- The header without timers is unresolved.
+- "Real file" above "Colour files", without another name, means one RU940 configuration from the Remote Central archive. It has no licence, so it is not in this repository.
