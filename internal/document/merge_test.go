@@ -134,6 +134,7 @@ func TestMergeClassicSharedList(t *testing.T) {
 	}
 	var d Document
 	d.Open(c)
+	before := len(d.format.(*ng).file.Items)
 	source, err := d.CanMerge(from)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +143,7 @@ func TestMergeClassicSharedList(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen, filled := map[any]bool{}, 0
-	for _, i := range d.format.(*ng).file.Items {
+	for n, i := range d.format.(*ng).file.Items {
 		l := i.ActionList.Target
 		if l == nil {
 			continue
@@ -156,10 +157,12 @@ func TestMergeClassicSharedList(t *testing.T) {
 				t.Errorf("the button %q shares an action", labelOf(i.Label))
 			}
 			seen[r.Target] = true
+		}
+		if n >= before && len(l.Actions) == len(tv.FirstPanel.Children[0].Button.Actions.Actions) {
 			filled++
 		}
 	}
-	if filled < 8 {
-		t.Errorf("the buttons have %d actions, and the merge added none", filled)
+	if filled != 2 {
+		t.Errorf("%d new buttons have all the actions of the shared list, want 2", filled)
 	}
 }

@@ -140,6 +140,13 @@ func TestEditSharedActions(t *testing.T) {
 		}
 		return n
 	}
+	content := func(i *Item) string {
+		text := ""
+		for _, r := range i.ActionList.Target.Actions {
+			text += fmt.Sprintf("%v %d %q, ", r.Target.Kind, r.Target.Delay.Value, r.Target.Code.Value)
+		}
+		return text
+	}
 	before := uses(decoded(t, source))
 	if before["list 2"] != 2 || before["action 1"] != 2 {
 		t.Fatalf("the file has the uses %v, want a shared list 2 and a shared action 1", before)
@@ -162,7 +169,12 @@ func TestEditSharedActions(t *testing.T) {
 		},
 	} {
 		f := decoded(t, source)
+		other := slices.IndexFunc(f.Items, func(i *Item) bool { return i.ActionList.Target == f.Keys[0].ActionList.Target })
+		want := content(f.Items[other])
 		edit(f)
+		if got := content(decoded(t, encoded(t, f)).Items[other]); got != want {
+			t.Errorf("%s: the other control now has the actions %s, want %s", name, got, want)
+		}
 		for record, n := range uses(decoded(t, encoded(t, f))) {
 			if n > max(1, before[record]) {
 				t.Errorf("%s: the %s has %d uses, and had %d", name, record, n, before[record])
