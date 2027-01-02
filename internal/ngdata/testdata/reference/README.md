@@ -93,6 +93,7 @@ The number in `TransparentColorIndex` is the grey level of the transparent colou
 
 ## Notes
 
+- In an emulator, the firmware of an RU960 and an RU980 shows the third page of the system device behind each page, also when it is hidden. Without a third page, the screen behind a page is white. An RU980 draws only each second line of a button without a function.
 - The actions, the label and the system function of a disabled key are in the data. The vendor converter leaves them out, and so does Prontosaurus. In the factory PCF files, these keys have an empty action list.
 - The converter disables a key without a system function, an action or a label, when the system device has a key with the same ID that has a system function or an action list. It then stores a copy of what the key of the system device does. A firm key also gets a copy of its label. All pairs confirm this, so `Encode` restores what `Convert` leaves out.
 - Some grey images have a transparent colour without 0x40 where the PCF file of the pair has `UpperLeftTransparency`. The converter gives this form to each image that needs 16 greys. The conversion gives `TransparentColorIndex`, which makes the same pixels transparent.
