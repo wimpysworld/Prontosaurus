@@ -66,7 +66,35 @@ func (f *ng) draw(p ID, controls []panel.Control, pressed func(i int) bool) *ima
 	if f.images == nil || f.shown != p {
 		f.shown, f.images = p, panel.Images{}
 	}
+	behind := f.behind(p)
+	if len(behind) > 0 {
+		own := pressed
+		controls, pressed = slices.Concat(behind, controls), func(i int) bool { return i >= len(behind) && own(i-len(behind)) }
+	}
 	return panel.DrawPage(controls, pressed, f.images, f.area(), f.greys(), f.ipronto() || f.pro41())
+}
+
+// behind returns what a Pronto NG shows behind a page: the third page of the system
+// device, which has the status bar and the background. The original firmware of an
+// RU960 and an RU980 does this in an emulator, and also when that page is hidden.
+func (f *ng) behind(p ID) []panel.Control {
+	system := f.file.SystemDevice.Target
+	if f.file.Variant.Family() != pcf.NG || system == nil {
+		return nil
+	}
+	if slices.ContainsFunc(f.pages, func(r Row) bool { return r.Panel == p && r.Device == idOf(system) }) {
+		return nil
+	}
+	page := system.FirstPage.Target
+	for range 2 {
+		if page != nil {
+			page = page.Next.Target
+		}
+	}
+	if page == nil {
+		return nil
+	}
+	return panel.PlacePage(page, f.area())
 }
 
 func (f *ng) outline() *panel.Outline {

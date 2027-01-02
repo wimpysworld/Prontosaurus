@@ -46,6 +46,8 @@ With each kind of file, these limits apply:
 
 In `.ccf`, `.pcf`, `.ncf`, `.icf` and version 4.1 `.xcf` files, an image sets the size of its button or frame on the screen.
 
+For a Pronto NG model, each page shows the third page of the system device behind it, as the remote does. That page has the status bar and the background. Without it, the empty part of a page is white.
+
 ### Fonts and symbols
 
 The window draws the text of a page with the Philips screen font of the remote, so you also see its symbols.
